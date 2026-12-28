@@ -12,6 +12,7 @@ import {
   Square,
   ArrowUpToLine,
   ArrowDownToLine,
+  ArrowLeftRight,
   CheckCircle2,
 } from 'lucide-react';
 import { VictoryOverlay } from '../components/VictoryOverlay';
@@ -19,6 +20,8 @@ import {
   ORACLE_LEVELS,
   parseLevel,
   stepSimulation,
+  canLiftAt,
+  pack,
   unpackX,
   unpackY,
   type MoveAction,
@@ -294,6 +297,8 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
           soundFx.playBeep(340, 0.045, 'triangle');
         } else if (res.fell) {
           soundFx.playDrop();
+        } else if (res.turned) {
+          soundFx.playBeep(460, 0.03, 'triangle');
         } else {
           soundFx.playMove();
         }
@@ -316,6 +321,19 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
     [board, isWon, level.id, moves, solvingPlayback, triggerBurst]
   );
 
+  // Smart lift/drop: if empty-handed and the only adjacent liftable stone is behind Marcus, auto-turn and lift it!
+  const handleSmartGrab = useCallback(() => {
+    if (!state.carrying) {
+      const frontLiftable = canLiftAt(board, state, state.px + state.dir);
+      const onSwitch = board.switches.has(pack(state.px, state.py));
+      if (!frontLiftable && !onSwitch && canLiftAt(board, state, state.px - state.dir)) {
+        performAction(state.dir === 1 ? 'GL' : 'GR');
+        return;
+      }
+    }
+    performAction('G');
+  }, [board, performAction, state]);
+
   // Keyboard support
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -325,8 +343,9 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
       }
       if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') performAction('L');
       else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') performAction('R');
+      else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') performAction('F');
       else if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === 'Enter')
-        performAction('G');
+        handleSmartGrab();
       else if (e.key === 'r' || e.key === 'R') handleReload();
       else if (e.key === 'z' || e.key === 'Z') handleUndo();
     };
@@ -525,16 +544,40 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
               const hasMarble = marbleSet.has(idx);
               const isPlayer = state.px === x && state.py === y;
               const isCarriedAbove = state.carrying && state.px === x && state.py - 1 === y;
+              const isAdjMarble = hasMarble && y === state.py && Math.abs(x - state.px) === 1;
+              const canTapLift = isAdjMarble && canLiftAt(board, state, x);
               const cellBurst = bursts.find((b) => b.x === x && b.y === y);
+
+              const handleCellTap = () => {
+                // 1. Tapping an adjacent marble block turns toward it and lifts it (or stacks onto it if carrying)
+                if (isAdjMarble) {
+                  performAction(x < state.px ? 'GL' : 'GR');
+                  return;
+                }
+                // 2. Tapping the marble carried overhead drops it in the facing direction
+                if (isCarriedAbove) {
+                  performAction('G');
+                  return;
+                }
+                // 3. Tapping Marcus himself flips his facing direction in place (or toggles a switch under his feet)
+                if (isPlayer) {
+                  if (!state.carrying && board.switches.has(pack(state.px, state.py))) {
+                    performAction('G');
+                  } else {
+                    performAction('F');
+                  }
+                  return;
+                }
+                // 4. Tapping to the left or right walks / climbs in that direction
+                if (x < state.px) performAction('L');
+                else if (x > state.px) performAction('R');
+                else handleSmartGrab();
+              };
 
               return (
                 <div
                   key={idx}
-                  onClick={() => {
-                    if (x < state.px) performAction('L');
-                    else if (x > state.px) performAction('R');
-                    else performAction('G');
-                  }}
+                  onClick={handleCellTap}
                   className="relative w-full h-full cursor-pointer"
                 >
                   {cell === '#' && <StoneWallSVG />}
@@ -544,7 +587,11 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
                   {cell === 'E' && <ExitDoorSVG />}
 
                   {hasMarble && (
-                    <div className="absolute inset-0 p-[1px] z-10">
+                    <div
+                      className={`absolute inset-0 p-[1px] z-10 rounded-[3px] transition-shadow ${
+                        canTapLift ? 'ring-2 ring-amber-300/90 shadow-[0_0_10px_rgba(251,191,36,0.75)]' : ''
+                      }`}
+                    >
                       <MarbleBlockSVG />
                     </div>
                   )}
@@ -691,11 +738,11 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
       </div>
 
       {/* Responsive Touch / Keyboard Controls Pad */}
-      <div className="flex items-center justify-center gap-3" dir="ltr">
+      <div className="flex items-center justify-center gap-2 sm:gap-3" dir="ltr">
         <button
           type="button"
           onClick={() => performAction('L')}
-          className="arcade-btn w-16 h-12 rounded-xl flex items-center justify-center active:scale-95 transition-transform"
+          className="arcade-btn w-14 sm:w-16 h-12 rounded-xl flex items-center justify-center active:scale-95 transition-transform"
           aria-label="Move Left"
         >
           <ChevronLeft className="w-7 h-7" />
@@ -703,8 +750,19 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
 
         <button
           type="button"
-          onClick={() => performAction('G')}
-          className="arcade-btn-primary px-6 h-12 rounded-xl flex items-center justify-center gap-2 font-black text-xs active:scale-95 transition-transform"
+          onClick={() => performAction('F')}
+          className="arcade-btn px-3 h-12 rounded-xl flex items-center justify-center gap-1.5 font-extrabold text-xs active:scale-95 transition-transform"
+          title={ar ? 'تدوير الوجه يميناً / يساراً في مكانك' : 'Turn around in place'}
+          aria-label="Turn around"
+        >
+          <ArrowLeftRight className="w-4 h-4 arcade-accent" />
+          <span className="hidden sm:inline">{ar ? 'استدر' : 'Turn'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleSmartGrab}
+          className="arcade-btn-primary px-5 sm:px-6 h-12 rounded-xl flex items-center justify-center gap-2 font-black text-xs active:scale-95 transition-transform"
           aria-label="Pick up or drop marble"
         >
           {state.carrying ? (
@@ -723,7 +781,7 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
         <button
           type="button"
           onClick={() => performAction('R')}
-          className="arcade-btn w-16 h-12 rounded-xl flex items-center justify-center active:scale-95 transition-transform"
+          className="arcade-btn w-14 sm:w-16 h-12 rounded-xl flex items-center justify-center active:scale-95 transition-transform"
           aria-label="Move Right"
         >
           <ChevronRight className="w-7 h-7" />
@@ -733,8 +791,8 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
       {/* Quiet concise control hint */}
       <p className="text-[11px] arcade-muted text-center">
         {ar
-          ? 'الأسهم ◄ ► للمشي والتسلّق درجة واحدة، والمسافة / ↑ لحمل الرخام أو وضعه. المس المفتاح لفتح البوابات الزرقاء والوصول للباب الذهبي.'
-          : 'Arrows ◄ ► to walk and climb 1-step ledges, Space / ↑ to lift or drop marble blocks. Hit the blue switch to open rune gates and reach the golden doorway.'}
+          ? 'انقر مباشرة على الحجرة المضيئة بجانبك لرفعها فوراً، أو انقر على اللاعب (أو زر ⇄ / ↓) لتدوير وجهه في مكانه دون مشي. الأسهم ◄ ► للمشي والتسلّق.'
+          : 'Tap any glowing stone beside you to lift it directly, or tap the character (or ⇄ / ↓) to turn in place without stepping. Use ◄ ► to walk and climb.'}
       </p>
 
       {/* Victory Overlay */}
