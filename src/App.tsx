@@ -1,0 +1,363 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade';
+import { ArcadeHeader } from './components/ArcadeHeader';
+import { ArcadeLobby } from './components/ArcadeLobby';
+import { BluetoothConnector } from './components/BluetoothConnector';
+import { soundFx } from './utils/audio';
+import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, Pause, RotateCcw } from 'lucide-react';
+import { translations } from './utils/i18n';
+
+const GameDemoCanvas = lazy(() => import('./components/GameDemoCanvas').then((m) => ({ default: m.GameDemoCanvas })));
+
+// Code-split every game into its own tiny chunk so the lobby loads instantaneously offline
+const SolitaireGame = lazy(() => import('./games/SolitaireGame').then((m) => ({ default: m.SolitaireGame })));
+const ChessGame = lazy(() => import('./games/ChessGame').then((m) => ({ default: m.ChessGame })));
+const HeartsGame = lazy(() => import('./games/HeartsGame').then((m) => ({ default: m.HeartsGame })));
+const TetrisGame = lazy(() => import('./games/TetrisGame').then((m) => ({ default: m.TetrisGame })));
+const PlaneShooterGame = lazy(() => import('./games/PlaneShooterGame').then((m) => ({ default: m.PlaneShooterGame })));
+const MemoryGame = lazy(() => import('./games/MemoryGame').then((m) => ({ default: m.MemoryGame })));
+const SnakeGame = lazy(() => import('./games/SnakeGame').then((m) => ({ default: m.SnakeGame })));
+const MinesweeperGame = lazy(() => import('./games/MinesweeperGame').then((m) => ({ default: m.MinesweeperGame })));
+const Game2048 = lazy(() => import('./games/Game2048').then((m) => ({ default: m.Game2048 })));
+const SudokuGame = lazy(() => import('./games/SudokuGame').then((m) => ({ default: m.SudokuGame })));
+const StackTowerGame = lazy(() => import('./games/StackTowerGame').then((m) => ({ default: m.StackTowerGame })));
+const BreakoutGame = lazy(() => import('./games/BreakoutGame').then((m) => ({ default: m.BreakoutGame })));
+const FlowConnectGame = lazy(() => import('./games/FlowConnectGame').then((m) => ({ default: m.FlowConnectGame })));
+const AirHockeyGame = lazy(() => import('./games/AirHockeyGame').then((m) => ({ default: m.AirHockeyGame })));
+const CheckersGame = lazy(() => import('./games/CheckersGame').then((m) => ({ default: m.CheckersGame })));
+const Connect4Game = lazy(() => import('./games/Connect4Game').then((m) => ({ default: m.Connect4Game })));
+
+const THEME_META_COLORS: Record<RetroTheme, string> = {
+  botanical: '#0f1d1a',
+  alabaster: '#ebe9e4',
+  obsidian: '#0c0e13',
+  terracotta: '#1e1413',
+};
+
+function migrateLegacyTheme(val: string | null): RetroTheme {
+  if (val && val in THEME_META_COLORS) return val as RetroTheme;
+  if (val === 'bw') return 'alabaster';
+  if (val === 'cyber') return 'obsidian';
+  if (val === 'amber') return 'terracotta';
+  return 'botanical';
+}
+
+export default function App() {
+  const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
+    const saved = localStorage.getItem('retro_arcade_last_active_game');
+    return ARCADE_GAMES.some((g) => g.id === saved) ? (saved as ArcadeGameId) : null;
+  });
+
+  const [theme, setTheme] = useState<RetroTheme>(() => migrateLegacyTheme(localStorage.getItem('retro_arcade_theme')));
+
+  const [lang, setLang] = useState<Language>(() => {
+    const saved = localStorage.getItem('retro_arcade_lang') as Language | null;
+    return saved === 'ar' || saved === 'en' ? saved : 'en';
+  });
+
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(soundFx.enabled);
+  const [showControlsModal, setShowControlsModal] = useState<boolean>(false);
+  const [previewGameId, setPreviewGameId] = useState<ArcadeGameId | null>(null);
+  const [demoPaused, setDemoPaused] = useState<boolean>(false);
+  const [demoReset, setDemoReset] = useState<number>(0);
+  const [showP2PModal, setShowP2PModal] = useState<boolean>(false);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const t = translations[lang];
+  const ar = lang === 'ar';
+
+  useEffect(() => {
+    document.body.classList.remove(
+      'theme-botanical', 'theme-alabaster', 'theme-obsidian', 'theme-terracotta',
+      'theme-green', 'theme-bw', 'theme-amber', 'theme-cyber'
+    );
+    document.body.classList.add(`theme-${theme}`);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) metaTheme.setAttribute('content', THEME_META_COLORS[theme]);
+  }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [lang]);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
+  const showToast = (msg: string) => {
+    setSaveToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setSaveToast(null);
+      toastTimerRef.current = null;
+    }, 2000);
+  };
+
+  const handleSelectGame = (gameId: ArcadeGameId) => {
+    setActiveGame(gameId);
+    localStorage.setItem('retro_arcade_last_active_game', gameId);
+  };
+
+  const handleBackToLobby = () => {
+    setActiveGame(null);
+    localStorage.removeItem('retro_arcade_last_active_game');
+    showToast(ar ? 'تم حفظ التقدم تلقائياً' : 'Progress auto-saved');
+  };
+
+  const handleThemeChange = (newTheme: RetroTheme) => {
+    setTheme(newTheme);
+    localStorage.setItem('retro_arcade_theme', newTheme);
+  };
+
+  const handleToggleSound = () => {
+    setSoundEnabled(soundFx.toggleSound());
+  };
+
+  const handleToggleLang = () => {
+    const next = lang === 'en' ? 'ar' : 'en';
+    setLang(next);
+    localStorage.setItem('retro_arcade_lang', next);
+  };
+
+  const currentGameMeta = ARCADE_GAMES.find((g) => g.id === activeGame);
+
+  return (
+    <div
+      className="min-h-screen flex flex-col relative transition-colors duration-200"
+      style={{ color: 'var(--arcade-text)' }}
+      dir={ar ? 'rtl' : 'ltr'}
+    >
+      <ArcadeHeader
+        currentTheme={theme}
+        onThemeChange={handleThemeChange}
+        soundEnabled={soundEnabled}
+        onToggleSound={handleToggleSound}
+        lang={lang}
+        onToggleLang={handleToggleLang}
+        onOpenP2P={() => setShowP2PModal(true)}
+        activeGameTitle={ar ? currentGameMeta?.titleAr : currentGameMeta?.titleEn}
+        onBackToLobby={handleBackToLobby}
+      />
+
+      {saveToast && (
+        <div
+          className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold shadow-xl"
+          style={{
+            backgroundColor: 'var(--arcade-surface)',
+            borderColor: 'var(--arcade-primary)',
+            color: 'var(--arcade-primary)',
+          }}
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>{saveToast}</span>
+        </div>
+      )}
+
+      <main className="flex-1 flex flex-col p-2 sm:p-3 md:p-4 w-full max-w-7xl mx-auto">
+        {activeGame === null ? (
+          <ArcadeLobby
+            onSelectGame={handleSelectGame}
+            onPreviewGame={(id) => {
+              setDemoPaused(false);
+              setDemoReset((n) => n + 1);
+              setPreviewGameId(id);
+            }}
+            onOpenP2P={() => setShowP2PModal(true)}
+            lang={lang}
+          />
+        ) : (
+          <div className="flex-1 flex flex-col space-y-3">
+            <div className="arcade-panel flex items-center justify-between flex-wrap gap-2 px-3 py-2 rounded-xl text-xs">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleBackToLobby}
+                  className="arcade-btn flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold"
+                >
+                  {ar ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
+                  <span>{t.backToLobby}</span>
+                </button>
+                <span className="arcade-muted">/</span>
+                <span className="font-extrabold">
+                  {ar ? currentGameMeta?.titleAr : currentGameMeta?.titleEn}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <span className="text-[11px] arcade-accent font-semibold hidden sm:inline">
+                  {t.autoSave}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowControlsModal(true)}
+                  className="arcade-btn flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" style={{ color: 'var(--arcade-warn)' }} />
+                  <span>{t.howToPlay}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="arcade-mother-board flex-1 flex flex-col justify-center items-center p-2.5 sm:p-5 rounded-3xl overflow-x-auto">
+              <Suspense
+                fallback={
+                  <div className="py-20 text-xs arcade-muted font-semibold">
+                    {ar ? 'جاري التحميل...' : 'Loading...'}
+                  </div>
+                }
+              >
+                {activeGame === 'stack' && <StackTowerGame lang={lang} />}
+                {activeGame === 'game2048' && <Game2048 lang={lang} />}
+                {activeGame === 'air_hockey' && <AirHockeyGame lang={lang} />}
+                {activeGame === 'breakout' && <BreakoutGame lang={lang} />}
+                {activeGame === 'sudoku' && <SudokuGame lang={lang} />}
+                {activeGame === 'flow' && <FlowConnectGame lang={lang} />}
+                {activeGame === 'checkers' && <CheckersGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+                {activeGame === 'connect4' && <Connect4Game lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+                {activeGame === 'solitaire' && <SolitaireGame lang={lang} />}
+                {activeGame === 'chess' && <ChessGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+                {activeGame === 'hearts' && <HeartsGame lang={lang} />}
+                {activeGame === 'tetris' && <TetrisGame lang={lang} />}
+                {activeGame === 'plane_shooter' && <PlaneShooterGame lang={lang} />}
+                {activeGame === 'memory' && <MemoryGame lang={lang} />}
+                {activeGame === 'snake' && <SnakeGame lang={lang} />}
+                {activeGame === 'minesweeper' && <MinesweeperGame lang={lang} />}
+              </Suspense>
+            </div>
+          </div>
+        )}
+      </main>
+
+      <BluetoothConnector
+        lang={lang}
+        isOpen={showP2PModal}
+        onClose={() => setShowP2PModal(false)}
+      />
+
+      {(showControlsModal || previewGameId) && (() => {
+        const demoGame = ARCADE_GAMES.find((g) => g.id === (previewGameId || activeGame));
+        if (!demoGame) return null;
+        const gestures: Record<ArcadeGameId, string[]> = {
+          stack: ['👆', '⎵'],
+          game2048: ['👆 ↔↕', '◄▲▼►'],
+          air_hockey: ['👆 ↔↕', '2P'],
+          breakout: ['👆 ↔', '◄ ►'],
+          sudoku: ['👆 #', '✎'],
+          flow: ['👆 ⤳', '●—●'],
+          checkers: ['👆 ↗', '2P'],
+          connect4: ['👆 ↓', '●●●●'],
+          chess: ['👆 ♞', '2P'],
+          solitaire: ['👆 ♠♥', 'A→K'],
+          hearts: ['👆 ♥', '4P'],
+          tetris: ['◄ ►', '↻', '↓'],
+          plane_shooter: ['👆 ↔↕', '⎵'],
+          snake: ['◄▲▼►', '●'],
+          minesweeper: ['👆', '⚑'],
+          memory: ['👆 2×', '★=★'],
+        };
+        const closeDemo = () => {
+          setShowControlsModal(false);
+          setPreviewGameId(null);
+        };
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+            onClick={closeDemo}
+          >
+            <div
+              className="arcade-mother-board rounded-3xl p-4 sm:p-5 max-w-md w-full space-y-3"
+              dir="ltr"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-8 h-8 rounded-xl flex items-center justify-center text-base font-black shrink-0"
+                    style={{
+                      backgroundColor: 'var(--arcade-surface-alt)',
+                      color: 'var(--arcade-primary)',
+                      border: '1px solid var(--arcade-border-strong)',
+                    }}
+                  >
+                    {demoGame.iconGlyph}
+                  </span>
+                  <h3 className="text-sm font-extrabold truncate opacity-90">
+                    {ar ? demoGame.titleAr : demoGame.titleEn}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setDemoPaused((p) => !p)}
+                    className="arcade-btn w-9 h-9 rounded-xl flex items-center justify-center"
+                    aria-label={demoPaused ? 'Play demo' : 'Pause demo'}
+                  >
+                    {demoPaused ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoPaused(false);
+                      setDemoReset((n) => n + 1);
+                    }}
+                    className="arcade-btn w-9 h-9 rounded-xl flex items-center justify-center"
+                    aria-label="Replay demo"
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <Suspense
+                fallback={
+                  <div className="w-full aspect-[16/10] rounded-xl arcade-well flex items-center justify-center text-sm arcade-muted">
+                    ⋯
+                  </div>
+                }
+              >
+                <GameDemoCanvas
+                  gameId={demoGame.id}
+                  paused={demoPaused}
+                  resetSignal={demoReset}
+                />
+              </Suspense>
+
+              {/* Universal visual gesture badges — zero language needed */}
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                {gestures[demoGame.id].map((g, i) => (
+                  <span
+                    key={i}
+                    className="arcade-well px-3.5 py-1.5 rounded-xl text-sm font-extrabold tracking-wide font-num"
+                    style={{ color: 'var(--arcade-primary)' }}
+                  >
+                    {g}
+                  </span>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const target = previewGameId;
+                  closeDemo();
+                  if (target) handleSelectGame(target);
+                }}
+                className="arcade-btn-primary w-full py-3 rounded-2xl flex items-center justify-center gap-2 text-base font-black active:scale-95 transition-transform"
+                aria-label="Play"
+              >
+                <Play className="w-5 h-5 fill-current" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+    </div>
+  );
+}

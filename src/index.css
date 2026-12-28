@@ -1,0 +1,289 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* =====================================================================
+ * Sculpted 3D Tactile Theme Engine (zero images, pure CSS lighting)
+ * 4 distinct physical materials:
+ *  - botanical : Velvet Nordic Sage tabletop + Brushed Brass + Ivory
+ *  - alabaster : Gallery Porcelain white + Slate Ink + Emerald Accent
+ *  - obsidian  : Anodized Graphite carbon + Studio Cyan + Titanium
+ *  - terracotta: Warm Sandstone dusk + Sunlit Coral + Cream
+ * ===================================================================== */
+
+:root,
+body.theme-botanical {
+  --arcade-bg: #0f1d1a;
+  --arcade-bg-glow: radial-gradient(ellipse at 50% 0%, #1c3a32 0%, #0f1d1a 55%, #091210 100%);
+  --arcade-surface: #162925;
+  --arcade-surface-alt: #1e3731;
+  --arcade-border: rgba(229, 185, 111, 0.24);
+  --arcade-border-strong: rgba(229, 185, 111, 0.48);
+  --arcade-primary: #e5b96f;
+  --arcade-primary-ink: #1a1206;
+  --arcade-accent: #f3d7a3;
+  --arcade-text: #f3efe6;
+  --arcade-muted: #9eb6ae;
+  --arcade-danger: #e96f6a;
+  --arcade-warn: #f0be5b;
+  --arcade-cool: #6ec6b8;
+  /* Lighting & 3D Elevation */
+  --bevel-top: rgba(255, 250, 235, 0.14);
+  --bevel-bottom: rgba(4, 10, 8, 0.45);
+  --shadow-soft: 0 6px 20px -6px rgba(2, 8, 6, 0.55), inset 0 1px 0 rgba(255, 250, 235, 0.1);
+  --shadow-elevated: 0 16px 38px -12px rgba(0, 0, 0, 0.65), 0 2px 6px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 250, 235, 0.14);
+  --shadow-btn: 0 3px 0 rgba(4, 10, 8, 0.6), 0 6px 14px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --shadow-inset: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+  /* Chess defaults */
+  --chess-light: #e7decb;
+  --chess-dark: #355e53;
+  --chess-piece-w: #fcf9f2;
+  --chess-piece-b: #13211e;
+  --chess-piece-w-stroke: #243832;
+  --chess-piece-b-stroke: #d7b980;
+  /* Cards */
+  --card-face: #fffdf8;
+  --card-red: #c2332f;
+  --card-black: #172723;
+  --card-back: #1f423a;
+  --card-back-pattern: #e5b96f;
+  color-scheme: dark;
+}
+
+body.theme-alabaster {
+  --arcade-bg: #ebe9e4;
+  --arcade-bg-glow: radial-gradient(ellipse at 50% -10%, #ffffff 0%, #efede8 52%, #e2dfd8 100%);
+  --arcade-surface: #fbfaf7;
+  --arcade-surface-alt: #f2f0eb;
+  --arcade-border: rgba(30, 41, 59, 0.12);
+  --arcade-border-strong: rgba(15, 118, 110, 0.4);
+  --arcade-primary: #0f766e;
+  --arcade-primary-ink: #f8fafc;
+  --arcade-accent: #115e59;
+  --arcade-text: #18202c;
+  --arcade-muted: #5a6577;
+  --arcade-danger: #c83232;
+  --arcade-warn: #b86e0c;
+  --arcade-cool: #0369a1;
+  /* Crisp Porcelain 3D Shadows */
+  --bevel-top: rgba(255, 255, 255, 0.95);
+  --bevel-bottom: rgba(30, 41, 59, 0.14);
+  --shadow-soft: 0 6px 20px -8px rgba(15, 23, 42, 0.16), 0 1px 2px rgba(15, 23, 42, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-elevated: 0 20px 44px -18px rgba(15, 23, 42, 0.22), 0 4px 10px -2px rgba(15, 23, 42, 0.08), inset 0 1px 0 #ffffff;
+  --shadow-btn: 0 3px 0 rgba(15, 23, 42, 0.14), 0 8px 16px -6px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  --shadow-inset: inset 0 2px 6px rgba(15, 23, 42, 0.1);
+  /* Chess defaults */
+  --chess-light: #f0ebe1;
+  --chess-dark: #7a918d;
+  --chess-piece-w: #ffffff;
+  --chess-piece-b: #1e293b;
+  --chess-piece-w-stroke: #334155;
+  --chess-piece-b-stroke: #e2e8f0;
+  /* Cards */
+  --card-face: #ffffff;
+  --card-red: #cf2a2a;
+  --card-black: #18202c;
+  --card-back: #0f5f58;
+  --card-back-pattern: #d9f3ef;
+  color-scheme: light;
+}
+
+body.theme-obsidian {
+  --arcade-bg: #0c0e13;
+  --arcade-bg-glow: radial-gradient(ellipse at 50% -5%, #1d2433 0%, #0e1118 55%, #07080c 100%);
+  --arcade-surface: #141821;
+  --arcade-surface-alt: #1c222e;
+  --arcade-border: rgba(148, 163, 184, 0.18);
+  --arcade-border-strong: rgba(56, 189, 248, 0.45);
+  --arcade-primary: #38bdf8;
+  --arcade-primary-ink: #04101a;
+  --arcade-accent: #7dd3fc;
+  --arcade-text: #f1f5f9;
+  --arcade-muted: #94a3b8;
+  --arcade-danger: #fb7185;
+  --arcade-warn: #fbbf24;
+  --arcade-cool: #a78bfa;
+  /* Anodized Titanium Lighting */
+  --bevel-top: rgba(255, 255, 255, 0.11);
+  --bevel-bottom: rgba(0, 0, 0, 0.6);
+  --shadow-soft: 0 8px 24px -8px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --shadow-elevated: 0 22px 46px -14px rgba(0, 0, 0, 0.8), 0 0 0 1px rgba(255, 255, 255, 0.04), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --shadow-btn: 0 3px 0 rgba(0, 0, 0, 0.65), 0 8px 18px -4px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  --shadow-inset: inset 0 2px 8px rgba(0, 0, 0, 0.55);
+  /* Chess defaults */
+  --chess-light: #cbd5e1;
+  --chess-dark: #2c384c;
+  --chess-piece-w: #ffffff;
+  --chess-piece-b: #0b0f17;
+  --chess-piece-w-stroke: #1e293b;
+  --chess-piece-b-stroke: #7dd3fc;
+  /* Cards */
+  --card-face: #f8fafc;
+  --card-red: #e11d48;
+  --card-black: #0f172a;
+  --card-back: #1e2a40;
+  --card-back-pattern: #38bdf8;
+  color-scheme: dark;
+}
+
+body.theme-terracotta {
+  --arcade-bg: #1e1413;
+  --arcade-bg-glow: radial-gradient(ellipse at 50% -5%, #3d2420 0%, #1e1413 55%, #120b0a 100%);
+  --arcade-surface: #2a1c1a;
+  --arcade-surface-alt: #382522;
+  --arcade-border: rgba(244, 151, 108, 0.24);
+  --arcade-border-strong: rgba(244, 151, 108, 0.5);
+  --arcade-primary: #f4976c;
+  --arcade-primary-ink: #241009;
+  --arcade-accent: #fbc4ab;
+  --arcade-text: #fdf4ef;
+  --arcade-muted: #c9a79d;
+  --arcade-danger: #f87171;
+  --arcade-warn: #fbbf24;
+  --arcade-cool: #6ee7b7;
+  /* Warm Sunlit Relief */
+  --bevel-top: rgba(255, 232, 218, 0.14);
+  --bevel-bottom: rgba(14, 6, 5, 0.5);
+  --shadow-soft: 0 8px 22px -6px rgba(10, 4, 3, 0.6), inset 0 1px 0 rgba(255, 232, 218, 0.1);
+  --shadow-elevated: 0 20px 44px -12px rgba(8, 2, 2, 0.72), inset 0 1px 0 rgba(255, 232, 218, 0.14);
+  --shadow-btn: 0 3px 0 rgba(14, 6, 5, 0.65), 0 8px 16px -4px rgba(10, 3, 2, 0.5), inset 0 1px 0 rgba(255, 240, 232, 0.25);
+  --shadow-inset: inset 0 2px 8px rgba(10, 4, 3, 0.5);
+  /* Chess defaults */
+  --chess-light: #f3dfcf;
+  --chess-dark: #844c3c;
+  --chess-piece-w: #fff9f5;
+  --chess-piece-b: #241310;
+  --chess-piece-w-stroke: #47251d;
+  --chess-piece-b-stroke: #f4a582;
+  /* Cards */
+  --card-face: #fffaf5;
+  --card-red: #c62828;
+  --card-black: #261614;
+  --card-back: #683329;
+  --card-back-pattern: #f4a582;
+  color-scheme: dark;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: 'Plus Jakarta Sans', 'Changa', system-ui, -apple-system, sans-serif;
+    background-color: var(--arcade-bg);
+    background-image: var(--arcade-bg-glow);
+    background-attachment: fixed;
+    color: var(--arcade-text);
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 220ms ease, color 220ms ease;
+  }
+}
+
+/* Sculpted 3D Surface Components */
+.arcade-mother-board {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--arcade-surface) 96%, white 4%) 0%, var(--arcade-surface) 100%);
+  border: 1px solid var(--arcade-border);
+  box-shadow: var(--shadow-elevated);
+  color: var(--arcade-text);
+}
+
+.arcade-panel {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--arcade-surface-alt) 95%, white 5%) 0%, var(--arcade-surface-alt) 100%);
+  border: 1px solid var(--arcade-border);
+  box-shadow: var(--shadow-soft);
+  color: var(--arcade-text);
+}
+
+.arcade-well {
+  background-color: color-mix(in srgb, var(--arcade-bg) 88%, black 12%);
+  border: 1px solid var(--arcade-border);
+  box-shadow: var(--shadow-inset);
+}
+
+.arcade-btn {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--arcade-surface-alt) 90%, white 10%) 0%, var(--arcade-surface-alt) 100%);
+  border: 1px solid var(--arcade-border);
+  color: var(--arcade-text);
+  box-shadow: var(--shadow-soft);
+  transition: transform 90ms ease, border-color 150ms ease, box-shadow 150ms ease, color 150ms ease;
+  cursor: pointer;
+}
+.arcade-btn:hover:not(:disabled) {
+  border-color: var(--arcade-primary);
+  color: var(--arcade-primary);
+}
+.arcade-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.985);
+}
+.arcade-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.arcade-btn-primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--arcade-primary) 92%, white 18%) 0%, var(--arcade-primary) 100%);
+  color: var(--arcade-primary-ink);
+  border: 1px solid color-mix(in srgb, var(--arcade-primary) 80%, black 20%);
+  box-shadow: var(--shadow-btn);
+  font-weight: 700;
+  transition: transform 90ms ease, filter 150ms ease;
+  cursor: pointer;
+}
+.arcade-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+.arcade-btn-primary:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+}
+.arcade-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.arcade-muted {
+  color: var(--arcade-muted);
+}
+
+.arcade-accent {
+  color: var(--arcade-primary);
+}
+
+.font-num,
+.tabular-nums {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile card back (zero images, geometric guilloché weave) */
+.card-back-pattern {
+  background-color: var(--card-back);
+  background-image:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.14), transparent 55%),
+    repeating-linear-gradient(
+      45deg,
+      transparent,
+      transparent 4px,
+      color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 4px,
+      color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 5px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 4px,
+      color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 4px,
+      color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 5px
+    );
+  border: 1.5px solid var(--card-back-pattern);
+  box-shadow: 0 3px 10px -2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--arcade-border-strong);
+  border-radius: 999px;
+}

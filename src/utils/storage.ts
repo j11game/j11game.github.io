@@ -1,0 +1,72 @@
+/**
+ * LocalStorage Game State Persistence Manager
+ * Ensures all games can be resumed seamlessly where the player left off.
+ */
+
+const STORAGE_PREFIX = 'retro_arcade_80s_';
+
+export function saveGameState<T>(gameKey: string, state: T): void {
+  try {
+    const key = `${STORAGE_PREFIX}state_${gameKey}`;
+    localStorage.setItem(key, JSON.stringify(state));
+    // Also save last active timestamp
+    localStorage.setItem(`${STORAGE_PREFIX}last_saved_${gameKey}`, Date.now().toString());
+  } catch (err) {
+    console.warn(`Failed to save state for ${gameKey}:`, err);
+  }
+}
+
+export function loadGameState<T>(gameKey: string): T | null {
+  try {
+    const key = `${STORAGE_PREFIX}state_${gameKey}`;
+    const data = localStorage.getItem(key);
+    if (!data) return null;
+    return JSON.parse(data) as T;
+  } catch (err) {
+    console.warn(`Failed to load state for ${gameKey}:`, err);
+    return null;
+  }
+}
+
+export function clearGameState(gameKey: string): void {
+  try {
+    localStorage.removeItem(`${STORAGE_PREFIX}state_${gameKey}`);
+    localStorage.removeItem(`${STORAGE_PREFIX}last_saved_${gameKey}`);
+  } catch (err) {
+    console.warn(`Failed to clear state for ${gameKey}:`, err);
+  }
+}
+
+export interface ArcadeStats {
+  gamesPlayed: Record<string, number>;
+  highScores: Record<string, number>;
+  wins: Record<string, number>;
+}
+
+export function getArcadeStats(): ArcadeStats {
+  try {
+    const data = localStorage.getItem(`${STORAGE_PREFIX}overall_stats`);
+    if (data) return JSON.parse(data);
+  } catch {}
+  return {
+    gamesPlayed: {},
+    highScores: {},
+    wins: {},
+  };
+}
+
+export function recordGameStats(gameKey: string, score: number = 0, isWin: boolean = false): void {
+  try {
+    const stats = getArcadeStats();
+    stats.gamesPlayed[gameKey] = (stats.gamesPlayed[gameKey] || 0) + 1;
+    if (score > (stats.highScores[gameKey] || 0)) {
+      stats.highScores[gameKey] = score;
+    }
+    if (isWin) {
+      stats.wins[gameKey] = (stats.wins[gameKey] || 0) + 1;
+    }
+    localStorage.setItem(`${STORAGE_PREFIX}overall_stats`, JSON.stringify(stats));
+  } catch (err) {
+    console.warn('Failed to record stats:', err);
+  }
+}

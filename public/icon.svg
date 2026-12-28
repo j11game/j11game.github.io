@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="96" fill="#0f141c"/>
+  <rect x="32" y="32" width="448" height="448" rx="64" fill="#0a0c10" stroke="#38ef7d" stroke-width="16"/>
+  <!-- CRT Screen inner -->
+  <rect x="64" y="64" width="384" height="260" rx="32" fill="#0d1b13" stroke="#25b358" stroke-width="8"/>
+  <!-- Pixel arcade characters & text -->
+  <path d="M128 140h32v32h-32zM192 140h32v32h-32zM288 140h32v32h-32zM352 140h32v32h-32z" fill="#38ef7d"/>
+  <path d="M160 172h192v32h-192zM128 204h256v32h-256zM96 236h320v32h-320z" fill="#38ef7d"/>
+  <text x="256" y="295" font-family="monospace" font-size="28" font-weight="bold" fill="#38ef7d" text-anchor="middle" letter-spacing="4">8-BIT ARCADE</text>
+  <!-- D-Pad & Action Buttons -->
+  <rect x="110" y="380" width="30" height="70" rx="6" fill="#333"/>
+  <rect x="90" y="400" width="70" height="30" rx="6" fill="#333"/>
+  <circle cx="360" cy="415" r="22" fill="#e63946"/>
+  <circle cx="410" cy="395" r="22" fill="#38ef7d"/>
+</svg>

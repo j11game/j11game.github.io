@@ -1,0 +1,178 @@
+import React, { useEffect, useState } from 'react';
+import { RetroTheme, Language } from '../types/arcade';
+import { soundFx } from '../utils/audio';
+import { PWAInstallButton } from './PWAInstallButton';
+import { OfflineBadge } from './OfflineBadge';
+import { Volume2, VolumeX, Globe, Bluetooth, ArrowLeft, ArrowRight } from 'lucide-react';
+import { translations } from '../utils/i18n';
+import { btManager, P2PStatus } from '../utils/bluetooth';
+
+interface ArcadeHeaderProps {
+  currentTheme: RetroTheme;
+  onThemeChange: (theme: RetroTheme) => void;
+  soundEnabled: boolean;
+  onToggleSound: () => void;
+  lang: Language;
+  onToggleLang: () => void;
+  onOpenP2P: () => void;
+  activeGameTitle?: string;
+  onBackToLobby?: () => void;
+}
+
+const THEMES: { id: RetroTheme; en: string; ar: string; swatch: string; ring: string }[] = [
+  { id: 'botanical', en: 'Sage', ar: 'زمردي', swatch: 'linear-gradient(135deg, #275147 0%, #e5b96f 100%)', ring: '#e5b96f' },
+  { id: 'alabaster', en: 'Ivory', ar: 'عاجي', swatch: 'linear-gradient(135deg, #ffffff 0%, #0f766e 100%)', ring: '#0f766e' },
+  { id: 'obsidian', en: 'Graphite', ar: 'غرافيت', swatch: 'linear-gradient(135deg, #1f2937 0%, #38bdf8 100%)', ring: '#38bdf8' },
+  { id: 'terracotta', en: 'Clay', ar: 'فخاري', swatch: 'linear-gradient(135deg, #3c221e 0%, #f4976c 100%)', ring: '#f4976c' },
+];
+
+export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
+  currentTheme,
+  onThemeChange,
+  soundEnabled,
+  onToggleSound,
+  lang,
+  onToggleLang,
+  onOpenP2P,
+  activeGameTitle,
+  onBackToLobby,
+}) => {
+  const t = translations[lang];
+  const ar = lang === 'ar';
+  const [p2p, setP2p] = useState<P2PStatus>(btManager.status);
+
+  useEffect(() => btManager.onStatus(setP2p), []);
+
+  return (
+    <header
+      className="sticky top-0 z-30 border-b px-3 sm:px-5 py-2 shrink-0 select-none backdrop-blur-md"
+      style={{
+        backgroundColor: 'color-mix(in srgb, var(--arcade-surface) 88%, transparent)',
+        borderColor: 'var(--arcade-border)',
+        color: 'var(--arcade-text)',
+      }}
+      dir="ltr"
+    >
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 shrink-0">
+          {activeGameTitle && onBackToLobby && (
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playBeep(480, 0.04, 'triangle');
+                onBackToLobby();
+              }}
+              className="arcade-btn w-8 h-8 rounded-xl flex items-center justify-center"
+              aria-label={t.menu}
+              title={t.menu}
+            >
+              {ar ? <ArrowRight className="w-4 h-4" /> : <ArrowLeft className="w-4 h-4" />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              if (activeGameTitle && onBackToLobby) onBackToLobby();
+            }}
+            className="text-sm sm:text-base font-extrabold tracking-tight whitespace-nowrap flex items-center gap-2 cursor-pointer"
+            aria-label="PocketPlay"
+          >
+            <span
+              className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-xs font-extrabold shadow"
+              style={{
+                background: 'linear-gradient(145deg, var(--arcade-accent), var(--arcade-primary))',
+                color: 'var(--arcade-primary-ink)',
+              }}
+            >
+              ◈
+            </span>
+            <span className="hidden sm:inline">{t.brand}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 text-xs shrink-0">
+          <div className="hidden sm:block">
+            <OfflineBadge lang={lang} />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playBeep(560, 0.04, 'triangle');
+              onOpenP2P();
+            }}
+            className={`h-8 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-bold whitespace-nowrap ${
+              p2p.connected ? 'arcade-btn-primary' : 'arcade-btn'
+            }`}
+            title={t.p2pLink}
+            aria-label={t.p2pLink}
+          >
+            <Bluetooth className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">{p2p.connected ? p2p.peerLabel : '2P'}</span>
+          </button>
+
+          {/* Material Theme Swatches (pure visual circles) */}
+          <div
+            className="arcade-well flex items-center gap-1 rounded-xl p-1"
+            aria-label={t.themeLabel}
+          >
+            {THEMES.map((th) => {
+              const active = currentTheme === th.id;
+              return (
+                <button
+                  key={th.id}
+                  type="button"
+                  onClick={() => {
+                    soundFx.playBeep(520, 0.03, 'triangle');
+                    onThemeChange(th.id);
+                  }}
+                  title={ar ? th.ar : th.en}
+                  aria-label={th.en}
+                  className="p-1 rounded-lg transition-all cursor-pointer"
+                  style={
+                    active
+                      ? { backgroundColor: 'var(--arcade-surface)', boxShadow: '0 2px 6px rgba(0,0,0,0.22)' }
+                      : { opacity: 0.65 }
+                  }
+                >
+                  <span
+                    className="w-3.5 h-3.5 rounded-full block border border-white/25"
+                    style={{
+                      background: th.swatch,
+                      boxShadow: active ? `0 0 0 1.5px ${th.ring}` : undefined,
+                    }}
+                  />
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playBeep(480, 0.03, 'triangle');
+              onToggleLang();
+            }}
+            className="arcade-btn h-8 px-2 rounded-xl flex items-center gap-1 text-[11px] font-bold"
+            title="EN / عربي"
+            aria-label="Toggle Language"
+          >
+            <Globe className="w-3.5 h-3.5 arcade-accent" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleSound}
+            className="arcade-btn w-8 h-8 rounded-xl flex items-center justify-center"
+            title={ar ? 'الصوت' : 'Sound'}
+            aria-label="Toggle Sound"
+          >
+            {soundEnabled ? <Volume2 className="w-3.5 h-3.5 arcade-accent" /> : <VolumeX className="w-3.5 h-3.5 arcade-muted" />}
+          </button>
+
+          <PWAInstallButton lang={lang} />
+        </div>
+      </div>
+    </header>
+  );
+};

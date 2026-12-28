@@ -1,0 +1,402 @@
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { RotateCcw, Monitor, Users, Trophy } from 'lucide-react';
+import { Language } from '../types/arcade';
+import { soundFx } from '../utils/audio';
+import { recordGameStats } from '../utils/storage';
+
+type Mode = 'cpu' | '2p';
+type Level = 'easy' | 'medium' | 'hard';
+
+const W = 360;
+const H = 560;
+const GOAL_W = 128;
+const PUCK_R = 16;
+const MALLET_R = 26;
+const WIN_SCORE = 7;
+
+interface Props {
+  lang: Language;
+}
+
+export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
+  const ar = lang === 'ar';
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [mode, setMode] = useState<Mode>('cpu');
+  const [level, setLevel] = useState<Level>('medium');
+  const [scores, setScores] = useState({ top: 0, bottom: 0 });
+  const [winner, setWinner] = useState<'top' | 'bottom' | null>(null);
+
+  const gRef = useRef({
+    puck: { x: W / 2, y: H / 2, vx: 0, vy: 0 },
+    top: { x: W / 2, y: 78, vx: 0, vy: 0 },
+    bot: { x: W / 2, y: H - 78, vx: 0, vy: 0 },
+    topScore: 0,
+    botScore: 0,
+    mode: 'cpu' as Mode,
+    level: 'medium' as Level,
+    winner: null as 'top' | 'bottom' | null,
+    sparks: [] as { x: number; y: number; vx: number; vy: number; life: number }[],
+    pointers: new Map<number, 'top' | 'bot'>(),
+    flash: 0,
+    last: 0,
+  });
+
+  useEffect(() => {
+    gRef.current.mode = mode;
+    gRef.current.level = level;
+  }, [mode, level]);
+
+  const resetPuck = (toward: 'top' | 'bot') => {
+    const g = gRef.current;
+    g.puck = { x: W / 2, y: toward === 'top' ? H / 2 - 42 : H / 2 + 42, vx: 0, vy: 0 };
+    g.top.x = W / 2;
+    g.top.y = 78;
+    g.bot.x = W / 2;
+    g.bot.y = H - 78;
+  };
+
+  const resetMatch = useCallback((nextMode: Mode = mode) => {
+    const g = gRef.current;
+    g.mode = nextMode;
+    g.topScore = 0;
+    g.botScore = 0;
+    g.winner = null;
+    g.sparks = [];
+    setMode(nextMode);
+    setScores({ top: 0, bottom: 0 });
+    setWinner(null);
+    resetPuck('bot');
+    soundFx.playBeep(500, 0.06, 'triangle');
+  }, [mode]);
+
+  const toCanvas = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * W,
+      y: ((e.clientY - rect.top) / rect.height) * H,
+    };
+  };
+
+  const clampMallet = (x: number, y: number, side: 'top' | 'bot') => ({
+    x: Math.max(MALLET_R + 6, Math.min(W - MALLET_R - 6, x)),
+    y: side === 'top'
+      ? Math.max(MALLET_R + 6, Math.min(H / 2 - MALLET_R, y))
+      : Math.max(H / 2 + MALLET_R, Math.min(H - MALLET_R - 6, y)),
+  });
+
+  const handleDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const pt = toCanvas(e);
+    const side: 'top' | 'bot' = gRef.current.mode === '2p' && pt.y < H / 2 ? 'top' : 'bot';
+    gRef.current.pointers.set(e.pointerId, side);
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const pos = clampMallet(pt.x, pt.y, side);
+    const m = gRef.current[side];
+    m.vx = (pos.x - m.x) * 18;
+    m.vy = (pos.y - m.y) * 18;
+    m.x = pos.x;
+    m.y = pos.y;
+  };
+
+  const handleMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const side = gRef.current.pointers.get(e.pointerId);
+    if (!side) return;
+    const pt = toCanvas(e);
+    const pos = clampMallet(pt.x, pt.y, side);
+    const m = gRef.current[side];
+    m.vx = (pos.x - m.x) * 26;
+    m.vy = (pos.y - m.y) * 26;
+    m.x = pos.x;
+    m.y = pos.y;
+  };
+
+  const handleUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    gRef.current.pointers.delete(e.pointerId);
+  };
+
+  useEffect(() => {
+    let raf = 0;
+    const collideMallet = (m: { x: number; y: number; vx: number; vy: number }) => {
+      const p = gRef.current.puck;
+      const dx = p.x - m.x;
+      const dy = p.y - m.y;
+      const dist = Math.hypot(dx, dy);
+      const minD = PUCK_R + MALLET_R;
+      if (dist > 0 && dist < minD) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        p.x = m.x + nx * minD;
+        p.y = m.y + ny * minD;
+        const relVx = p.vx - m.vx;
+        const relVy = p.vy - m.vy;
+        const sep = relVx * nx + relVy * ny;
+        if (sep < 0) {
+          p.vx -= 1.85 * sep * nx;
+          p.vy -= 1.85 * sep * ny;
+        }
+        p.vx += m.vx * 0.28;
+        p.vy += m.vy * 0.28;
+        const spd = Math.hypot(p.vx, p.vy);
+        if (spd > 780) {
+          p.vx = (p.vx / spd) * 780;
+          p.vy = (p.vy / spd) * 780;
+        }
+        soundFx.playBeep(640, 0.03, 'triangle');
+        for (let k = 0; k < 5; k++) {
+          gRef.current.sparks.push({
+            x: m.x + nx * MALLET_R,
+            y: m.y + ny * MALLET_R,
+            vx: (Math.random() - 0.5) * 200,
+            vy: (Math.random() - 0.5) * 200,
+            life: 0.35,
+          });
+        }
+      }
+    };
+
+    const tick = (now: number) => {
+      const canvas = canvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const g = gRef.current;
+      const dt = Math.min(0.025, g.last ? (now - g.last) / 1000 : 0.016);
+      g.last = now;
+
+      if (!g.winner) {
+        // Computer opponent on top half
+        if (g.mode === 'cpu') {
+          const speed = g.level === 'easy' ? 190 : g.level === 'medium' ? 310 : 450;
+          const targetX = g.puck.y < H * 0.55 ? g.puck.x : W / 2;
+          const targetY = g.puck.y < H * 0.45 && g.puck.vy >= -30 ? Math.min(H / 2 - 48, g.puck.y - 8) : 78;
+          const dx = targetX - g.top.x;
+          const dy = targetY - g.top.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 1) {
+            const step = Math.min(d, speed * dt);
+            const nx = (dx / d) * step;
+            const ny = (dy / d) * step;
+            g.top.vx = nx / dt;
+            g.top.vy = ny / dt;
+            g.top.x = Math.max(MALLET_R + 6, Math.min(W - MALLET_R - 6, g.top.x + nx));
+            g.top.y = Math.max(MALLET_R + 6, Math.min(H / 2 - MALLET_R, g.top.y + ny));
+          } else {
+            g.top.vx = 0;
+            g.top.vy = 0;
+          }
+        }
+
+        // Puck physics
+        const p = g.puck;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.vx *= Math.pow(0.84, dt);
+        p.vy *= Math.pow(0.84, dt);
+
+        if (p.x - PUCK_R < 6) { p.x = 6 + PUCK_R; p.vx = Math.abs(p.vx) * 0.92; soundFx.playBeep(280, 0.02, 'triangle'); }
+        if (p.x + PUCK_R > W - 6) { p.x = W - 6 - PUCK_R; p.vx = -Math.abs(p.vx) * 0.92; soundFx.playBeep(280, 0.02, 'triangle'); }
+
+        const inGoalX = Math.abs(p.x - W / 2) < GOAL_W / 2;
+        if (p.y - PUCK_R < 6) {
+          if (inGoalX) {
+            g.botScore += 1;
+            g.flash = 0.6;
+            soundFx.playVictory();
+            setScores({ top: g.topScore, bottom: g.botScore });
+            if (g.botScore >= WIN_SCORE) {
+              g.winner = 'bottom';
+              setWinner('bottom');
+              recordGameStats('air_hockey', g.botScore * 100, true);
+            } else resetPuck('top');
+          } else {
+            p.y = 6 + PUCK_R;
+            p.vy = Math.abs(p.vy) * 0.92;
+            soundFx.playBeep(280, 0.02, 'triangle');
+          }
+        } else if (p.y + PUCK_R > H - 6) {
+          if (inGoalX) {
+            g.topScore += 1;
+            g.flash = 0.6;
+            soundFx.playExplosion();
+            setScores({ top: g.topScore, bottom: g.botScore });
+            if (g.topScore >= WIN_SCORE) {
+              g.winner = 'top';
+              setWinner('top');
+              recordGameStats('air_hockey', g.botScore * 100, false);
+            } else resetPuck('bot');
+          } else {
+            p.y = H - 6 - PUCK_R;
+            p.vy = -Math.abs(p.vy) * 0.92;
+            soundFx.playBeep(280, 0.02, 'triangle');
+          }
+        }
+
+        collideMallet(g.top);
+        collideMallet(g.bot);
+
+        g.top.vx *= 0.85; g.top.vy *= 0.85;
+        g.bot.vx *= 0.85; g.bot.vy *= 0.85;
+      }
+
+      if (g.flash > 0) g.flash -= dt * 2;
+      for (const s of g.sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; }
+      g.sparks = g.sparks.filter((s) => s.life > 0);
+
+      // Draw glossy ice rink
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      bg.addColorStop(0, '#0f2230');
+      bg.addColorStop(0.5, '#173245');
+      bg.addColorStop(1, '#0d1d2a');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Crisp rink markings
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, H / 2);
+      ctx.lineTo(W, H / 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(W / 2, H / 2, 54, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Goal arcs
+      ctx.strokeStyle = 'rgba(251,113,133,0.55)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - GOAL_W / 2, 4);
+      ctx.lineTo(W / 2 + GOAL_W / 2, 4);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(56,189,248,0.65)';
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - GOAL_W / 2, H - 4);
+      ctx.lineTo(W / 2 + GOAL_W / 2, H - 4);
+      ctx.stroke();
+
+      // Rink inner border
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, W - 6, H - 6);
+
+      // Puck shadow + 3D puck
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(g.puck.x, g.puck.y + 5, PUCK_R, PUCK_R * 0.9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const pGrad = ctx.createRadialGradient(g.puck.x - 5, g.puck.y - 5, 2, g.puck.x, g.puck.y, PUCK_R);
+      pGrad.addColorStop(0, '#ffffff');
+      pGrad.addColorStop(0.55, '#fde68a');
+      pGrad.addColorStop(1, '#b45309');
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(g.puck.x, g.puck.y, PUCK_R, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Draw glass strikers
+      const drawMallet = (m: { x: number; y: number }, c1: string, c2: string) => {
+        ctx.fillStyle = 'rgba(0,0,0,0.45)';
+        ctx.beginPath();
+        ctx.arc(m.x, m.y + 6, MALLET_R, 0, Math.PI * 2);
+        ctx.fill();
+        const mg = ctx.createRadialGradient(m.x - 8, m.y - 8, 3, m.x, m.y, MALLET_R);
+        mg.addColorStop(0, '#ffffff');
+        mg.addColorStop(0.35, c1);
+        mg.addColorStop(1, c2);
+        ctx.fillStyle = mg;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, MALLET_R, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, MALLET_R * 0.52, 0, Math.PI * 2);
+        ctx.stroke();
+      };
+      drawMallet(g.top, '#fb7185', '#9f1239');
+      drawMallet(g.bot, '#38bdf8', '#0369a1');
+
+      // Collision sparks
+      for (const s of g.sparks) {
+        ctx.fillStyle = `rgba(255, 240, 190, ${s.life * 2.5})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (g.flash > 0) {
+        ctx.fillStyle = `rgba(255,255,255,${g.flash * 0.28})`;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, []);
+
+  return (
+    <div className="flex flex-col items-center gap-3 w-full max-w-md mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
+      <div className="arcade-panel w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl text-xs">
+        <div className="flex items-center gap-1.5">
+          <button type="button" onClick={() => resetMatch('cpu')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${mode === 'cpu' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
+            <Monitor className="w-3.5 h-3.5" />
+            <span>{ar ? 'كمبيوتر' : 'CPU'}</span>
+          </button>
+          <button type="button" onClick={() => resetMatch('2p')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${mode === '2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
+            <Users className="w-3.5 h-3.5" />
+            <span>{ar ? 'لاعبان' : '2P'}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 font-num">
+          {mode === 'cpu' && (['easy', 'medium', 'hard'] as Level[]).map((lv) => (
+            <button key={lv} type="button" onClick={() => setLevel(lv)} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${level === lv ? 'arcade-btn-primary' : 'arcade-btn'}`}>
+              {lv === 'easy' ? (ar ? 'سهل' : 'E') : lv === 'medium' ? (ar ? 'وسط' : 'M') : ar ? 'صعب' : 'H'}
+            </button>
+          ))}
+          <button type="button" onClick={() => resetMatch()} className="arcade-btn p-1.5 rounded-lg">
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Live Score Strip */}
+      <div className="flex items-center justify-between w-full max-w-[340px] font-num text-sm px-2">
+        <span className="font-bold" style={{ color: '#fb7185' }}>{mode === 'cpu' ? (ar ? 'الكمبيوتر' : 'CPU') : ar ? 'الأعلى' : 'P2'}: {scores.top}</span>
+        <span className="text-[11px] arcade-muted">{ar ? `الأول إلى ${WIN_SCORE}` : `First to ${WIN_SCORE}`}</span>
+        <span className="font-bold" style={{ color: '#38bdf8' }}>{ar ? 'أنت' : 'P1'}: {scores.bottom}</span>
+      </div>
+
+      <div
+        className="relative w-full max-w-[340px] aspect-[36/56] rounded-2xl overflow-hidden border touch-none"
+        style={{ borderColor: 'var(--arcade-border-strong)', boxShadow: 'var(--shadow-elevated)' }}
+      >
+        <canvas
+          ref={canvasRef}
+          width={W}
+          height={H}
+          onPointerDown={handleDown}
+          onPointerMove={handleMove}
+          onPointerUp={handleUp}
+          onPointerCancel={handleUp}
+          className="w-full h-full block cursor-none"
+        />
+
+        {winner && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 backdrop-blur-sm text-white p-6 text-center space-y-4">
+            <Trophy className="w-12 h-12 text-amber-300" />
+            <h3 className="text-xl font-extrabold">
+              {winner === 'bottom' ? (ar ? 'فزت بالمباراة!' : 'You Win!') : mode === 'cpu' ? (ar ? 'فاز الكمبيوتر' : 'Computer Wins') : ar ? 'فاز اللاعب العلوي' : 'Player 2 Wins'}
+            </h3>
+            <button type="button" onClick={() => resetMatch()} className="arcade-btn-primary px-6 py-2.5 rounded-xl text-sm">
+              {ar ? 'مباراة جديدة' : 'Rematch'}
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
