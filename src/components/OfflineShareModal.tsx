@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Plane,
   Share2,
@@ -10,9 +10,10 @@ import {
   X,
   ArrowRight,
   ArrowLeft,
+  Loader2,
 } from 'lucide-react';
-import { Language, RetroTheme } from '../types/arcade';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { ARCADE_GAMES, Language, RetroTheme } from '../types/arcade';
+import { useOfflineReadiness } from '../hooks/useOfflineReadiness';
 import {
   downloadOfflinePack,
   shareOrDownloadOfflinePack,
@@ -33,33 +34,12 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
   theme,
   lang,
 }) => {
-  const isOnline = useOnlineStatus();
-  const [swReady, setSwReady] = useState(false);
+  const { isOnline, state: offlineState, cachedFiles } = useOfflineReadiness();
   const [feedback, setFeedback] = useState<'shared' | 'downloaded' | null>(null);
   const [busy, setBusy] = useState(false);
   const ar = lang === 'ar';
   const StepArrow = ar ? ArrowLeft : ArrowRight;
-
-  useEffect(() => {
-    if (!isOpen) return;
-    setFeedback(null);
-    let active = true;
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker
-        .getRegistration()
-        .then((reg) => {
-          if (active) setSwReady(Boolean(reg?.active));
-        })
-        .catch(() => {
-          if (active) setSwReady(false);
-        });
-    } else {
-      setSwReady(false);
-    }
-    return () => {
-      active = false;
-    };
-  }, [isOpen]);
+  const totalGames = ARCADE_GAMES.length;
 
   if (!isOpen) return null;
 
@@ -84,7 +64,7 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
     setFeedback('downloaded');
   };
 
-  const offlineProtected = swReady || !isOnline;
+  const offlineProtected = offlineState === 'ready' || offlineState === 'offline';
 
   return (
     <div
@@ -93,7 +73,7 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="arcade-mother-board relative rounded-3xl p-5 sm:p-6 max-w-md w-full space-y-4"
+        className="arcade-mother-board relative rounded-3xl p-5 sm:p-6 max-w-md w-full space-y-4 max-h-[92vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -110,25 +90,33 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
             </div>
             <div>
               <h2 className="text-base sm:text-lg font-extrabold leading-tight">
-                {ar ? 'جاهز بدون إنترنت' : 'Offline Ready'}
+                {ar ? 'جاهز للطيران بدون إنترنت' : 'Flight-Ready Offline'}
               </h2>
               <div className="flex items-center gap-1.5 mt-0.5 text-xs font-semibold">
-                <ShieldCheck
-                  className="w-3.5 h-3.5 shrink-0"
-                  style={{ color: offlineProtected ? 'var(--arcade-cool)' : 'var(--arcade-warn)' }}
-                />
+                {offlineState === 'caching' ? (
+                  <Loader2 className="w-3.5 h-3.5 shrink-0 animate-spin" style={{ color: 'var(--arcade-primary)' }} />
+                ) : (
+                  <ShieldCheck
+                    className="w-3.5 h-3.5 shrink-0"
+                    style={{ color: offlineProtected ? 'var(--arcade-cool)' : 'var(--arcade-warn)' }}
+                  />
+                )}
                 <span style={{ color: offlineProtected ? 'var(--arcade-cool)' : 'var(--arcade-muted)' }}>
                   {!isOnline
                     ? ar
-                      ? 'وضع الطيران · تعمل الألعاب محلياً'
-                      : 'Airplane mode · Playing offline'
-                    : swReady
+                      ? `وضع الطيران · ${totalGames} لعبة تعمل محلياً ✈`
+                      : `Airplane mode · ${totalGames} games running locally ✈`
+                    : offlineState === 'ready'
                       ? ar
-                        ? 'تم حفظ التطبيق على جهازك'
-                        : 'Cached on this device'
-                      : ar
-                        ? 'يعمل أيضاً عبر ملف واحد مستقل'
-                        : 'Shareable as one standalone file'}
+                        ? `مكتمل 100% · تم حفظ ${totalGames} لعبة${cachedFiles > 0 ? ` (${cachedFiles} ملفاً)` : ''} ✓`
+                        : `100% Ready · All ${totalGames} games cached${cachedFiles > 0 ? ` (${cachedFiles} files)` : ''} ✓`
+                      : offlineState === 'caching'
+                        ? ar
+                          ? 'جاري حفظ جميع الألعاب على جهازك...'
+                          : 'Caching all games to your device...'
+                        : ar
+                          ? 'يمكنك أيضاً مشاركة ملف واحد مستقل'
+                          : 'Also shareable as one standalone file'}
                 </span>
               </div>
             </div>
@@ -144,7 +132,7 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
           </button>
         </div>
 
-        {/* Visual 3-Step Flow (universal icons + crisp short captions) */}
+        {/* Visual 3-Step Flow */}
         <div className="arcade-well rounded-2xl p-3.5 space-y-2.5">
           <div className="flex items-center justify-between gap-1 text-center">
             <div className="flex-1 flex flex-col items-center gap-1.5">
@@ -169,7 +157,7 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
                 <Share2 className="w-5 h-5" />
               </span>
               <span className="text-[11px] font-bold leading-tight">
-                {ar ? 'AirDrop / بلوتوث' : 'AirDrop / BT'}
+                {ar ? '2. AirDrop / بلوتوث' : '2. AirDrop / BT'}
               </span>
             </div>
 
@@ -190,14 +178,14 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
 
           <p className="text-[11px] arcade-muted text-center leading-relaxed pt-1 border-t" style={{ borderColor: 'var(--arcade-border)' }}>
             {ar
-              ? 'أرسل ملف HTML لصديقك بدون نت (AirDrop أو Quick Share أو بلوتوث). يفتحه مباشرة ويلعب 6 ألعاب فوراً!'
-              : 'Send one tiny HTML file via AirDrop, Quick Share, or Bluetooth. Your friend taps it to play 6 games offline!'}
+              ? 'أرسل ملف HTML صغير جداً (~36 KB) لأولادك بالطائرة بدون نت (AirDrop أو Quick Share أو بلوتوث). يفتحونه مباشرة ويلعبون 8 ألعاب منها هوكي لشخصين على نفس الشاشة!'
+              : 'Send one tiny HTML file (~36 KB) on a flight with zero internet via AirDrop, Quick Share, or Bluetooth. Tap to play 8 games including 2P split-screen Air Hockey!'}
           </p>
         </div>
 
-        {/* Included 6-game mini preview strip */}
+        {/* Included 8-game mini preview strip */}
         <div className="flex items-center justify-center gap-1.5 flex-wrap text-xs" dir="ltr">
-          {['4-Row', 'XO', '2048', 'Snake', 'Brick', 'Match'].map((name) => (
+          {['4-Row', 'XO', '2048', 'Snake', 'Brick', 'Match', '2P Hockey', 'Mines'].map((name) => (
             <span
               key={name}
               className="px-2.5 py-1 rounded-lg font-bold text-[11px]"
@@ -221,7 +209,7 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
             className="arcade-btn-primary flex-1 py-3 px-4 rounded-2xl flex items-center justify-center gap-2 text-sm font-extrabold active:scale-95 transition-transform"
           >
             <Share2 className="w-4 h-4" />
-            <span>{ar ? 'مشاركة الملف لصديق' : 'Share Offline Pack'}</span>
+            <span>{ar ? 'مشاركة حزمة الطائرة (8 ألعاب)' : 'Share Flight Pack (8 Games)'}</span>
           </button>
 
           <button
@@ -234,6 +222,12 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
             <span className="sm:hidden">{ar ? 'حفظ الملف' : 'Save .html'}</span>
           </button>
         </div>
+
+        <p className="text-[10px] arcade-muted text-center leading-relaxed">
+          {ar
+            ? 'نصيحة للآيفون: عند استلام الملف، افتحه عبر زر المشاركة ← Safari أو Chrome ليعمل اللمس واللعب بأعلى سلاسة.'
+            : 'iPhone tip: if the file opens in Quick Look preview, tap Share → Open in Safari or Chrome for full touch gameplay.'}
+        </p>
 
         {/* Feedback confirmation */}
         {feedback && (

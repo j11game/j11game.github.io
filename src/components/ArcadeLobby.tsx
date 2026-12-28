@@ -20,7 +20,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { GameArtTile } from './GameArtTile';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useOfflineReadiness } from '../hooks/useOfflineReadiness';
 
 interface ArcadeLobbyProps {
   onSelectGame: (gameId: ArcadeGameId) => void;
@@ -45,7 +45,7 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
   onOpenOfflineShare,
   lang,
 }) => {
-  const isOnline = useOnlineStatus();
+  const { isOnline, state: offlineState } = useOfflineReadiness();
   const [stats, setStats] = useState(getArcadeStats());
   const [activeCategory, setActiveCategory] = useState<GameCategory>('all');
   const [savedGames, setSavedGames] = useState<Record<string, boolean>>({});
@@ -173,15 +173,39 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
               }}
               className="arcade-btn px-2.5 py-1 rounded-xl flex items-center gap-1.5 text-[11px] font-bold active:scale-95 transition-transform"
               style={{
-                borderColor: isOnline ? 'var(--arcade-border-strong)' : 'var(--arcade-warn)',
-                color: isOnline ? 'var(--arcade-cool)' : 'var(--arcade-warn)',
+                borderColor:
+                  offlineState === 'offline'
+                    ? 'var(--arcade-warn)'
+                    : offlineState === 'ready'
+                      ? 'var(--arcade-cool)'
+                      : 'var(--arcade-border-strong)',
+                color:
+                  offlineState === 'offline'
+                    ? 'var(--arcade-warn)'
+                    : offlineState === 'ready'
+                      ? 'var(--arcade-cool)'
+                      : 'var(--arcade-primary)',
               }}
-              title={ar ? 'جاهز بدون إنترنت · مشاركة الملف' : 'Offline ready · Share file'}
+              title={
+                ar
+                  ? `جاهز للطيران 100% (${ARCADE_GAMES.length} لعبة) · مشاركة الملف`
+                  : `Flight-ready 100% (${ARCADE_GAMES.length} games) · Share file`
+              }
               aria-label={ar ? 'جاهز بدون إنترنت ومشاركة' : 'Offline ready and share'}
             >
               <Plane className="w-3.5 h-3.5" />
               <span className="tracking-tight">
-                {ar ? (isOnline ? 'أوفلاين ✓' : 'طيران') : 'OFFLINE'}
+                {offlineState === 'offline'
+                  ? ar
+                    ? 'طيران ✈'
+                    : 'AIRPLANE'
+                  : offlineState === 'ready'
+                    ? ar
+                      ? 'جاهز 100% ✓'
+                      : '100% READY ✓'
+                    : ar
+                      ? 'جاري التخزين...'
+                      : 'CACHING...'}
               </span>
               <Share2 className="w-3 h-3 opacity-80" />
             </button>

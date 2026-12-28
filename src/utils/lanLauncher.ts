@@ -21,23 +21,23 @@ function buildLanRoomHtml(theme: RetroTheme, lang: Language): string {
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>PocketPlay — Home Wi-Fi Room</title>
+<title>PocketPlay — Home Wi-Fi Room (5 Games)</title>
 <style>
 :root{--bg:${p.bg};--s:${p.surf};--a:${p.alt};--bd:${p.bd};--p:${p.pri};--i:${p.ink};--t:${p.tx};--m:${p.mut};--c:${p.cool}}
-*{box-sizing:border-box;user-select:none}
+*{box-sizing:border-box;user-select:none;-webkit-tap-highlight-color:transparent}
 body{margin:0;padding:12px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--t);min-height:100vh}
 .wrap{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
 .card{background:var(--s);border:1px solid var(--bd);border-radius:20px;padding:14px;box-shadow:0 12px 30px -12px rgba(0,0,0,.5)}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.btn{background:var(--a);color:var(--t);border:1px solid var(--bd);border-radius:12px;padding:9px 14px;font-weight:800;font-size:13px;cursor:pointer}
+.btn{background:var(--a);color:var(--t);border:1px solid var(--bd);border-radius:12px;padding:8px 13px;font-weight:800;font-size:12px;cursor:pointer}
 .btn.pri{background:var(--p);color:var(--i);border-color:var(--p)}
 .btn:active{transform:scale(.96)}
 .pill{background:var(--a);border:1px solid var(--bd);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:800;display:inline-flex;align-items:center;gap:6px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 8px var(--c)}
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
-.tab{padding:10px 6px;text-align:center;border-radius:14px;background:var(--a);border:1px solid var(--bd);font-weight:900;font-size:13px;cursor:pointer}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.tab{padding:9px 4px;text-align:center;border-radius:13px;background:var(--a);border:1px solid var(--bd);font-weight:900;font-size:11px;cursor:pointer}
 .tab.active{background:var(--p);color:var(--i);border-color:var(--p)}
-.c4{background:linear-gradient(155deg,#2563eb,#1d4ed8 45%,#1e3a8a);border-radius:18px;padding:10px;display:grid;grid-template-columns:repeat(7,1fr);gap:6px;max-width:430px;width:100%;margin:0 auto;box-shadow:0 16px 32px rgba(0,0,0,.5),inset 0 2px 3px rgba(255,255,255,.35);direction:ltr}
+.c4{background:linear-gradient(155deg,#2563eb,#1d4ed8 45%,#1e3a8a);border-radius:18px;padding:10px;display:grid;grid-template-columns:repeat(7,1fr);gap:6px;max-width:420px;width:100%;margin:0 auto;box-shadow:0 16px 32px rgba(0,0,0,.5),inset 0 2px 3px rgba(255,255,255,.35);direction:ltr}
 .hole{aspect-ratio:1/1;border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(0,0,0,.55),rgba(10,16,32,.9));position:relative;cursor:pointer;display:flex;align-items:center;justify-content:center;border:0;padding:0}
 .disc{width:88%;height:88%;border-radius:50%;transition:transform .2s,opacity .2s}
 .d1{background:radial-gradient(circle at 32% 28%,#fef9c3,#facc15 48%,#b45309)}
@@ -45,15 +45,28 @@ body{margin:0;padding:12px;font-family:system-ui,-apple-system,"Segoe UI",sans-s
 .win{transform:scale(1.12);box-shadow:0 0 0 3px #fff,0 0 18px rgba(255,255,255,.95)!important}
 .dim{opacity:.35}
 .badge{position:absolute;top:-5px;right:-5px;width:20px;height:20px;border-radius:50%;background:#fff;color:#0f172a;font-weight:900;font-size:11px;display:flex;align-items:center;justify-content:center;border:2px solid #0f172a}
-.xo{display:grid;gap:6px;width:100%;max-width:390px;aspect-ratio:1/1;margin:0 auto;direction:ltr}
+.xo{display:grid;gap:6px;width:100%;max-width:380px;aspect-ratio:1/1;margin:0 auto;direction:ltr}
 .xc{aspect-ratio:1/1;min-width:0;min-height:0;overflow:hidden;border-radius:12px;background:var(--a);border:2px solid var(--bd);display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;padding:0}
 .xc svg{width:56%;height:56%;display:block}
 .xc.win{border-color:#facc15;box-shadow:0 0 16px rgba(250,204,21,.75)}
 .uno-hand{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;direction:ltr}
 .uc{width:52px;height:76px;border-radius:10px;border:2px solid rgba(255,255,255,.75);color:#fff;font-weight:900;font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;box-shadow:0 6px 14px rgba(0,0,0,.4)}
-.uc.big{width:76px;height:110px;font-size:28px;cursor:default}
-.uc:disabled{opacity:.45;cursor:not-allowed}
-.ipbox{font-family:monospace;font-size:14px;font-weight:900;background:var(--a);padding:8px 12px;border-radius:12px;border:1px solid var(--bd);direction:ltr;text-align:center;user-select:all}
+.uc.big{width:74px;height:106px;font-size:26px;cursor:default}
+.uc:disabled{opacity:.42;cursor:not-allowed}
+.ck{display:grid;grid-template-columns:repeat(8,1fr);width:100%;max-width:380px;aspect-ratio:1/1;margin:0 auto;border-radius:14px;overflow:hidden;border:2px solid var(--bd);direction:ltr}
+.cks{display:flex;align-items:center;justify-content:center;position:relative;cursor:pointer;border:0;padding:0}
+.cks.l{background:#e7decb}.cks.d{background:#335c50}.cks.sel{box-shadow:inset 0 0 0 3px #facc15}.cks.hl::after{content:'';width:34%;height:34%;border-radius:50%;background:rgba(250,204,21,.8)}
+.cp{width:78%;height:78%;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:900;box-shadow:0 3px 6px rgba(0,0,0,.45)}
+.cp.p1{background:radial-gradient(circle at 30% 25%,#fff7cc,#f59e0b 58%,#92400e);color:#1a1206}
+.cp.p2{background:radial-gradient(circle at 30% 25%,#fecaca,#dc2626 58%,#7f1d1d);color:#fff}
+.bs-wrap{display:grid;grid-template-columns:1fr 1fr;gap:10px;direction:ltr}
+@media(max-width:460px){.bs-wrap{grid-template-columns:1fr}}
+.bs-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;background:var(--a);padding:6px;border-radius:14px;border:1px solid var(--bd)}
+.bs-c{aspect-ratio:1/1;border-radius:6px;border:1px solid rgba(255,255,255,.1);background:#0c2338;color:#fff;font-size:12px;font-weight:900;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.bs-c.ship{background:#3b82f6;border-color:#93c5fd}
+.bs-c.hit{background:#dc2626;border-color:#fca5a5}
+.bs-c.miss{background:#1e3a52;color:#7dd3fc}
+.ipbox{font-family:monospace;font-size:13px;font-weight:900;background:var(--a);padding:8px 12px;border-radius:12px;border:1px solid var(--bd);direction:ltr;text-align:center;user-select:all;word-break:break-all}
 .msg{text-align:center;font-weight:900;font-size:14px;color:var(--p);min-height:20px}
 .emotes{display:flex;justify-content:center;gap:6px}
 .toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);background:var(--p);color:var(--i);font-size:26px;padding:6px 18px;border-radius:999px;font-weight:900;box-shadow:0 10px 25px rgba(0,0,0,.45);display:none;z-index:20}
@@ -64,22 +77,25 @@ body{margin:0;padding:12px;font-family:system-ui,-apple-system,"Segoe UI",sans-s
 <div class="wrap">
   <div class="card">
     <div class="row">
-      <div style="font-weight:900;font-size:16px">PocketPlay — ${ar ? 'غرفة المنزل' : 'Home Room'}</div>
+      <div style="font-weight:900;font-size:15px">◈ PocketPlay — ${ar ? 'غرفة الشبكة المحلية (5 ألعاب)' : 'Home Wi-Fi Room (5 Games)'}</div>
       <div class="pill"><span class="dot" id="dot"></span><span id="roleTxt">${ar ? 'جاري الاتصال...' : 'Connecting...'}</span></div>
     </div>
-    <div style="margin-top:8px;font-size:11px;color:var(--m)">${ar ? 'افتح هذا العنوان في الكمبيوتر الثاني (نفس الواي فاي، بدون إنترنت):' : 'Open this address on the second PC (same Wi-Fi, no internet):'}</div>
+    <div style="margin-top:8px;font-size:11px;color:var(--m)">${ar ? 'افتح هذا العنوان في أي كمبيوتر أو موبايل على نفس الراوتر/نقطة الاتصال (بدون إنترنت وبدون تحميل):' : 'Open this address on any PC or phone on the same router/hotspot (zero internet, zero download):'}</div>
     <div class="ipbox" id="ips" style="margin-top:6px">...</div>
   </div>
 
   <div class="card" style="display:flex;flex-direction:column;gap:10px">
     <div class="row" style="justify-content:center">
-      <button class="btn" id="r1" onclick="claimRole(1)">${ar ? 'أنا اللاعب 1 (الأب)' : 'I am Player 1'}</button>
-      <button class="btn" id="r2" onclick="claimRole(2)">${ar ? 'أنا اللاعب 2 (الابن)' : 'I am Player 2'}</button>
+      <button class="btn" id="r1" onclick="claimRole(1)">${ar ? 'أنا اللاعب 1' : 'Player 1'}</button>
+      <span class="pill" id="scorePill">🏆 0 — 0</span>
+      <button class="btn" id="r2" onclick="claimRole(2)">${ar ? 'أنا اللاعب 2' : 'Player 2'}</button>
     </div>
     <div class="tabs">
-      <div class="tab active" id="tab-c4" onclick="switchGame('c4')">${ar ? 'أربعة تربح' : 'Connect 4'}</div>
+      <div class="tab active" id="tab-c4" onclick="switchGame('c4')">${ar ? 'أربعة' : '4-Row'}</div>
       <div class="tab" id="tab-xo" onclick="switchGame('xo')">XO</div>
       <div class="tab" id="tab-uno" onclick="switchGame('uno')">UNO</div>
+      <div class="tab" id="tab-ck" onclick="switchGame('ck')">${ar ? 'الداما' : 'Checkers'}</div>
+      <div class="tab" id="tab-bs" onclick="switchGame('bs')">${ar ? 'السفن' : 'Ships'}</div>
     </div>
     <div class="msg" id="status"></div>
     <div id="stage"></div>
@@ -95,33 +111,57 @@ body{margin:0;padding:12px;font-family:system-ui,-apple-system,"Segoe UI",sans-s
 const AR=${ar ? 'true' : 'false'};
 let myRole=Number(localStorage.getItem('pp_lan_role'))||0;
 if(!myRole){myRole=location.hostname==='127.0.0.1'||location.hostname==='localhost'?1:2;localStorage.setItem('pp_lan_role',String(myRole));}
-let lastSeq=0;
-let gameState={game:'c4',turn:1,winner:0,winLine:[],c4:Array.from({length:6},()=>Array(7).fill(0)),xoSize:4,xo:Array(16).fill(0),unoTop:null,unoColor:'red',unoHands:{1:[],2:[]},unoDeck:[]};
-let revealCount=0,revealTimer=null;
+let lastSeq=0,ckSel=null,revealCount=0,revealTimer=null;
+let gameState=freshGame('c4',4,{1:0,2:0});
 
 function beep(f,d){try{const c=beep.c||(beep.c=new(window.AudioContext||window.webkitAudioContext)());const o=c.createOscillator(),g=c.createGain();o.type='triangle';o.frequency.value=f;g.gain.value=.08;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+(d||.08));}catch(e){}}
 function showToast(t){const el=document.getElementById('toast');el.textContent=t;el.style.display='block';clearTimeout(showToast.t);showToast.t=setTimeout(()=>el.style.display='none',1600);}
-function updateRoleBtns(){document.getElementById('r1').className='btn'+(myRole===1?' pri':'');document.getElementById('r2').className='btn'+(myRole===2?' pri':'');document.getElementById('roleTxt').textContent=AR?(myRole===1?'اللاعب 1 (أصفر/X)':'اللاعب 2 (أحمر/O)'):(myRole===1?'P1 (Yellow/X)':'P2 (Red/O)');}
-function claimRole(r){myRole=r;localStorage.setItem('pp_lan_role',String(r));updateRoleBtns();render();}
+function updateRoleBtns(){document.getElementById('r1').className='btn'+(myRole===1?' pri':'');document.getElementById('r2').className='btn'+(myRole===2?' pri':'');document.getElementById('roleTxt').textContent=AR?(myRole===1?'اللاعب 1':'اللاعب 2'):(myRole===1?'Player 1':'Player 2');}
+function claimRole(r){myRole=r;ckSel=null;localStorage.setItem('pp_lan_role',String(r));updateRoleBtns();render();}
 
 async function postMsg(msg){try{const r=await fetch('/api/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(msg)});if(r.ok)await poll();}catch(e){}}
-function switchGame(g){gameState=freshGame(g,gameState.xoSize||4);stopReveal();postMsg({type:'STATE',state:gameState});render();}
-function resetCurrent(){gameState=freshGame(gameState.game,gameState.xoSize||4);stopReveal();postMsg({type:'STATE',state:gameState});render();}
+function switchGame(g){ckSel=null;gameState=freshGame(g,gameState.xoSize||4,gameState.scores||{1:0,2:0});stopReveal();postMsg({type:'STATE',state:gameState});render();}
+function resetCurrent(){ckSel=null;gameState=freshGame(gameState.game,gameState.xoSize||4,gameState.scores||{1:0,2:0});stopReveal();postMsg({type:'STATE',state:gameState});render();}
 function emote(e){showToast(e);beep(660,.08);postMsg({type:'EMOTE',e});}
 
-function freshGame(g,sz){
-  if(g==='xo')return{game:'xo',turn:1,winner:0,winLine:[],c4:[],xoSize:sz||4,xo:Array((sz||4)*(sz||4)).fill(0),unoTop:null,unoColor:'red',unoHands:{1:[],2:[]},unoDeck:[]};
+function randomFleet(){
+  const g=Array(49).fill(0),lens=[4,3,3,2,2];
+  for(const L of lens){
+    let ok=false;
+    for(let tries=0;tries<120&&!ok;tries++){
+      const h=Math.random()<.5,r=Math.floor(Math.random()*(h?7:8-L)),c=Math.floor(Math.random()*(h?8-L:7));
+      let free=true;
+      for(let k=0;k<L;k++){const idx=(h?r:r+k)*7+(h?c+k:c);if(g[idx]){free=false;break;}}
+      if(free){for(let k=0;k<L;k++)g[(h?r:r+k)*7+(h?c+k:c)]=1;ok=true;}
+    }
+  }
+  return g;
+}
+
+function freshCheckers(){
+  const b=Array.from({length:8},()=>Array(8).fill(0));
+  for(let r=0;r<3;r++)for(let c=0;c<8;c++)if((r+c)%2===1)b[r][c]=2;
+  for(let r=5;r<8;r++)for(let c=0;c<8;c++)if((r+c)%2===1)b[r][c]=1;
+  return b;
+}
+
+function freshGame(g,sz,scores){
+  const base={game:g,turn:1,winner:0,winLine:[],scores:scores||{1:0,2:0},c4:[],xoSize:sz||4,xo:[],unoTop:null,unoColor:'red',unoHands:{1:[],2:[]},unoDeck:[],ck:[],bs:{ships:{1:[],2:[]},shots:{1:[],2:[]}}};
+  if(g==='xo'){base.xo=Array((sz||4)*(sz||4)).fill(0);return base;}
   if(g==='uno'){
     const cols=['red','blue','green','yellow'],vals=['0','1','2','3','4','5','6','7','8','9','⊘','+2'],dk=[];
     cols.forEach(c=>vals.forEach(v=>{dk.push({c,v});if(v!=='0')dk.push({c,v});}));
-    for(let i=0;i<3;i++)dk.push({c:'wild',v:'✦'});
+    for(let i=0;i<4;i++)dk.push({c:'wild',v:'✦'});
     for(let i=dk.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[dk[i],dk[j]]=[dk[j],dk[i]];}
     const h1=dk.splice(0,7),h2=dk.splice(0,7);let top=dk.pop();while(top.c==='wild'){dk.unshift(top);top=dk.pop();}
-    return{game:'uno',turn:1,winner:0,winLine:[],c4:[],xoSize:4,xo:[],unoTop:top,unoColor:top.c,unoHands:{1:h1,2:h2},unoDeck:dk};
+    base.unoTop=top;base.unoColor=top.c;base.unoHands={1:h1,2:h2};base.unoDeck=dk;return base;
   }
-  return{game:'c4',turn:1,winner:0,winLine:[],c4:Array.from({length:6},()=>Array(7).fill(0)),xoSize:4,xo:[],unoTop:null,unoColor:'red',unoHands:{1:[],2:[]},unoDeck:[]};
+  if(g==='ck'){base.ck=freshCheckers();return base;}
+  if(g==='bs'){base.bs={ships:{1:randomFleet(),2:randomFleet()},shots:{1:Array(49).fill(0),2:Array(49).fill(0)}};return base;}
+  base.c4=Array.from({length:6},()=>Array(7).fill(0));return base;
 }
 
+function awardWin(w){gameState.winner=w;if(w===1||w===2){gameState.scores=gameState.scores||{1:0,2:0};gameState.scores[w]=(gameState.scores[w]||0)+1;}}
 function stopReveal(){clearInterval(revealTimer);revealTimer=null;revealCount=0;}
 function startReveal(len){
   stopReveal();if(!len)return;
@@ -130,7 +170,7 @@ function startReveal(len){
   revealTimer=setInterval(()=>{
     if(revealCount>=len){clearInterval(revealTimer);revealTimer=null;return;}
     revealCount++;beep(notes[Math.min(revealCount-1,notes.length-1)],.12);render();
-  },360);
+  },340);
 }
 
 function checkC4(b){
@@ -164,7 +204,7 @@ function dropC4(col){
   if(row<0)return;
   gameState.c4[row][col]=myRole;beep(380+row*30,.06);
   const res=checkC4(gameState.c4);
-  if(res){gameState.winner=res.w;gameState.winLine=res.line;startReveal(res.line.length);}
+  if(res){awardWin(res.w);gameState.winLine=res.line;startReveal(res.line.length);}
   else if(gameState.c4[0].every(Boolean)){gameState.winner=3;}
   else gameState.turn=myRole===1?2:1;
   postMsg({type:'STATE',state:gameState});render();
@@ -173,12 +213,12 @@ function tapXO(i){
   if(gameState.winner||gameState.turn!==myRole||gameState.xo[i])return;
   gameState.xo[i]=myRole;beep(520,.05);
   const res=checkXO(gameState.xo,gameState.xoSize);
-  if(res){gameState.winner=res.w;gameState.winLine=res.line;startReveal(res.line.length);}
+  if(res){awardWin(res.w);gameState.winLine=res.line;startReveal(res.line.length);}
   else if(gameState.xo.every(Boolean)){gameState.winner=3;}
   else gameState.turn=myRole===1?2:1;
   postMsg({type:'STATE',state:gameState});render();
 }
-function setXOSize(s){gameState=freshGame('xo',s);stopReveal();postMsg({type:'STATE',state:gameState});render();}
+function setXOSize(s){gameState=freshGame('xo',s,gameState.scores);stopReveal();postMsg({type:'STATE',state:gameState});render();}
 
 const UHEX={red:'#dc2626',blue:'#2563eb',green:'#16a34a',yellow:'#ca8a04',wild:'#0f172a'};
 function canPlayUno(card){return card.c==='wild'||card.c===gameState.unoColor||card.v===gameState.unoTop.v;}
@@ -189,7 +229,7 @@ function playUno(idx){
   gameState.unoColor=card.c==='wild'?['red','blue','green','yellow'][Math.floor(Math.random()*4)]:card.c;
   beep(600,.06);
   const opp=myRole===1?2:1;
-  if(h.length===0){gameState.winner=myRole;}
+  if(h.length===0){awardWin(myRole);}
   else if(card.v==='+2'){for(let k=0;k<2&&gameState.unoDeck.length;k++)gameState.unoHands[opp].push(gameState.unoDeck.pop());gameState.turn=myRole;}
   else if(card.v==='⊘'){gameState.turn=myRole;}
   else gameState.turn=opp;
@@ -202,8 +242,57 @@ function drawUno(){
   postMsg({type:'STATE',state:gameState});render();
 }
 
+function ckOwner(v){return v===1||v===3?1:v===2||v===4?2:0;}
+function ckMovesFor(b,r,c){
+  const v=b[r][c],me=ckOwner(v),king=v>=3,dirs=king?[-1,1]:(me===1?[-1]:[1]),out=[];
+  for(const dr of dirs)for(const dc of[-1,1]){
+    const nr=r+dr,nc=c+dc;
+    if(nr>=0&&nr<8&&nc>=0&&nc<8&&b[nr][nc]===0)out.push({r:nr,c:nc,cap:null});
+    const jr=r+dr*2,jc=c+dc*2;
+    if(jr>=0&&jr<8&&jc>=0&&jc<8&&b[jr][jc]===0&&ckOwner(b[nr][nc])===(me===1?2:1))out.push({r:jr,c:jc,cap:[nr,nc]});
+  }
+  return out;
+}
+function tapCK(r,c){
+  if(gameState.winner||gameState.turn!==myRole)return;
+  const b=gameState.ck;
+  if(ckOwner(b[r][c])===myRole){ckSel=[r,c];beep(480,.04);render();return;}
+  if(ckSel){
+    const mv=ckMovesFor(b,ckSel[0],ckSel[1]).find(m=>m.r===r&&m.c===c);
+    if(mv){
+      let piece=b[ckSel[0]][ckSel[1]];
+      b[ckSel[0]][ckSel[1]]=0;
+      if(mv.cap)b[mv.cap[0]][mv.cap[1]]=0;
+      if(myRole===1&&r===0)piece=3;
+      if(myRole===2&&r===7)piece=4;
+      b[r][c]=piece;ckSel=null;beep(mv.cap?720:520,.07);
+      const opp=myRole===1?2:1;
+      let oppLeft=0;for(let rr=0;rr<8;rr++)for(let cc=0;cc<8;cc++)if(ckOwner(b[rr][cc])===opp)oppLeft++;
+      if(oppLeft===0)awardWin(myRole);else gameState.turn=opp;
+      postMsg({type:'STATE',state:gameState});render();
+    }
+  }
+}
+
+function fireBS(i){
+  if(gameState.winner||gameState.turn!==myRole)return;
+  const opp=myRole===1?2:1;
+  const shots=gameState.bs.shots[myRole];
+  if(shots[i])return;
+  const isHit=gameState.bs.ships[opp][i]===1;
+  shots[i]=isHit?2:1;
+  beep(isHit?780:300,isHit?.12:.06);
+  const oppShips=gameState.bs.ships[opp];
+  let rem=0;for(let k=0;k<49;k++)if(oppShips[k]===1&&shots[k]!==2)rem++;
+  if(rem===0)awardWin(myRole);
+  else if(!isHit)gameState.turn=opp;
+  postMsg({type:'STATE',state:gameState});render();
+}
+
 function render(){
-  ['c4','xo','uno'].forEach(g=>document.getElementById('tab-'+g).className='tab'+(gameState.game===g?' active':''));
+  ['c4','xo','uno','ck','bs'].forEach(g=>{const el=document.getElementById('tab-'+g);if(el)el.className='tab'+(gameState.game===g?' active':'');});
+  const sc=gameState.scores||{1:0,2:0};
+  document.getElementById('scorePill').textContent='🏆 '+(sc[1]||0)+' — '+(sc[2]||0);
   const st=document.getElementById('status');
   if(gameState.winner===3)st.textContent=AR?'تعادل!':'Draw!';
   else if(gameState.winner)st.textContent=(gameState.winner===myRole?(AR?'فزت أنت! ★':'YOU WIN! ★'):(AR?'فاز الطرف الآخر!':'OPPONENT WINS!'))+(gameState.winLine.length?(' · '+Math.min(revealCount,gameState.winLine.length)+'/'+gameState.winLine.length):'');
@@ -230,6 +319,31 @@ function render(){
       html+='<button class="xc'+(showW?' win':'')+'" onclick="tapXO('+i+')" style="opacity:'+(gameState.winner&&v&&!showW?.35:1)+'">'+svg+(showW?'<span class="badge">'+(wi+1)+'</span>':'')+'</button>';
     }
     el.innerHTML=html+'</div>';
+  }else if(gameState.game==='ck'){
+    const b=gameState.ck||freshCheckers();
+    const mvs=ckSel?ckMovesFor(b,ckSel[0],ckSel[1]):[];
+    let html='<div class="ck">';
+    for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+      const v=b[r][c],isSel=ckSel&&ckSel[0]===r&&ckSel[1]===c,isHl=mvs.some(m=>m.r===r&&m.c===c);
+      const pc=v?'<span class="cp p'+ckOwner(v)+'">'+(v>=3?'♛':'')+'</span>':'';
+      html+='<button class="cks '+((r+c)%2===0?'l':'d')+(isSel?' sel':'')+(isHl?' hl':'')+'" onclick="tapCK('+r+','+c+')">'+pc+'</button>';
+    }
+    el.innerHTML=html+'</div>';
+  }else if(gameState.game==='bs'){
+    const opp=myRole===1?2:1,myShots=gameState.bs.shots[myRole]||[],oppShots=gameState.bs.shots[opp]||[],myShips=gameState.bs.ships[myRole]||[];
+    let rad='<div class="bs-grid">';
+    for(let i=0;i<49;i++){
+      const s=myShots[i];
+      rad+='<button class="bs-c'+(s===2?' hit':s===1?' miss':'')+'" onclick="fireBS('+i+')">'+(s===2?'💥':s===1?'•':'')+'</button>';
+    }
+    rad+='</div>';
+    let mine='<div class="bs-grid">';
+    for(let i=0;i<49;i++){
+      const s=oppShots[i],sh=myShips[i]===1;
+      mine+='<div class="bs-c'+(s===2?' hit':s===1?' miss':sh?' ship':'')+'">'+(s===2?'🔥':s===1?'•':'')+'</div>';
+    }
+    mine+='</div>';
+    el.innerHTML='<div class="bs-wrap"><div><div style="text-align:center;font-size:11px;font-weight:800;margin-bottom:5px">'+(AR?'🎯 رادار العدو (اضغط للقصف)':'🎯 Enemy Radar (Tap to Fire)')+'</div>'+rad+'</div><div><div style="text-align:center;font-size:11px;font-weight:800;margin-bottom:5px">'+(AR?'🚢 أسطولك':'🚢 Your Fleet')+'</div>'+mine+'</div></div>';
   }else{
     const hand=gameState.unoHands[myRole]||[];
     const oppCnt=(gameState.unoHands[myRole===1?2:1]||[]).length;
@@ -253,7 +367,7 @@ async function poll(){
         if(m.seq>lastSeq)lastSeq=m.seq;
         if(m.type==='STATE'&&m.state){
           const prevW=gameState.winner;
-          gameState=m.state;
+          gameState=m.state;ckSel=null;
           if(gameState.winner&&!prevW&&gameState.winLine&&gameState.winLine.length)startReveal(gameState.winLine.length);
           if(!gameState.winner)stopReveal();
           render();
@@ -273,7 +387,7 @@ async function loadInfo(){
 updateRoleBtns();
 render();
 loadInfo();
-setInterval(poll,380);
+setInterval(poll,260);
 ${closeScript}
 </body>
 </html>`;

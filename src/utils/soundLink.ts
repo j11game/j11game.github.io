@@ -1,20 +1,16 @@
-import {
-  GGWave,
-  ProtocolId,
-  GGWAVE_OPERATING_MODE_RX,
-  GGWAVE_OPERATING_MODE_TX,
-  GGWAVE_OPERATING_MODE_USE_DSS,
-  getDefaultParameters,
-} from 'ggwave-js';
+import type { GGWave } from 'ggwave-js';
 
 export type SoundProtocolMode = 'audible' | 'ultrasound';
 
+type GGWaveModule = typeof import('ggwave-js');
+
 /**
  * Pure-browser acoustic modem powered by ggwave-js (zero WASM, zero internet, zero camera).
- * Exchanges compact binary IPv4/IPv6 WebRTC handshakes directly between device speakers & mics.
+ * Lazily imports ggwave-js on first sound handshake so the initial lobby stays feather-light.
  */
 class SoundLinkEngine {
   private ctx: AudioContext | null = null;
+  private ggMod: GGWaveModule | null = null;
   private ggTx: GGWave | null = null;
   private ggRx: GGWave | null = null;
   private stream: MediaStream | null = null;
@@ -24,7 +20,12 @@ class SoundLinkEngine {
   private mutedUntil = 0;
   private activeSource: AudioBufferSourceNode | null = null;
 
-  private ensureContext(): AudioContext {
+  private async ensureContext(): Promise<{ ctx: AudioContext; mod: GGWaveModule }> {
+    if (!this.ggMod) {
+      this.ggMod = await import('ggwave-js');
+    }
+    const mod = this.ggMod;
+
     if (!this.ctx || this.ctx.state === 'closed') {
       const Ctx =
         window.AudioContext ||
@@ -33,22 +34,22 @@ class SoundLinkEngine {
     }
     const sr = this.ctx.sampleRate;
     if (!this.ggTx) {
-      const txParams = getDefaultParameters();
+      const txParams = mod.getDefaultParameters();
       txParams.sampleRateInp = sr;
       txParams.sampleRateOut = sr;
       txParams.sampleRate = sr;
-      txParams.operatingMode = GGWAVE_OPERATING_MODE_TX | GGWAVE_OPERATING_MODE_USE_DSS;
-      this.ggTx = new GGWave(txParams);
+      txParams.operatingMode = mod.GGWAVE_OPERATING_MODE_TX | mod.GGWAVE_OPERATING_MODE_USE_DSS;
+      this.ggTx = new mod.GGWave(txParams);
     }
     if (!this.ggRx) {
-      const rxParams = getDefaultParameters();
+      const rxParams = mod.getDefaultParameters();
       rxParams.sampleRateInp = sr;
       rxParams.sampleRateOut = sr;
       rxParams.sampleRate = sr;
-      rxParams.operatingMode = GGWAVE_OPERATING_MODE_RX | GGWAVE_OPERATING_MODE_USE_DSS;
-      this.ggRx = new GGWave(rxParams);
+      rxParams.operatingMode = mod.GGWAVE_OPERATING_MODE_RX | mod.GGWAVE_OPERATING_MODE_USE_DSS;
+      this.ggRx = new mod.GGWave(rxParams);
     }
-    return this.ctx;
+    return { ctx: this.ctx, mod };
   }
 
   public isSupported(): boolean {
@@ -60,7 +61,7 @@ class SoundLinkEngine {
     mode: SoundProtocolMode = 'audible',
     volume = 45
   ): Promise<void> {
-    const ctx = this.ensureContext();
+    const { ctx, mod } = await this.ensureContext();
     if (ctx.state === 'suspended') await ctx.resume();
 
     if (this.activeSource) {
@@ -74,8 +75,8 @@ class SoundLinkEngine {
 
     const protoId =
       mode === 'ultrasound'
-        ? ProtocolId.GGWAVE_PROTOCOL_ULTRASOUND_FAST
-        : ProtocolId.GGWAVE_PROTOCOL_AUDIBLE_FAST;
+        ? mod.ProtocolId.GGWAVE_PROTOCOL_ULTRASOUND_FAST
+        : mod.ProtocolId.GGWAVE_PROTOCOL_AUDIBLE_FAST;
 
     // Mute our own mic decoder while transmitting so we never decode our own echo
     this.mutedUntil = performance.now() + 15000;
@@ -116,7 +117,7 @@ class SoundLinkEngine {
     onLevel?: (level: number) => void
   ): Promise<void> {
     this.stopListening();
-    const ctx = this.ensureContext();
+    const { ctx } = await this.ensureContext();
     if (ctx.state === 'suspended') await ctx.resume();
 
     const stream = await navigator.mediaDevices.getUserMedia({

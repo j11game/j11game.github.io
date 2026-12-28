@@ -18,7 +18,10 @@ export type ArcadeGameId =
   | 'xo'
   | 'uno'
   | 'crowd_rush'
-  | 'oracle_runes';
+  | 'oracle_runes'
+  | 'ludo'
+  | 'battleship'
+  | 'tank_duel';
 
 export type RetroTheme = 'botanical' | 'alabaster' | 'obsidian' | 'terracotta';
 export type Language = 'en' | 'ar';
@@ -41,6 +44,49 @@ export interface GameMetadata {
 }
 
 export const ARCADE_GAMES: GameMetadata[] = [
+  {
+    id: 'ludo',
+    titleAr: 'لودو العائلة',
+    titleEn: 'Ludo Family',
+    category: 'strategy',
+    categoryAr: 'طاولة واستراتيجية',
+    categoryEn: 'Strategy',
+    iconGlyph: '🎲',
+    isNew: true,
+    descriptionAr: 'لعبة السفر والعائلة الأشهر! 2 إلى 4 لاعبين على نفس الجهاز أو ضد البوت، نرد ثلاثي الأبعاد، خانات أمان وحفظ تلقائي.',
+    descriptionEn: 'Classic 2–4 player family board game! Mix human players and smart bots, 3D dice rolls, safe star tiles, and auto-save.',
+    controlsInfoAr: 'اضغط النرد للرمي ثم اختر الحجر المضيء للتحرك. اضغط أي لون لتبديله بين لاعب وبوت.',
+    controlsInfoEn: 'Tap the dice to roll, then tap a glowing token to move. Tap any color badge to toggle Human/Bot.',
+  },
+  {
+    id: 'tank_duel',
+    titleAr: 'معركة الدبابات 2P',
+    titleEn: 'Neon Tanks 2P',
+    category: 'arcade',
+    categoryAr: 'أكشن ومهارة',
+    categoryEn: 'Arcade',
+    iconGlyph: '⛨',
+    isNew: true,
+    descriptionAr: 'معركة دبابات بشاشة مقسومة للاعبَين على نفس الهاتف أو ضد البوت! خرائط مولّدة بالمعادلات، طلقات مرتدة من الجدران، وترقيات.',
+    descriptionEn: 'Split-screen 2-player tank battle on one phone or vs smart bot! Procedural ricochet arenas, destructible crates, and power-ups.',
+    controlsInfoAr: 'للموبايل: أزرار متقابلة للاعبَين على نفس الشاشة. للكمبيوتر: WASD + مسافة، والأسهم + Enter.',
+    controlsInfoEn: 'Touch: face-to-face dual pads on one screen. Desktop: WASD + Space (P1) and Arrows + Enter (P2).',
+  },
+  {
+    id: 'battleship',
+    titleAr: 'معركة السفن',
+    titleEn: 'Naval Fleet',
+    category: 'strategy',
+    categoryAr: 'طاولة واستراتيجية',
+    categoryEn: 'Strategy',
+    iconGlyph: '⚓',
+    isNew: true,
+    supportsP2P: true,
+    descriptionAr: 'أسطول بحري مخفي 8×8 ضد الأدميرال الذكي أو لاعبين بتمرير الجهاز أو ربط أوفلاين مباشر بين جهازين!',
+    descriptionEn: '8×8 hidden-fleet naval tactics vs hunting AI, pass-and-play privacy curtain, or zero-internet P2P sync!',
+    controlsInfoAr: 'رتّب سفنك أو اضغط عشوائي، ثم انقر على رادار العدو لقصف السفن المخفية.',
+    controlsInfoEn: 'Arrange or shuffle your fleet, then tap enemy radar cells to hunt and sink every ship.',
+  },
   {
     id: 'stack',
     titleAr: 'برج التوازن 3D',
