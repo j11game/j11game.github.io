@@ -26,6 +26,7 @@ type Phase = 'setup' | 'pass' | 'battle' | 'over';
 interface SavedBS {
   mode: Mode;
   phase: Phase;
+  nextPhaseAfterPass?: 'setup' | 'battle';
   turn: 1 | 2;
   ships: { 1: number[]; 2: number[] }; // 0 empty, 1..5 shipId
   shots: { 1: number[]; 2: number[] }; // 0 unknown, 1 miss, 2 hit (shots fired BY player 1 / 2)
@@ -67,6 +68,7 @@ function createFresh(mode: Mode): SavedBS {
   return {
     mode,
     phase: 'setup',
+    nextPhaseAfterPass: 'battle',
     turn: 1,
     ships: { 1: generateRandomFleet(), 2: generateRandomFleet() },
     shots: { 1: Array(SIZE * SIZE).fill(0), 2: Array(SIZE * SIZE).fill(0) },
@@ -304,9 +306,9 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
       setSt((prev) => ({ ...prev, phase: 'battle', turn: 1 }));
     } else if (st.mode === 'local') {
       if (st.setupPlayer === 1) {
-        setSt((prev) => ({ ...prev, setupPlayer: 2, phase: 'pass' }));
+        setSt((prev) => ({ ...prev, setupPlayer: 2, phase: 'pass', nextPhaseAfterPass: 'setup' }));
       } else {
-        setSt((prev) => ({ ...prev, phase: 'pass', turn: 1 }));
+        setSt((prev) => ({ ...prev, phase: 'pass', nextPhaseAfterPass: 'battle', turn: 1 }));
       }
     } else {
       btManager.send({ game: 'battleship', type: 'READY' });
@@ -379,6 +381,7 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
           shots: { ...prev.shots, [actor]: nextShots },
           turn: opp,
           phase: 'pass',
+          nextPhaseAfterPass: 'battle',
         }));
       } else {
         setSt((prev) => ({
@@ -463,13 +466,13 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
         <div className="w-full max-w-md arcade-panel rounded-3xl p-6 text-center space-y-4">
           <div className="w-14 h-14 mx-auto rounded-2xl arcade-well flex items-center justify-center text-2xl">🛡️</div>
           <h3 className="text-base font-black">
-            {st.setupPlayer === 2 && st.shots[1].every((x) => x === 0) && st.shots[2].every((x) => x === 0) && statusMsg === ''
+            {st.nextPhaseAfterPass === 'setup'
               ? ar
                 ? 'مرّر الجهاز للاعب 2 لترتيب أسطوله'
                 : 'Pass device to Player 2 to arrange fleet'
               : ar
-                ? `مرّر الجهاز للاعب ${st.turn} (لا تطلّع على السفن!)`
-                : `Pass device to Player ${st.turn} (No peeking!)`}
+                ? `مرّر الجهاز للاعب ${st.turn} لبدء دوره (لا تطلّع على السفن!)`
+                : `Pass device to Player ${st.turn} for their turn (No peeking!)`}
           </h3>
           <button
             type="button"
@@ -477,10 +480,8 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
               soundFx.playBeep(620, 0.05, 'triangle');
               setSt((prev) => ({
                 ...prev,
-                phase:
-                  prev.setupPlayer === 2 && prev.shots[1].every((x) => x === 0) && prev.shots[2].every((x) => x === 0)
-                    ? 'setup'
-                    : 'battle',
+                phase: prev.nextPhaseAfterPass === 'setup' ? 'setup' : 'battle',
+                nextPhaseAfterPass: 'battle',
               }));
             }}
             className="arcade-btn-primary w-full py-3 rounded-2xl font-black text-sm cursor-pointer"
@@ -569,9 +570,13 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
               ? ar
                 ? 'بانتظار جاهزية الطرف الآخر...'
                 : 'Waiting for opponent to ready up...'
-              : ar
-                ? '⚓ تثبيت الأسطول وبدء المعركة'
-                : '⚓ Lock Fleet & Start Battle'}
+              : st.mode === 'local' && st.setupPlayer === 1
+                ? ar
+                  ? '⚓ تثبيت أسطول اللاعب 1 ← ترتيب اللاعب 2'
+                  : '⚓ Lock Player 1 Fleet → Player 2 Setup'
+                : ar
+                  ? '⚓ تثبيت الأسطول وبدء المعركة'
+                  : '⚓ Lock Fleet & Start Battle'}
           </button>
         </div>
       )}
