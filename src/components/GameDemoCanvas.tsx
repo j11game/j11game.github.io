@@ -1042,5 +1042,90 @@ function renderDemo(
       ctx.strokeRect(244, 114, 22, 32);
       break;
     }
+
+    case 'ludo': {
+      const phase = t % 3.6;
+      ctx.fillStyle = '#f8f5ee';
+      ctx.fillRect(60, 12, 200, 176);
+      // 4 color yards
+      ctx.fillStyle = '#ef4444'; ctx.fillRect(60, 12, 72, 66);
+      ctx.fillStyle = '#22c55e'; ctx.fillRect(188, 12, 72, 66);
+      ctx.fillStyle = '#eab308'; ctx.fillRect(188, 122, 72, 66);
+      ctx.fillStyle = '#3b82f6'; ctx.fillRect(60, 122, 72, 66);
+      // Center goal
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath(); ctx.arc(160, 100, 18, 0, Math.PI * 2); ctx.fill();
+      // Animated red token hopping along track
+      const hop = Math.floor(phase * 3) % 6;
+      const bounce = Math.abs(Math.sin(phase * 9)) * 8;
+      const tx = 86 + hop * 22;
+      const ty = 88 - bounce;
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(tx, ty, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
+      // Tumbling die badge
+      roundRect(ctx, 272, 76, 36, 36, 8);
+      ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.font = 'bold 20px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText(String((Math.floor(t * 2) % 6) + 1), 290, 101);
+      break;
+    }
+
+    case 'battleship': {
+      const phase = t % 3.2;
+      ctx.fillStyle = '#061a2c';
+      ctx.fillRect(0, 0, 320, 200);
+      // Radar grid
+      ctx.strokeStyle = 'rgba(56,189,248,0.22)';
+      ctx.lineWidth = 1;
+      for (let x = 60; x <= 260; x += 25) {
+        ctx.beginPath(); ctx.moveTo(x, 20); ctx.lineTo(x, 180); ctx.stroke();
+      }
+      for (let y = 20; y <= 180; y += 26.6) {
+        ctx.beginPath(); ctx.moveTo(60, y); ctx.lineTo(260, y); ctx.stroke();
+      }
+      // Rotating radar sweep
+      const ang = t * 2.1;
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(160, 100); ctx.lineTo(160 + Math.cos(ang) * 76, 100 + Math.sin(ang) * 76); ctx.stroke();
+      // Ship silhouette & animated hit burst
+      ctx.fillStyle = '#2563eb';
+      roundRect(ctx, 112, 75, 96, 22, 6); ctx.fill();
+      const pulse = 6 + Math.sin(phase * 8) * 4;
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(160, 86, pulse + 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(160, 86, pulse * 0.6, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
+
+    case 'tank_duel': {
+      const phase = (t % 2.4) / 2.4;
+      ctx.fillStyle = '#09151c';
+      ctx.fillRect(0, 0, 320, 200);
+      // Center steel ricochet wall
+      roundRect(ctx, 134, 84, 52, 32, 6);
+      ctx.fillStyle = '#475569'; ctx.fill();
+      ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 2; ctx.stroke();
+      // Blue tank (left) & Red tank (right)
+      ctx.fillStyle = '#38bdf8';
+      roundRect(ctx, 42, 124, 34, 24, 5); ctx.fill();
+      ctx.fillStyle = '#fb7185';
+      roundRect(ctx, 244, 52, 34, 24, 5); ctx.fill();
+      // Ricocheting shell bouncing off top border to hit red tank
+      const bx = phase < 0.5 ? 76 + phase * 2 * 84 : 160 + (phase - 0.5) * 2 * 92;
+      const by = phase < 0.5 ? 132 - phase * 2 * 108 : 24 + (phase - 0.5) * 2 * 40;
+      ctx.strokeStyle = 'rgba(254,240,138,0.4)';
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath(); ctx.moveTo(76, 132); ctx.lineTo(160, 24); ctx.lineTo(252, 64); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath(); ctx.arc(bx, by, 5, 0, Math.PI * 2); ctx.fill();
+      break;
+    }
   }
 }

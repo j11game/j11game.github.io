@@ -245,11 +245,41 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     gravity: 175,
     bursts: 52,
   },
+  ludo: {
+    accent: '#facc15',
+    glow: 'rgba(250,204,21,0.52)',
+    badge: '🎲',
+    glyphs: ['🎲', '👑', '★', '✦'],
+    colors: ['#ef4444', '#22c55e', '#eab308', '#3b82f6', '#ffffff'],
+    kind: 'confetti',
+    gravity: 210,
+    bursts: 64,
+  },
+  battleship: {
+    accent: '#38bdf8',
+    glow: 'rgba(56,189,248,0.52)',
+    badge: '⚓',
+    glyphs: ['⚓', '💥', '★', '🌊'],
+    colors: ['#38bdf8', '#22d3ee', '#ef4444', '#facc15', '#ffffff'],
+    kind: 'spark',
+    gravity: 185,
+    bursts: 56,
+  },
+  tank_duel: {
+    accent: '#fb7185',
+    glow: 'rgba(251,113,133,0.55)',
+    badge: '⛨',
+    glyphs: ['🔥', '⚡', '✦', '★'],
+    colors: ['#38bdf8', '#fb7185', '#facc15', '#f97316', '#ffffff'],
+    kind: 'spark',
+    gravity: 195,
+    bursts: 60,
+  },
 };
 
 /**
  * Joyful, pure-code full-screen celebration overlay with a unique particle show
- * and synthesized musical fanfare for each of the 16 games. Zero external assets.
+ * and synthesized musical fanfare for each of the 23 games. Zero external assets.
  */
 export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
   gameId,

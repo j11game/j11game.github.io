@@ -1,9 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import QRCode from 'qrcode';
-import jsQR from 'jsqr';
 import { btManager, P2PStatus } from '../utils/bluetooth';
 import { soundLink, SoundProtocolMode } from '../utils/soundLink';
-import { buildWindowsLanLauncher, buildUnixLanLauncher, downloadTextFile } from '../utils/lanLauncher';
 import { soundFx } from '../utils/audio';
 import {
   Wifi,
@@ -48,12 +45,22 @@ const QrCanvas: React.FC<{ value: string; size?: number }> = ({ value, size = 22
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     if (!ref.current || !value) return;
-    QRCode.toCanvas(ref.current, value, {
-      width: size,
-      margin: 2,
-      errorCorrectionLevel: 'L',
-      color: { dark: '#0f172a', light: '#ffffff' },
-    }).catch(() => {});
+    let alive = true;
+    import('qrcode')
+      .then((mod) => {
+        if (!alive || !ref.current) return;
+        const QR = mod.default || mod;
+        return QR.toCanvas(ref.current, value, {
+          width: size,
+          margin: 2,
+          errorCorrectionLevel: 'L',
+          color: { dark: '#0f172a', light: '#ffffff' },
+        });
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
   }, [value, size]);
 
   return (
@@ -329,7 +336,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
     (blob: Blob) => {
       const img = new Image();
       const url = URL.createObjectURL(blob);
-      img.onload = () => {
+      img.onload = async () => {
         try {
           const canvas = document.createElement('canvas');
           const scale = Math.min(1, 900 / Math.max(img.width, img.height));
@@ -339,7 +346,9 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           if (ctx) {
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
             const data = ctx.getImageData(0, 0, canvas.width, canvas.height);
-            const found = jsQR(data.data, data.width, data.height, { inversionAttempts: 'attemptBoth' });
+            const jsQRMod = await import('jsqr');
+            const jsQRFn = jsQRMod.default || jsQRMod;
+            const found = jsQRFn(data.data, data.width, data.height, { inversionAttempts: 'attemptBoth' });
             if (found?.data) handleProcessCode(found.data);
             else setMsg(ar ? 'لم يتم العثور على QR واضح في الصورة.' : 'No clear QR found in image.', 'warn');
           }
@@ -397,6 +406,15 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
       const code = await btManager.createWebRTCOffer();
       setOfferCode(code);
       soundFx.playBeep(580, 0.05, 'triangle');
+      const cand = btManager.getLastCandidateInfo();
+      if (cand.onlyMdns) {
+        setMsg(
+          ar
+            ? 'ملاحظة: متصفحك أخفى الـ IP المحلي (mDNS). إذا لم يتصل على نقطة الاتصال، استخدم كاميرا QR أو الصوت أو مشغّل غرف PC.'
+            : 'Note: your browser hid its local IP (mDNS). If hotspot pairing stalls, use QR camera, Sound, or PC LAN Room.',
+          'warn'
+        );
+      }
     } catch {
       setMsg(ar ? 'تعذر إنشاء غرفة الربط.' : 'Could not create room.', 'warn');
     } finally {
@@ -432,10 +450,14 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
     }
     setScanning(mode);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment' },
-        audio: false,
-      });
+      const [stream, jsQRMod] = await Promise.all([
+        navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' },
+          audio: false,
+        }),
+        import('jsqr'),
+      ]);
+      const jsQRFn = jsQRMod.default || jsQRMod;
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
@@ -451,7 +473,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           canvas.height = Math.round((canvas.width / v.videoWidth) * v.videoHeight);
           ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
           const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const found = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+          const found = jsQRFn(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
           if (found?.data) {
             handleProcessCode(found.data, mode);
             return;
@@ -646,38 +668,39 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           </div>
         )}
 
-        {/* === TAB 0: CROSS-ROOM PC LAN LAUNCHER (ZERO INTERNET, THROUGH WALLS, IPv4 & IPv6!) === */}
+        {/* === TAB 0: CROSS-ROOM PC & PHONE LAN LAUNCHER (ZERO INTERNET, THROUGH WALLS, IPv4 & IPv6!) === */}
         {!status.connected && tab === 'pc_lan' && (
           <div className="space-y-3">
             <div className="arcade-well rounded-2xl p-3.5 space-y-2.5 text-xs">
               <div className="font-extrabold text-sm flex items-center gap-2">
                 <Monitor className="w-4 h-4 arcade-accent shrink-0" />
-                <span>{ar ? 'اللعب بين غرفتين على نفس الواي فاي' : 'Play Across Rooms on Home Wi-Fi'}</span>
+                <span>{ar ? 'غرفة الواي فاي للكمبيوتر والموبايل (5 ألعاب)' : 'Home Wi-Fi Room for PC & Phones (5 Games)'}</span>
               </div>
 
               <ol className="space-y-1.5 text-[11px] leading-relaxed list-decimal list-inside opacity-90">
                 <li>
                   {ar
-                    ? 'حمّل مشغّل غرفة المنزل (مرة واحدة — بدون تثبيت برامج)'
-                    : 'Download the tiny Home Room launcher (one time, no installs)'}
+                    ? 'حمّل مشغّل الغرفة (مرة واحدة — بدون تثبيت أي برنامج)'
+                    : 'Download the tiny Home Room launcher (one time, zero installs)'}
                 </li>
                 <li>
                   {ar
-                    ? 'افتح الملف على كمبيوترك → سيفتح اللعبة ويعرض عنواناً قصيراً (IPv4 أو IPv6)'
-                    : 'Double-click it on your PC → shows a short address (IPv4 or IPv6)'}
+                    ? 'افتحه على كمبيوترك → سيفتح سيرفر محلي ويعرض عنواناً قصيراً (IPv4 أو IPv6)'
+                    : 'Run it on your PC → opens a local server with a short address'}
                 </li>
                 <li>
                   {ar
-                    ? 'ابنك يكتب العنوان بمتصفحه من غرفته → تلعبون فوراً الأربعة تربح وXO وأونو!'
-                    : 'Second PC opens that address → instant Connect 4, XO & UNO sync!'}
+                    ? 'أي كمبيوتر أو موبايل على نفس الراوتر/نقطة الاتصال يفتح العنوان ويلعب فوراً (أربعة تربح، XO، UNO، الداما، معركة السفن) حتى لو لم يفتح الموقع من قبل!'
+                    : 'Any PC or phone on the same router/hotspot opens that URL and plays instantly (Connect 4, XO, UNO, Checkers, Battleship) — even if they never visited the site!'}
                 </li>
               </ol>
             </div>
 
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 soundFx.playBeep(620, 0.06, 'triangle');
+                const { buildWindowsLanLauncher, downloadTextFile } = await import('../utils/lanLauncher');
                 downloadTextFile(
                   'PocketPlay-LAN.bat',
                   buildWindowsLanLauncher(theme, lang),
@@ -698,8 +721,9 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
 
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 soundFx.playBeep(560, 0.05, 'triangle');
+                const { buildUnixLanLauncher, downloadTextFile } = await import('../utils/lanLauncher');
                 downloadTextFile(
                   'PocketPlay-LAN.py',
                   buildUnixLanLauncher(theme, lang),
@@ -719,8 +743,8 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
 
             <p className="text-[10px] arcade-muted text-center leading-relaxed">
               {ar
-                ? 'يعمل بدون إنترنت، بدون ميكروفون، بدون كاميرا، بدون أي كود طويل، ويدعم IPv4 و IPv6! إن ظهر جدار حماية ويندوز اضغط «السماح» (Allow) للشبكة الخاصة فقط.'
-                : 'Zero internet, zero mic, zero camera, zero long codes, IPv4 & IPv6 ready! If Windows Firewall asks, click Allow for Private networks.'}
+                ? 'يعمل بدون إنترنت وبسرعة فائقة (IPv4 و IPv6). إن ظهر تحذير Windows SmartScreen اضغط «معلومات إضافية ← تشغيل على أي حال»، وفي جدار الحماية اضغط «السماح» للشبكة الخاصة.'
+                : 'Zero internet, ultra-fast IPv4 & IPv6 sync. If Windows SmartScreen appears, click More info → Run anyway, and Allow on Private networks.'}
             </p>
           </div>
         )}
@@ -798,6 +822,20 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
                     ? 'الأول يضغط «إنشاء غرفة» والثاني يضغط «انضمام» — يتعرّف الجهازين على بعض بالصوت تلقائياً خلال ثوانٍ بدون كاميرا وبدون نسخ أي كود!'
                     : 'One taps Host, the other taps Join — devices handshake over sound automatically in seconds with zero camera and zero codes!'}
                 </p>
+
+                <button
+                  type="button"
+                  onClick={() => setTab('qr')}
+                  className="w-full arcade-well px-3 py-2 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer hover:opacity-100 opacity-90"
+                  style={{ color: 'var(--arcade-cool)' }}
+                >
+                  <Camera className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {ar
+                      ? 'في الطائرة أو مكان صاخب؟ اضغط هنا للربط الأضمن عبر QR ✈'
+                      : 'On a noisy flight? Tap here for instant QR camera link ✈'}
+                  </span>
+                </button>
               </>
             )}
 

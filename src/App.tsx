@@ -7,13 +7,18 @@ import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade';
 import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
-import { BluetoothConnector } from './components/BluetoothConnector';
-import { OfflineShareModal } from './components/OfflineShareModal';
 import { soundFx } from './utils/audio';
 import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, Pause, RotateCcw, RefreshCw } from 'lucide-react';
 import { translations } from './utils/i18n';
 import { checkForLightweightUpdate, applyPendingUpdate } from './utils/autoUpdate';
 
+// Lazy-load heavy offline sharing & P2P modals (and their QR/sound/LAN bundles) only when opened
+const BluetoothConnector = lazy(() =>
+  import('./components/BluetoothConnector').then((m) => ({ default: m.BluetoothConnector }))
+);
+const OfflineShareModal = lazy(() =>
+  import('./components/OfflineShareModal').then((m) => ({ default: m.OfflineShareModal }))
+);
 const GameDemoCanvas = lazy(() => import('./components/GameDemoCanvas').then((m) => ({ default: m.GameDemoCanvas })));
 
 // Code-split every game into its own tiny chunk so the lobby loads instantaneously offline
@@ -37,6 +42,9 @@ const TicTacToeGame = lazy(() => import('./games/TicTacToeGame').then((m) => ({ 
 const UnoGame = lazy(() => import('./games/UnoGame').then((m) => ({ default: m.UnoGame })));
 const CrowdRushGame = lazy(() => import('./games/CrowdRushGame').then((m) => ({ default: m.CrowdRushGame })));
 const OracleRunesGame = lazy(() => import('./games/OracleRunesGame').then((m) => ({ default: m.OracleRunesGame })));
+const LudoGame = lazy(() => import('./games/LudoGame').then((m) => ({ default: m.LudoGame })));
+const BattleshipGame = lazy(() => import('./games/BattleshipGame').then((m) => ({ default: m.BattleshipGame })));
+const TankDuelGame = lazy(() => import('./games/TankDuelGame').then((m) => ({ default: m.TankDuelGame })));
 
 const THEME_META_COLORS: Record<RetroTheme, string> = {
   botanical: '#0f1d1a',
@@ -299,32 +307,46 @@ export default function App() {
                 {activeGame === 'minesweeper' && <MinesweeperGame lang={lang} />}
                 {activeGame === 'crowd_rush' && <CrowdRushGame lang={lang} />}
                 {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
+                {activeGame === 'ludo' && <LudoGame lang={lang} />}
+                {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+                {activeGame === 'tank_duel' && <TankDuelGame lang={lang} />}
               </Suspense>
             </div>
           </div>
         )}
       </main>
 
-      <BluetoothConnector
-        lang={lang}
-        theme={theme}
-        isOpen={showP2PModal}
-        onClose={() => setShowP2PModal(false)}
-        initialCode={pendingInviteCode}
-        onConsumeInitialCode={() => setPendingInviteCode(null)}
-      />
+      {showP2PModal && (
+        <Suspense fallback={null}>
+          <BluetoothConnector
+            lang={lang}
+            theme={theme}
+            isOpen={showP2PModal}
+            onClose={() => setShowP2PModal(false)}
+            initialCode={pendingInviteCode}
+            onConsumeInitialCode={() => setPendingInviteCode(null)}
+          />
+        </Suspense>
+      )}
 
-      <OfflineShareModal
-        isOpen={showOfflineModal}
-        onClose={() => setShowOfflineModal(false)}
-        theme={theme}
-        lang={lang}
-      />
+      {showOfflineModal && (
+        <Suspense fallback={null}>
+          <OfflineShareModal
+            isOpen={showOfflineModal}
+            onClose={() => setShowOfflineModal(false)}
+            theme={theme}
+            lang={lang}
+          />
+        </Suspense>
+      )}
 
       {(showControlsModal || previewGameId) && (() => {
         const demoGame = ARCADE_GAMES.find((g) => g.id === (previewGameId || activeGame));
         if (!demoGame) return null;
         const gestures: Record<ArcadeGameId, string[]> = {
+          ludo: ['🎲', '👆', '2–4P'],
+          tank_duel: ['↺ ▲ ↻', '🔥', '2P'],
+          battleship: ['👆 🎯', '⚓', '2P'],
           stack: ['👆', '⎵'],
           game2048: ['👆 ↔↕', '◄▲▼►'],
           air_hockey: ['👆 ↔↕', '2P'],

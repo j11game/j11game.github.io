@@ -114,9 +114,9 @@ body{display:flex;flex-direction:column;min-height:100dvh;padding:12px 12px 24px
 .logo{width:30px;height:30px;border-radius:10px;background:linear-gradient(145deg,var(--acc),var(--pri));color:var(--ink);display:flex;align-items:center;justify-content:center;font-size:15px;box-shadow:0 4px 10px -2px rgba(0,0,0,.35)}
 .pill{font-size:11px;font-weight:800;padding:5px 10px;border-radius:999px;background:var(--alt);border:1px solid var(--bd);color:var(--pri);display:flex;align-items:center;gap:5px}
 .hbtn{background:var(--alt);border:1px solid var(--bd);color:var(--tx);border-radius:12px;width:36px;height:36px;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center}
-.tabs{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.tab{background:var(--surf);border:1px solid var(--bd);color:var(--tx);border-radius:14px;padding:8px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10px;font-weight:800;transition:transform .1s,border-color .15s}
-.tab .em{font-size:19px;line-height:1}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tab{background:var(--surf);border:1px solid var(--bd);color:var(--tx);border-radius:14px;padding:7px 2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px;font-weight:800;transition:transform .1s,border-color .15s}
+.tab .em{font-size:17px;line-height:1}
 .tab.active{background:var(--pri);color:var(--ink);border-color:var(--pri);box-shadow:0 6px 14px -4px rgba(0,0,0,.45)}
 .tab:active{transform:scale(.94)}
 .board{background:var(--surf);border:1px solid var(--bd);border-radius:24px;padding:14px;box-shadow:0 20px 44px -18px rgba(0,0,0,.65);display:flex;flex-direction:column;align-items:center;gap:12px}
@@ -145,6 +145,11 @@ body{display:flex;flex-direction:column;min-height:100dvh;padding:12px 12px 24px
 .mem-card{aspect-ratio:1;border-radius:14px;border:1px solid var(--bd);background:var(--alt);font-size:28px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .14s,background .15s;color:var(--pri)}
 .mem-card.open{background:var(--surf);border-color:var(--pri);transform:scale(1.03)}
 .mem-card.done{background:var(--bg);border-color:var(--cool);opacity:.62}
+/* Minesweeper */
+.ms-grid{display:grid;grid-template-columns:repeat(8,1fr);gap:4px;width:100%;max-width:330px}
+.ms-cell{aspect-ratio:1;border-radius:8px;border:1px solid var(--bd);background:var(--alt);color:var(--tx);font-weight:900;font-size:14px;display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0}
+.ms-cell.open{background:var(--bg);border-color:rgba(255,255,255,.06)}
+.ms-cell.mine{background:var(--bad);color:#fff}
 /* Canvas games */
 canvas{display:block;border-radius:16px;border:1px solid var(--bd);background:var(--bg);touch-action:none;max-width:100%}
 .dpad{display:grid;grid-template-columns:repeat(3,56px);gap:6px;margin-top:2px}
@@ -161,7 +166,7 @@ canvas{display:block;border-radius:16px;border:1px solid var(--bd);background:va
       <span>PocketPlay</span>
     </div>
     <div style="display:flex;align-items:center;gap:8px">
-      <div class="pill">✈ OFFLINE</div>
+      <div class="pill">✈ OFFLINE · 8</div>
       <button class="hbtn" id="sndBtn" aria-label="Sound">🔊</button>
     </div>
   </div>
@@ -169,14 +174,16 @@ canvas{display:block;border-radius:16px;border:1px solid var(--bd);background:va
   <div class="tabs" id="tabs">
     <button class="tab active" data-g="c4"><span class="em">🔴</span><span>4-Row</span></button>
     <button class="tab" data-g="ttt"><span class="em">✕◯</span><span>XO</span></button>
+    <button class="tab" data-g="hk"><span class="em">🏒</span><span>2P Hockey</span></button>
     <button class="tab" data-g="g2048"><span class="em">🔢</span><span>2048</span></button>
     <button class="tab" data-g="snake"><span class="em">🐍</span><span>Snake</span></button>
     <button class="tab" data-g="brk"><span class="em">🧱</span><span>Brick</span></button>
     <button class="tab" data-g="mem"><span class="em">🃏</span><span>Match</span></button>
+    <button class="tab" data-g="ms"><span class="em">⚑</span><span>Mines</span></button>
   </div>
 
   <div class="board" id="stage"></div>
-  <div class="foot">✈ 100% Standalone · Zero Internet · File Share Pack</div>
+  <div class="foot">✈ 100% Standalone · Zero Internet · 8-Game Flight Pack</div>
 </div>
 
 <script>
@@ -232,10 +239,12 @@ canvas{display:block;border-radius:16px;border:1px solid var(--bd);background:va
     stopLoop();keyHandler=null;active=g;stage.innerHTML='';
     if(g==='c4')initC4();
     else if(g==='ttt')initTTT();
+    else if(g==='hk')initHockey();
     else if(g==='g2048')init2048();
     else if(g==='snake')initSnake();
     else if(g==='brk')initBreakout();
     else if(g==='mem')initMemory();
+    else if(g==='ms')initMines();
   }
 
   /* ---- 1. CONNECT 4 (2P / CPU) ---- */
@@ -586,6 +595,136 @@ canvas{display:block;border-radius:16px;border:1px solid var(--bd);background:va
     reset();
   }
 
+  /* ---- 7. 2P SPLIT-SCREEN AIR HOCKEY (2P / CPU) ---- */
+  function initHockey(){
+    var W=300,H=400,vsCpu=false,s1=0,s2=0,over=false;
+    var p1={x:W/2,y:H-54,vx:0,vy:0,r:22},p2={x:W/2,y:54,vx:0,vy:0,r:22},pk={x:W/2,y:H/2,vx:0,vy:0,r:13};
+    stage.innerHTML='<div class="bar"><button class="btn" id="hkM">2P Split</button><span class="status" id="hkS">0 — 0</span><button class="btn pri" id="hkR">↻</button></div><canvas id="hkC" width="'+W+'" height="'+H+'"></canvas>';
+    var cv=document.getElementById('hkC'),cx=cv.getContext('2d'),sc=document.getElementById('hkS'),mb=document.getElementById('hkM');
+    function serve(dir){pk.x=W/2;pk.y=H/2+(dir||1)*28;pk.vx=(Math.random()-.5)*2;pk.vy=0;p1.x=W/2;p1.y=H-54;p2.x=W/2;p2.y=54}
+    function reset(){s1=0;s2=0;over=false;sc.textContent='0 — 0';serve(1)}
+    function clampP(p,isTop){p.x=Math.max(p.r+4,Math.min(W-p.r-4,p.x));p.y=isTop?Math.max(p.r+4,Math.min(H/2-p.r-2,p.y)):Math.max(H/2+p.r+2,Math.min(H-p.r-4,p.y))}
+    function handlePts(list){
+      var rc=cv.getBoundingClientRect();
+      for(var i=0;i<list.length;i++){
+        var tx=(list[i].clientX-rc.left)*(W/rc.width),ty=(list[i].clientY-rc.top)*(H/rc.height);
+        if(ty>=H/2){p1.vx=tx-p1.x;p1.vy=ty-p1.y;p1.x=tx;p1.y=ty;clampP(p1,false)}
+        else if(!vsCpu){p2.vx=tx-p2.x;p2.vy=ty-p2.y;p2.x=tx;p2.y=ty;clampP(p2,true)}
+      }
+    }
+    cv.ontouchstart=function(e){e.preventDefault();handlePts(e.touches)};
+    cv.ontouchmove=function(e){e.preventDefault();handlePts(e.touches)};
+    cv.onmousemove=function(e){if(e.buttons||vsCpu)handlePts([e])};
+    function hit(p){
+      var dx=pk.x-p.x,dy=pk.y-p.y,d=Math.hypot(dx,dy),mn=pk.r+p.r;
+      if(d<mn&&d>0.01){
+        var nx=dx/d,ny=dy/d;pk.x=p.x+nx*mn;pk.y=p.y+ny*mn;
+        var sp=Math.min(11,Math.hypot(pk.vx,pk.vy)*0.9+Math.hypot(p.vx,p.vy)*0.45+4.2);
+        pk.vx=nx*sp+p.vx*0.25;pk.vy=ny*sp+p.vy*0.25;beep(580,.04);
+      }
+    }
+    function loop(){
+      if(active!=='hk')return;
+      if(!over){
+        if(vsCpu){
+          var tx=pk.y<H/2?pk.x:W/2,ty=pk.y<H/2?Math.min(H/2-28,pk.y-12):52;
+          p2.vx=(tx-p2.x)*0.11;p2.vy=(ty-p2.y)*0.11;p2.x+=p2.vx;p2.y+=p2.vy;clampP(p2,true);
+        }
+        pk.x+=pk.vx;pk.y+=pk.vy;pk.vx*=0.992;pk.vy*=0.992;
+        if(pk.x<pk.r+4){pk.x=pk.r+4;pk.vx=Math.abs(pk.vx);beep(320,.03)}
+        if(pk.x>W-pk.r-4){pk.x=W-pk.r-4;pk.vx=-Math.abs(pk.vx);beep(320,.03)}
+        var inGoal=pk.x>W*0.3&&pk.x<W*0.7;
+        if(pk.y<pk.r+4){
+          if(inGoal){s1++;sc.textContent=s1+' — '+s2;if(s1>=7){over=true;sc.textContent='🏆 P1 ('+s1+'-'+s2+')';winSong()}else{beep(760,.12);serve(-1)}}
+          else{pk.y=pk.r+4;pk.vy=Math.abs(pk.vy);beep(320,.03)}
+        }
+        if(pk.y>H-pk.r-4){
+          if(inGoal){s2++;sc.textContent=s1+' — '+s2;if(s2>=7){over=true;sc.textContent='🏆 '+(vsCpu?'CPU':'P2')+' ('+s1+'-'+s2+')';winSong()}else{beep(240,.12);serve(1)}}
+          else{pk.y=H-pk.r-4;pk.vy=-Math.abs(pk.vy);beep(320,.03)}
+        }
+        hit(p1);hit(p2);p1.vx*=0.6;p1.vy*=0.6;p2.vx*=0.6;p2.vy*=0.6;
+      }
+      cx.fillStyle=C.bg;cx.fillRect(0,0,W,H);
+      cx.strokeStyle='rgba(255,255,255,.15)';cx.lineWidth=2;
+      cx.beginPath();cx.moveTo(0,H/2);cx.lineTo(W,H/2);cx.stroke();
+      cx.beginPath();cx.arc(W/2,H/2,42,0,7);cx.stroke();
+      cx.fillStyle=C.bad;cx.fillRect(W*0.3,0,W*0.4,5);
+      cx.fillStyle=C.pri;cx.fillRect(W*0.3,H-5,W*0.4,5);
+      [[p2,C.bad],[p1,C.pri]].forEach(function(it){
+        cx.fillStyle=it[1];cx.beginPath();cx.arc(it[0].x,it[0].y,it[0].r,0,7);cx.fill();
+        cx.strokeStyle='#fff';cx.lineWidth=3;cx.beginPath();cx.arc(it[0].x,it[0].y,it[0].r*0.5,0,7);cx.stroke();
+      });
+      cx.fillStyle=C.tx;cx.beginPath();cx.arc(pk.x,pk.y,pk.r,0,7);cx.fill();
+      raf=requestAnimationFrame(loop);
+    }
+    mb.onclick=function(){vsCpu=!vsCpu;mb.textContent=vsCpu?'1P CPU':'2P Split';reset()};
+    document.getElementById('hkR').onclick=reset;
+    reset();raf=requestAnimationFrame(loop);
+  }
+
+  /* ---- 8. MINESWEEPER (8x8 · 10 Mines) ---- */
+  function initMines(){
+    var N=8,M=10,bd=[],op=[],fl=[],started=false,over=false,won=false,flagMode=false;
+    var numCols=['','#38bdf8','#4ade80','#f87171','#a78bfa','#fbbf24','#2dd4bf','#f472b6','#fff'];
+    function reset(){bd=Array(N*N).fill(0);op=Array(N*N).fill(false);fl=Array(N*N).fill(false);started=false;over=false;won=false;draw()}
+    function seed(safeIdx){
+      var placed=0;
+      while(placed<M){
+        var i=Math.floor(Math.random()*N*N);
+        if(i===safeIdx||bd[i]===-1)continue;
+        bd[i]=-1;placed++;
+      }
+      for(var r=0;r<N;r++)for(var c=0;c<N;c++)if(bd[r*N+c]!==-1){
+        var cnt=0;
+        for(var dr=-1;dr<=1;dr++)for(var dc=-1;dc<=1;dc++){
+          var nr=r+dr,nc=c+dc;if(nr>=0&&nr<N&&nc>=0&&nc<N&&bd[nr*N+nc]===-1)cnt++;
+        }
+        bd[r*N+c]=cnt;
+      }
+    }
+    function flood(i){
+      var st=[i];
+      while(st.length){
+        var cur=st.pop();if(op[cur]||fl[cur])continue;
+        op[cur]=true;
+        if(bd[cur]===0){
+          var r=Math.floor(cur/N),c=cur%N;
+          for(var dr=-1;dr<=1;dr++)for(var dc=-1;dc<=1;dc++){
+            var nr=r+dr,nc=c+dc;if(nr>=0&&nr<N&&nc>=0&&nc<N&&!op[nr*N+nc])st.push(nr*N+nc);
+          }
+        }
+      }
+    }
+    function tap(i){
+      if(over||won)return;
+      if(flagMode){if(!op[i]){fl[i]=!fl[i];beep(480,.04);draw()}return}
+      if(fl[i]||op[i])return;
+      if(!started){started=true;seed(i)}
+      if(bd[i]===-1){over=true;for(var k=0;k<N*N;k++)if(bd[k]===-1)op[k]=true;beep(150,.28,'sawtooth');draw();return}
+      flood(i);beep(560,.04);
+      var rem=0;for(var k=0;k<N*N;k++)if(!op[k]&&bd[k]!==-1)rem++;
+      if(rem===0){won=true;winSong()}
+      draw();
+    }
+    function draw(){
+      var left=M-fl.filter(Boolean).length;
+      stage.innerHTML='<div class="bar"><button class="btn'+(flagMode?' pri':'')+'" id="msF">'+(flagMode?'⚑ Flag ON':'⛏ Dig')+'</button><span class="status">'+(won?'🏆':over?'💥':'⚑ '+left)+'</span><button class="btn pri" id="msR">↻</button></div><div class="ms-grid" id="msG"></div>';
+      var g=document.getElementById('msG');
+      for(var i=0;i<N*N;i++){
+        var bt=document.createElement('button');
+        bt.className='ms-cell'+(op[i]?' open':'')+(op[i]&&bd[i]===-1?' mine':'');
+        if(op[i]){bt.textContent=bd[i]===-1?'💣':(bd[i]||'');if(bd[i]>0)bt.style.color=numCols[bd[i]]}
+        else if(fl[i])bt.textContent='⚑';
+        bt.setAttribute('data-i',i);
+        bt.onclick=function(){tap(+this.getAttribute('data-i'))};
+        g.appendChild(bt);
+      }
+      document.getElementById('msF').onclick=function(){flagMode=!flagMode;draw()};
+      document.getElementById('msR').onclick=reset;
+    }
+    reset();
+  }
+
   mount('c4');
 })();
 ${closeScript}
@@ -620,11 +759,11 @@ export async function shareOrDownloadOfflinePack(
   if (typeof nav.share === 'function' && (!nav.canShare || nav.canShare({ files: [file] }))) {
     try {
       await nav.share({
-        title: 'PocketPlay Offline',
+        title: 'PocketPlay Offline (8 Games)',
         text:
           lang === 'ar'
-            ? 'افتح ملف HTML مباشرة بدون إنترنت واستمتع بـ 6 ألعاب!'
-            : 'Open this HTML file directly with zero internet to play 6 games!',
+            ? 'افتح ملف HTML مباشرة بدون إنترنت واستمتع بـ 8 ألعاب منها هوكي لشخصين!'
+            : 'Open this HTML file directly with zero internet to play 8 games including 2P Air Hockey!',
         files: [file],
       });
       return 'shared';

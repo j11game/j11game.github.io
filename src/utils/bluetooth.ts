@@ -35,6 +35,12 @@ interface CompactSDP {
   m?: string; // mid
 }
 
+export interface CandidateInfo {
+  hasDirectIp: boolean;
+  onlyMdns: boolean;
+  count: number;
+}
+
 class OfflineP2PManager {
   private channel: BroadcastChannel | null = null;
   private pc: RTCPeerConnection | null = null;
@@ -42,6 +48,21 @@ class OfflineP2PManager {
   private peerId = Math.random().toString(36).slice(2, 8);
   private msgListeners = new Set<MessageListener>();
   private statusListeners = new Set<StatusListener>();
+  private lastCandidateInfo: CandidateInfo = { hasDirectIp: false, onlyMdns: false, count: 0 };
+
+  public getLastCandidateInfo(): CandidateInfo {
+    return this.lastCandidateInfo;
+  }
+
+  private recordCandidates(ips: string[]) {
+    const hasDirectIp = ips.some((ip) => /^\d+\.\d+\.\d+\.\d+$/.test(ip) || ip.includes(':'));
+    const hasMdns = ips.some((ip) => ip.toLowerCase().endsWith('.local'));
+    this.lastCandidateInfo = {
+      hasDirectIp,
+      onlyMdns: !hasDirectIp && hasMdns,
+      count: ips.length,
+    };
+  }
 
   public status: P2PStatus = {
     mode: 'none',
@@ -258,6 +279,7 @@ class OfflineP2PManager {
 
     if (!u || !p || !f) throw new Error('Incomplete WebRTC SDP');
     rawCands.sort((a, b) => a.score - b.score);
+    this.recordCandidates(rawCands.map((c) => c.ip));
 
     const enc = new TextEncoder();
     const uBytes = enc.encode(u);
@@ -513,6 +535,7 @@ class OfflineP2PManager {
     }
 
     rawCands.sort((a, b) => a.score - b.score);
+    this.recordCandidates(rawCands.map((c) => c.ip));
     const cands = rawCands.slice(0, 3).map((c) => `${c.ip}:${c.port}`);
 
     if (u && p && f) {

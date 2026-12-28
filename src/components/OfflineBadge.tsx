@@ -1,8 +1,7 @@
 import React from 'react';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { Plane, Check } from 'lucide-react';
-import { Language } from '../types/arcade';
-import { translations } from '../utils/i18n';
+import { useOfflineReadiness } from '../hooks/useOfflineReadiness';
+import { Plane, Check, Loader2 } from 'lucide-react';
+import { ARCADE_GAMES, Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 
 interface OfflineBadgeProps {
@@ -11,9 +10,40 @@ interface OfflineBadgeProps {
 }
 
 export const OfflineBadge: React.FC<OfflineBadgeProps> = ({ lang, onClick }) => {
-  const isOnline = useOnlineStatus();
-  const t = translations[lang];
+  const { state, cachedFiles } = useOfflineReadiness();
   const ar = lang === 'ar';
+  const count = ARCADE_GAMES.length;
+
+  const label =
+    state === 'offline'
+      ? ar
+        ? 'وضع الطيران ✈'
+        : 'Airplane Mode'
+      : state === 'ready'
+        ? ar
+          ? `جاهز للطيران 100% (${count})`
+          : `Flight-Ready 100% (${count})`
+        : state === 'caching'
+          ? ar
+            ? 'جاري التحميل للطيران...'
+            : 'Caching for flight...'
+          : ar
+            ? 'مشاركة أوفلاين'
+            : 'Offline Share';
+
+  const color =
+    state === 'offline'
+      ? 'var(--arcade-warn)'
+      : state === 'ready'
+        ? 'var(--arcade-cool)'
+        : 'var(--arcade-primary)';
+
+  const tooltip =
+    state === 'ready' && cachedFiles > 0
+      ? ar
+        ? `تم تخزين ${count} لعبة (${cachedFiles} ملفاً محلياً) — أغلق النت واطلع الطائرة بأمان!`
+        : `${count} games cached (${cachedFiles} local files) — safe to switch on Airplane Mode!`
+      : label;
 
   return (
     <button
@@ -22,16 +52,18 @@ export const OfflineBadge: React.FC<OfflineBadgeProps> = ({ lang, onClick }) => 
         soundFx.playBeep(560, 0.04, 'triangle');
         onClick?.();
       }}
-      title={ar ? 'جاهز بدون إنترنت — مشاركة الملف' : 'Offline ready — share pack'}
-      aria-label={ar ? 'مشاركة بدون إنترنت' : 'Offline share'}
+      title={tooltip}
+      aria-label={label}
       className="arcade-btn h-8 px-2.5 rounded-xl flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap"
-      style={{
-        color: isOnline ? 'var(--arcade-cool)' : 'var(--arcade-warn)',
-      }}
+      style={{ color }}
     >
-      <Plane className="w-3.5 h-3.5" />
-      <span className="hidden lg:inline">{isOnline ? t.offlineReady : t.offlineMode}</span>
-      {isOnline && <Check className="w-3 h-3 opacity-80 hidden lg:inline" />}
+      {state === 'caching' ? (
+        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+      ) : (
+        <Plane className="w-3.5 h-3.5" />
+      )}
+      <span className="hidden lg:inline">{label}</span>
+      {state === 'ready' && <Check className="w-3 h-3 opacity-90 hidden lg:inline" />}
     </button>
   );
 };

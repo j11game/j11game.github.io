@@ -883,5 +883,88 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
         </g>
       );
     }
+
+    case 'ludo': {
+      return (
+        <g>
+          {/* 4 sculpted corner yards */}
+          <rect x="10" y="10" width="42" height="42" rx="6" fill="#ef4444" stroke="#fca5a5" strokeWidth="1.5" />
+          <rect x="68" y="10" width="42" height="42" rx="6" fill="#22c55e" stroke="#86efac" strokeWidth="1.5" />
+          <rect x="68" y="68" width="42" height="42" rx="6" fill="#eab308" stroke="#fef08a" strokeWidth="1.5" />
+          <rect x="10" y="68" width="42" height="42" rx="6" fill="#3b82f6" stroke="#93c5fd" strokeWidth="1.5" />
+          {/* Inner yard pads & pawns */}
+          <rect x="17" y="17" width="28" height="28" rx="4" fill="#fff" fillOpacity="0.92" />
+          <circle cx="25" cy="25" r="5" fill="#ef4444" />
+          <circle cx="37" cy="37" r="5" fill="#ef4444" />
+          <rect x="75" y="17" width="28" height="28" rx="4" fill="#fff" fillOpacity="0.92" />
+          <circle cx="83" cy="25" r="5" fill="#22c55e" />
+          <circle cx="95" cy="37" r="5" fill="#22c55e" />
+          <rect x="75" y="75" width="28" height="28" rx="4" fill="#fff" fillOpacity="0.92" />
+          <circle cx="83" cy="83" r="5" fill="#eab308" />
+          <circle cx="95" cy="95" r="5" fill="#eab308" />
+          <rect x="17" y="75" width="28" height="28" rx="4" fill="#fff" fillOpacity="0.92" />
+          <circle cx="25" cy="83" r="5" fill="#3b82f6" />
+          <circle cx="37" cy="95" r="5" fill="#3b82f6" />
+          {/* Center 3D die */}
+          <rect x="47" y="47" width="26" height="26" rx="6" fill="#fffdf8" stroke="#0f172a" strokeWidth="2.2" />
+          <circle cx="54" cy="54" r="2.3" fill="#dc2626" />
+          <circle cx="66" cy="54" r="2.3" fill="#dc2626" />
+          <circle cx="60" cy="60" r="2.3" fill="#dc2626" />
+          <circle cx="54" cy="66" r="2.3" fill="#dc2626" />
+          <circle cx="66" cy="66" r="2.3" fill="#dc2626" />
+        </g>
+      );
+    }
+
+    case 'battleship': {
+      return (
+        <g>
+          {/* Deep sonar ocean */}
+          <rect x="0" y="0" width="120" height="120" fill="#061b2e" />
+          <circle cx="60" cy="60" r="46" fill="none" stroke="#38bdf8" strokeOpacity="0.25" strokeWidth="1.4" />
+          <circle cx="60" cy="60" r="30" fill="none" stroke="#38bdf8" strokeOpacity="0.3" strokeWidth="1.4" />
+          <circle cx="60" cy="60" r="14" fill="none" stroke="#38bdf8" strokeOpacity="0.35" strokeWidth="1.4" />
+          <line x1="60" y1="10" x2="60" y2="110" stroke="#38bdf8" strokeOpacity="0.18" strokeWidth="1" />
+          <line x1="10" y1="60" x2="110" y2="60" stroke="#38bdf8" strokeOpacity="0.18" strokeWidth="1" />
+          {/* Radar sweep wedge */}
+          <path d="M60,60 L96,24 A50,50 0 0,1 108,60 Z" fill="#22d3ee" fillOpacity="0.22" />
+          {/* Sculpted naval destroyer hull */}
+          <path d="M22,74 L92,74 L104,64 L84,60 L72,48 L44,48 L36,60 L18,64 Z" fill="#64748b" stroke="#e2e8f0" strokeWidth="1.6" />
+          <rect x="52" y="40" width="12" height="10" rx="2" fill="#94a3b8" stroke="#e2e8f0" strokeWidth="1.2" />
+          {/* Explosion hit marker */}
+          <circle cx="78" cy="56" r="10" fill="#ef4444" fillOpacity="0.88" />
+          <circle cx="78" cy="56" r="5" fill="#fef08a" />
+        </g>
+      );
+    }
+
+    case 'tank_duel': {
+      return (
+        <g>
+          <rect x="0" y="0" width="120" height="120" fill="#09151c" />
+          {/* Center steel ricochet block */}
+          <rect x="44" y="52" width="32" height="16" rx="4" fill="#475569" stroke="#94a3b8" strokeWidth="1.8" />
+          {/* Glowing ricochet bullet path */}
+          <polyline points="34,82 20,56 66,34" fill="none" stroke="#fef08a" strokeWidth="2.4" strokeDasharray="5 4" />
+          <circle cx="20" cy="56" r="4" fill="#facc15" />
+          {/* Player 1 Blue Tank (bottom) */}
+          <g transform="translate(36 86) rotate(-42)">
+            <rect x="-13" y="-12" width="26" height="6" rx="2" fill="#1e293b" />
+            <rect x="-13" y="6" width="26" height="6" rx="2" fill="#1e293b" />
+            <rect x="-11" y="-8" width="22" height="16" rx="4" fill="#38bdf8" stroke="#bae6fd" strokeWidth="1.5" />
+            <rect x="2" y="-2.5" width="15" height="5" rx="2" fill="#f8fafc" />
+            <circle cx="0" cy="0" r="5" fill="#0f172a" stroke="#7dd3fc" strokeWidth="1.4" />
+          </g>
+          {/* Player 2 Coral Tank (top) */}
+          <g transform="translate(84 32) rotate(138)">
+            <rect x="-13" y="-12" width="26" height="6" rx="2" fill="#1e293b" />
+            <rect x="-13" y="6" width="26" height="6" rx="2" fill="#1e293b" />
+            <rect x="-11" y="-8" width="22" height="16" rx="4" fill="#fb7185" stroke="#fecdd3" strokeWidth="1.5" />
+            <rect x="2" y="-2.5" width="15" height="5" rx="2" fill="#f8fafc" />
+            <circle cx="0" cy="0" r="5" fill="#0f172a" stroke="#fda4af" strokeWidth="1.4" />
+          </g>
+        </g>
+      );
+    }
   }
 }

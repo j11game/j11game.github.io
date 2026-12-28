@@ -18,7 +18,7 @@ export default defineConfig(() => {
           id: './',
           name: 'PocketPlay — Offline 3D Classic Games',
           short_name: 'PocketPlay',
-          description: '16 ultra-lightweight offline classic and modern games with sculpted 3D visuals, auto-save, and local multiplayer.',
+          description: '23 ultra-lightweight offline family, arcade, strategy, and puzzle games with procedural 3D visuals, auto-save, and zero-internet multiplayer.',
           theme_color: '#0f1d1a',
           background_color: '#0f1d1a',
           display: 'standalone',
@@ -47,8 +47,27 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**', 'version.json'],
+          globIgnores: ['version.json'],
           cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'google-fonts-stylesheets',
+                expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              },
+            },
+            {
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-webfonts',
+                cacheableResponse: { statuses: [0, 200] },
+                expiration: { maxEntries: 20, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              },
+            },
+          ],
         },
         devOptions: {
           enabled: false,
