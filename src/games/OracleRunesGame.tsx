@@ -14,6 +14,7 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   CheckCircle2,
+  Timer,
 } from 'lucide-react';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import {
@@ -28,13 +29,28 @@ import {
   type SimState,
 } from './oracleRunesLevels';
 
+interface ActiveRunTimer {
+  levelId: string;
+  startedAt: number; // wall-clock epoch ms — keeps running even if browser/tab is closed!
+  expiredCounted?: boolean;
+}
+
 interface SavedOracleProgress {
   currentIdx: number;
   completed: string[];
   attempts: Record<string, number>;
+  activeRun?: ActiveRunTimer | null;
 }
 
 const REQUIRED_ATTEMPTS_FOR_SOLUTION = 10;
+const CHAMBER_TIME_LIMIT_MS = 5 * 60 * 1000; // 5 minutes per attempt
+
+function formatCountdown(ms: number): string {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
 
 interface OracleRunesGameProps {
   lang: Language;
@@ -206,13 +222,25 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
   const [progress, setProgress] = useState<SavedOracleProgress>(() => {
     const saved = loadGameState<SavedOracleProgress>('oracle_runes');
     if (saved && typeof saved.currentIdx === 'number' && saved.attempts) {
+      const idx = Math.max(0, Math.min(ORACLE_LEVELS.length - 1, saved.currentIdx));
+      const lvId = ORACLE_LEVELS[idx].id;
+      const validRun =
+        saved.activeRun && saved.activeRun.levelId === lvId && typeof saved.activeRun.startedAt === 'number'
+          ? saved.activeRun
+          : { levelId: lvId, startedAt: Date.now(), expiredCounted: false };
       return {
-        currentIdx: Math.max(0, Math.min(ORACLE_LEVELS.length - 1, saved.currentIdx)),
+        currentIdx: idx,
         completed: Array.isArray(saved.completed) ? saved.completed : [],
         attempts: saved.attempts,
+        activeRun: validRun,
       };
     }
-    return { currentIdx: 0, completed: [], attempts: {} };
+    return {
+      currentIdx: 0,
+      completed: [],
+      attempts: {},
+      activeRun: { levelId: ORACLE_LEVELS[0].id, startedAt: Date.now(), expiredCounted: false },
+    };
   });
 
   const level = ORACLE_LEVELS[progress.currentIdx];
@@ -223,34 +251,95 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
   const [moves, setMoves] = useState(0);
   const [hasAttemptedThisRun, setHasAttemptedThisRun] = useState(false);
   const [isWon, setIsWon] = useState(false);
+  const [isTimeUp, setIsTimeUp] = useState(false);
+  const [remainingMs, setRemainingMs] = useState<number>(() => {
+    const run = progress.activeRun;
+    if (run && run.levelId === level.id) {
+      return Math.max(0, CHAMBER_TIME_LIMIT_MS - (Date.now() - run.startedAt));
+    }
+    return CHAMBER_TIME_LIMIT_MS;
+  });
   const [solvingPlayback, setSolvingPlayback] = useState(false);
   const [solveStepIdx, setSolveStepIdx] = useState(0);
   const [bursts, setBursts] = useState<BurstParticle[]>([]);
   const [lockNotice, setLockNotice] = useState(false);
   const burstIdRef = useRef(0);
   const stepFrameRef = useRef(0);
+  const prevLevelIdRef = useRef(level.id);
 
   const levelAttempts = progress.attempts[level.id] || 0;
   const solutionUnlocked = levelAttempts >= REQUIRED_ATTEMPTS_FOR_SOLUTION;
   const remainingAttempts = Math.max(0, REQUIRED_ATTEMPTS_FOR_SOLUTION - levelAttempts);
 
-  // Persist progress whenever level/attempts/completed change
+  // Persist progress (including activeRun wall-clock timestamp!) whenever it changes
   useEffect(() => {
     saveGameState('oracle_runes', progress);
   }, [progress]);
 
   // Reset board cleanly when switching level
   useEffect(() => {
+    const isLevelSwitch = prevLevelIdRef.current !== level.id;
+    prevLevelIdRef.current = level.id;
+    if (!isLevelSwitch) return;
+
     const fresh = parseLevel(ORACLE_LEVELS[progress.currentIdx]);
     setState(fresh.initial);
     setHistory([]);
     setMoves(0);
     setHasAttemptedThisRun(false);
     setIsWon(false);
+    setIsTimeUp(false);
     setSolvingPlayback(false);
     setSolveStepIdx(0);
     setBursts([]);
-  }, [progress.currentIdx]);
+    setRemainingMs(CHAMBER_TIME_LIMIT_MS);
+    setProgress((p) => ({
+      ...p,
+      activeRun: { levelId: level.id, startedAt: Date.now(), expiredCounted: false },
+    }));
+  }, [progress.currentIdx, level.id]);
+
+  // Wall-clock 5-minute countdown: keeps running even if user leaves or closes the browser!
+  useEffect(() => {
+    if (isWon || solvingPlayback) return;
+
+    const checkClock = () => {
+      const run = progress.activeRun;
+      if (!run || run.levelId !== level.id) return;
+      const left = Math.max(0, CHAMBER_TIME_LIMIT_MS - (Date.now() - run.startedAt));
+      setRemainingMs(left);
+      if (left <= 0) {
+        if (!isTimeUp) {
+          setIsTimeUp(true);
+          soundFx.playGameOver();
+        }
+        if (!run.expiredCounted) {
+          setProgress((p) => {
+            if (!p.activeRun || p.activeRun.levelId !== level.id || p.activeRun.expiredCounted) return p;
+            return {
+              ...p,
+              attempts: {
+                ...p.attempts,
+                [level.id]: (p.attempts[level.id] || 0) + 1,
+              },
+              activeRun: { ...p.activeRun, expiredCounted: true },
+            };
+          });
+        }
+      }
+    };
+
+    checkClock();
+    const id = window.setInterval(checkClock, 250);
+    const onResume = () => checkClock();
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+    };
+  }, [isWon, isTimeUp, solvingPlayback, progress.activeRun, level.id]);
 
   const triggerBurst = useCallback((x: number, y: number, color: string) => {
     const id = ++burstIdRef.current;
@@ -263,7 +352,7 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
   const performAction = useCallback(
     (action: MoveAction, fromSolver = false) => {
       if (isWon) return;
-      if (!fromSolver && solvingPlayback) return;
+      if (!fromSolver && (solvingPlayback || isTimeUp)) return;
 
       setState((prev) => {
         const res = stepSimulation(board, prev, action);
@@ -282,7 +371,6 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
 
         if (res.toggledSwitch) {
           soundFx.playMatch();
-          // Spark on every blue gate block toggled!
           board.cells.forEach((cell, idx) => {
             if (cell === 'B' || cell === 'b') {
               triggerBurst(unpackX(idx), unpackY(idx), res.state.gateOpen ? '#38bdf8' : '#facc15');
@@ -310,6 +398,7 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
             setProgress((p) => ({
               ...p,
               completed: p.completed.includes(level.id) ? p.completed : [...p.completed, level.id],
+              activeRun: null,
             }));
             recordGameStats('oracle_runes', Math.max(100, 1000 - moves * 8), true);
           }
@@ -318,7 +407,7 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
         return res.state;
       });
     },
-    [board, isWon, level.id, moves, solvingPlayback, triggerBurst]
+    [board, isWon, isTimeUp, level.id, moves, solvingPlayback, triggerBurst]
   );
 
   // Smart lift/drop: if empty-handed and the only adjacent liftable stone is behind Marcus, auto-turn and lift it!
@@ -337,7 +426,7 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
   // Keyboard support
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isWon) return;
+      if (isWon || isTimeUp) return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
         e.preventDefault();
       }
@@ -372,26 +461,30 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
     soundFx.playBeep(310, 0.06, 'triangle');
     setSolvingPlayback(false);
     setSolveStepIdx(0);
-    // Count an attempt whenever the player resets after actually playing this run
-    if (hasAttemptedThisRun && !isWon) {
-      setProgress((p) => ({
-        ...p,
-        attempts: {
-          ...p.attempts,
-          [level.id]: (p.attempts[level.id] || 0) + 1,
-        },
-      }));
-    }
+    // Count a manual retry as an attempt if player actually moved and timer hadn't already counted it
+    const shouldCountManualRetry = hasAttemptedThisRun && !isWon && !isTimeUp;
+    setProgress((p) => ({
+      ...p,
+      attempts: shouldCountManualRetry
+        ? {
+            ...p.attempts,
+            [level.id]: (p.attempts[level.id] || 0) + 1,
+          }
+        : p.attempts,
+      activeRun: { levelId: level.id, startedAt: Date.now(), expiredCounted: false },
+    }));
     setState(board.initial);
     setHistory([]);
     setMoves(0);
     setHasAttemptedThisRun(false);
     setIsWon(false);
+    setIsTimeUp(false);
+    setRemainingMs(CHAMBER_TIME_LIMIT_MS);
     setBursts([]);
   };
 
   const handleUndo = () => {
-    if (solvingPlayback || history.length === 0 || isWon) return;
+    if (solvingPlayback || history.length === 0 || isWon || isTimeUp) return;
     soundFx.playCardFlip();
     const prev = history[history.length - 1];
     setHistory((h) => h.slice(0, -1));
@@ -415,13 +508,15 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
     setHistory([]);
     setMoves(0);
     setIsWon(false);
+    setIsTimeUp(false);
     setSolveStepIdx(0);
     setSolvingPlayback(true);
   };
 
   const handleSelectLevel = (idx: number) => {
+    const safeIdx = Math.max(0, Math.min(ORACLE_LEVELS.length - 1, idx));
     soundFx.playBeep(440, 0.05, 'triangle');
-    setProgress((p) => ({ ...p, currentIdx: idx }));
+    setProgress((p) => ({ ...p, currentIdx: safeIdx }));
   };
 
   const handleNextLevel = () => {
@@ -433,12 +528,90 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
   };
 
   const marbleSet = useMemo(() => new Set(state.marbles), [state.marbles]);
+  const lowTime = remainingMs <= 60_000 && remainingMs > 30_000;
+  const criticalTime = remainingMs <= 30_000;
 
   return (
-    <div className="flex flex-col gap-3 w-full max-w-4xl mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
-      {/* Top Chamber Controls & Attempt Tracker */}
-      <div className="arcade-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs">
-        <div className="flex items-center gap-1.5 flex-wrap">
+    <div className="flex flex-col gap-2.5 w-full max-w-4xl mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
+      {/* Top Telemetry Bar: Prev/Next Chamber + Live 5:00 Countdown + Moves + Tries */}
+      <div className="arcade-panel flex flex-col gap-2 px-3 py-2 rounded-xl text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5" dir="ltr">
+            <button
+              type="button"
+              disabled={progress.currentIdx === 0}
+              onClick={() => handleSelectLevel(progress.currentIdx - 1)}
+              className="arcade-btn w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-35 cursor-pointer"
+              aria-label="Previous chamber"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span
+              className="px-2.5 py-1 rounded-lg font-black text-xs border"
+              style={{
+                backgroundColor: 'var(--arcade-surface-alt)',
+                borderColor: 'var(--arcade-border-strong)',
+                color: 'var(--arcade-primary)',
+              }}
+            >
+              {level.id} / Z
+            </span>
+            <button
+              type="button"
+              disabled={progress.currentIdx === ORACLE_LEVELS.length - 1}
+              onClick={() => handleSelectLevel(progress.currentIdx + 1)}
+              className="arcade-btn w-7 h-7 rounded-lg flex items-center justify-center disabled:opacity-35 cursor-pointer"
+              aria-label="Next chamber"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+            <span className="font-bold text-xs ms-1">
+              {ar ? level.titleAr : level.titleEn}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2.5 text-[11px] font-bold tabular-nums flex-wrap">
+            {/* Persistent 5-Minute Countdown Badge */}
+            <span
+              className={`px-2.5 py-1 rounded-lg border flex items-center gap-1 font-black ${
+                criticalTime && !isWon && !solvingPlayback ? 'animate-pulse' : ''
+              }`}
+              style={{
+                backgroundColor: isTimeUp
+                  ? 'rgba(220,38,38,0.22)'
+                  : criticalTime
+                    ? 'rgba(239,68,68,0.18)'
+                    : lowTime
+                      ? 'rgba(245,158,11,0.18)'
+                      : 'var(--arcade-surface-alt)',
+                borderColor: isTimeUp || criticalTime ? '#ef4444' : lowTime ? '#f59e0b' : 'var(--arcade-border)',
+                color: isTimeUp || criticalTime ? '#f87171' : lowTime ? '#fbbf24' : 'var(--arcade-cool)',
+              }}
+              title={ar ? 'عداد 5 دقائق لكل محاولة (يستمر حتى عند مغادرة المتصفح)' : '5-minute attempt timer (keeps running even if you leave)'}
+            >
+              <Timer className="w-3.5 h-3.5" />
+              <span dir="ltr">{isWon ? '✓' : formatCountdown(remainingMs)}</span>
+            </span>
+
+            <span>
+              {ar ? 'حركات:' : 'Moves:'} <strong className="arcade-accent">{moves}</strong>
+            </span>
+            <span aria-hidden="true" className="opacity-30">·</span>
+            <span style={{ color: solutionUnlocked ? '#facc15' : undefined }}>
+              {ar ? 'المحاولات:' : 'Tries:'}{' '}
+              <strong>
+                {levelAttempts}/{REQUIRED_ATTEMPTS_FOR_SOLUTION}
+              </strong>
+            </span>
+            <span aria-hidden="true" className="opacity-30 hidden sm:inline">·</span>
+            <span className="hidden sm:inline arcade-muted">
+              {progress.completed.length}/{ORACLE_LEVELS.length}
+            </span>
+          </div>
+        </div>
+
+        {/* Compact Full A–Z 26-Chamber Selector Grid */}
+        <div className="grid grid-cols-9 sm:grid-cols-13 gap-1" dir="ltr">
           {ORACLE_LEVELS.map((lv, idx) => {
             const active = idx === progress.currentIdx;
             const done = progress.completed.includes(lv.id);
@@ -447,11 +620,12 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
                 key={lv.id}
                 type="button"
                 onClick={() => handleSelectLevel(idx)}
-                className={`w-8 h-8 rounded-lg font-black text-xs transition-all flex items-center justify-center relative ${
+                className={`h-6 sm:h-7 rounded-md font-black text-[10px] sm:text-[11px] transition-all flex items-center justify-center relative cursor-pointer ${
                   active
                     ? 'arcade-btn-primary scale-105 shadow-md'
-                    : 'arcade-btn opacity-85 hover:opacity-100'
+                    : 'arcade-btn opacity-80 hover:opacity-100'
                 }`}
+                title={`${lv.id} — ${ar ? lv.titleAr : lv.titleEn}`}
                 aria-label={`${ar ? 'مرحلة' : 'Chamber'} ${lv.id}`}
               >
                 {lv.id}
@@ -461,23 +635,6 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
               </button>
             );
           })}
-        </div>
-
-        <div className="flex items-center gap-3 text-[11px] font-semibold tabular-nums">
-          <span className="arcade-muted">
-            {ar ? level.titleAr : level.titleEn}
-          </span>
-          <span aria-hidden="true" className="opacity-30">·</span>
-          <span>
-            {ar ? 'حركات:' : 'Moves:'} <strong className="arcade-accent">{moves}</strong>
-          </span>
-          <span aria-hidden="true" className="opacity-30">·</span>
-          <span style={{ color: solutionUnlocked ? '#facc15' : undefined }}>
-            {ar ? 'المحاولات:' : 'Tries:'}{' '}
-            <strong>
-              {levelAttempts}/{REQUIRED_ATTEMPTS_FOR_SOLUTION}
-            </strong>
-          </span>
         </div>
       </div>
 
@@ -732,6 +889,60 @@ export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
               {ar
                 ? `يُفتح الحل بعد ${remainingAttempts} محاولات إضافية (${levelAttempts}/10)`
                 : `Solution unlocks after ${remainingAttempts} more attempts (${levelAttempts}/10)`}
+            </div>
+          </div>
+        )}
+
+        {/* 5-Minute Time's Up / Attempt Lost Overlay */}
+        {isTimeUp && !isWon && !solvingPlayback && (
+          <div
+            className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+            dir={ar ? 'rtl' : 'ltr'}
+          >
+            <div
+              className="rounded-2xl border-2 p-5 max-w-xs w-full text-center space-y-3 shadow-2xl"
+              style={{
+                backgroundColor: '#16130e',
+                borderColor: '#ef4444',
+                color: '#fef2f2',
+              }}
+            >
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-red-500/20 border border-red-400/50 flex items-center justify-center text-red-400">
+                <Timer className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-black text-red-400">
+                {ar ? 'انتهى الوقت! خسرت المحاولة' : "TIME'S UP — ATTEMPT LOST"}
+              </h3>
+              <p className="text-xs opacity-85 leading-relaxed">
+                {ar
+                  ? `انقضت الـ 5 دقائق للمرحلة ${level.id}. تم احتساب محاولة (${levelAttempts}/${REQUIRED_ATTEMPTS_FOR_SOLUTION}).`
+                  : `5 minutes elapsed for Chamber ${level.id}. Attempt counted (${levelAttempts}/${REQUIRED_ATTEMPTS_FOR_SOLUTION}).`}
+              </p>
+              <div className="flex flex-col gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleReload}
+                  className="arcade-btn-primary w-full py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  <span>{ar ? 'محاولة جديدة (5:00)' : 'New Attempt (5:00)'}</span>
+                </button>
+                {solutionUnlocked && (
+                  <button
+                    type="button"
+                    onClick={handleSolutionClick}
+                    className="w-full py-2 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 border cursor-pointer"
+                    style={{
+                      background: 'linear-gradient(135deg, #facc15, #ca8a04)',
+                      borderColor: '#fef9c3',
+                      color: '#1c1504',
+                    }}
+                  >
+                    <Lightbulb className="w-4 h-4" />
+                    <span>{ar ? 'تم فتح الحل — شاهده الآن' : 'Solution Unlocked — Watch Now'}</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         )}
