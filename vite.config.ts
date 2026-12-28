@@ -6,8 +6,13 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const BUILD_VERSION = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+
   return {
     base: './',
+    define: {
+      __APP_VERSION__: JSON.stringify(BUILD_VERSION),
+    },
     plugins: [
       react(),
       tailwindcss(),
@@ -46,8 +51,11 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           globIgnores: ['version.json'],
+          navigateFallbackDenylist: [/version\.json/],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
@@ -74,8 +82,8 @@ export default defineConfig(() => {
           type: 'module',
         },
       }),
-      // Writes a ~30-byte dist/version.json on every production build so clients
-      // check for newly published games using almost zero bandwidth.
+      // Writes a ~26-byte dist/version.json matching __APP_VERSION__ on every production build
+      // so clients detect newly published updates using ~26 bytes without touching localStorage/cookies.
       {
         name: 'emit-tiny-version-json',
         apply: 'build',
@@ -83,8 +91,7 @@ export default defineConfig(() => {
           if (error) return;
           const distDir = path.resolve(import.meta.dirname, 'dist');
           if (fs.existsSync(distDir)) {
-            const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
-            fs.writeFileSync(path.join(distDir, 'version.json'), JSON.stringify({ v: stamp }) + '\n', 'utf8');
+            fs.writeFileSync(path.join(distDir, 'version.json'), JSON.stringify({ v: BUILD_VERSION }) + '\n', 'utf8');
           }
         },
       },

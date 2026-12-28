@@ -10,7 +10,7 @@ import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
 import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, Pause, RotateCcw, RefreshCw } from 'lucide-react';
 import { translations } from './utils/i18n';
-import { checkForLightweightUpdate, applyPendingUpdate } from './utils/autoUpdate';
+import { checkForLightweightUpdate, applyPendingUpdate, canAutoApplyUpdate } from './utils/autoUpdate';
 
 // Lazy-load heavy offline sharing & P2P modals (and their QR/sound/LAN bundles) only when opened
 const BluetoothConnector = lazy(() =>
@@ -124,21 +124,51 @@ export default function App() {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
   }, []);
 
-  // Ultra-lightweight (~35-byte) version check, throttled to once every 30 min when online
+  // Strip one-time ?_u= cache-bust query param after an automatic zero-wipe update
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('_u')) {
+      url.searchParams.delete('_u');
+      window.history.replaceState(null, '', url.pathname + (url.search || '') + (url.hash || ''));
+    }
+  }, []);
+
+  // Keep a ref to activeGame so the auto-updater knows if the user is on the Lobby or mid-game
+  const activeGameRef = useRef<ArcadeGameId | null>(activeGame);
+  activeGameRef.current = activeGame;
+
+  // Instant ~26-byte version check on load, tab resume, and reconnect (NEVER touches localStorage/cookies!)
   useEffect(() => {
     let active = true;
     const run = async () => {
+      if (document.visibilityState === 'hidden') return;
       const res = await checkForLightweightUpdate(false);
-      if (active && res.hasUpdate && res.version) {
-        setPendingUpdateVersion(res.version);
+      if (!active || !res.hasUpdate || !res.version) return;
+
+      // Auto-update seamlessly if the user is on the Lobby and hasn't reloaded for this version yet
+      if (activeGameRef.current === null && canAutoApplyUpdate(res.version)) {
+        setSaveToast(
+          document.documentElement.lang === 'ar'
+            ? 'جاري تحديث الألعاب لأحدث إصدار (مراحلك محفوظة ✓)...'
+            : 'Updating to latest version (progress kept ✓)...'
+        );
+        window.setTimeout(() => {
+          applyPendingUpdate(res.version!);
+        }, 450);
+        return;
       }
+
+      // If mid-game (or already auto-reloaded once), show a non-intrusive Update button
+      setPendingUpdateVersion(res.version);
     };
-    const timer = window.setTimeout(run, 2500);
+    const timer = window.setTimeout(run, 600);
     window.addEventListener('online', run);
+    document.addEventListener('visibilitychange', run);
     return () => {
       active = false;
       window.clearTimeout(timer);
       window.removeEventListener('online', run);
+      document.removeEventListener('visibilitychange', run);
     };
   }, []);
 
@@ -221,11 +251,13 @@ export default function App() {
             color: 'var(--arcade-text)',
           }}
         >
-          <span>{ar ? 'تتوفر ألعاب وتحديثات جديدة' : 'New games & update available'}</span>
+          <span>
+            {ar ? 'تتوفر نسخة جديدة (تقدمك ومراحلك محفوظة ✓)' : 'New update ready (progress preserved ✓)'}
+          </span>
           <button
             type="button"
             onClick={() => applyPendingUpdate(pendingUpdateVersion)}
-            className="arcade-btn-primary px-3 py-1 rounded-xl flex items-center gap-1.5 text-xs font-black whitespace-nowrap shrink-0"
+            className="arcade-btn-primary px-3 py-1 rounded-xl flex items-center gap-1.5 text-xs font-black whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             <span>{ar ? 'تحديث الآن' : 'Update'}</span>

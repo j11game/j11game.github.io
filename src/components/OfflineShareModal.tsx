@@ -11,6 +11,7 @@ import {
   ArrowRight,
   ArrowLeft,
   Loader2,
+  RefreshCw,
 } from 'lucide-react';
 import { ARCADE_GAMES, Language, RetroTheme } from '../types/arcade';
 import { useOfflineReadiness } from '../hooks/useOfflineReadiness';
@@ -19,6 +20,11 @@ import {
   shareOrDownloadOfflinePack,
   OFFLINE_PACK_FILENAME,
 } from '../utils/offlinePack';
+import {
+  APP_VERSION,
+  checkForLightweightUpdate,
+  applyPendingUpdate,
+} from '../utils/autoUpdate';
 import { soundFx } from '../utils/audio';
 
 interface OfflineShareModalProps {
@@ -37,11 +43,35 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
   const { isOnline, state: offlineState, cachedFiles } = useOfflineReadiness();
   const [feedback, setFeedback] = useState<'shared' | 'downloaded' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const ar = lang === 'ar';
   const StepArrow = ar ? ArrowLeft : ArrowRight;
   const totalGames = ARCADE_GAMES.length;
 
   if (!isOpen) return null;
+
+  const handleManualUpdateCheck = async () => {
+    if (checkingUpdate) return;
+    soundFx.playBeep(540, 0.04, 'triangle');
+    if (!isOnline) {
+      setUpdateMsg(ar ? 'أنت حالياً أوفلاين — تعمل على النسخة المحفوظة.' : 'Currently offline — using cached version.');
+      return;
+    }
+    setCheckingUpdate(true);
+    setUpdateMsg(null);
+    try {
+      const res = await checkForLightweightUpdate(true);
+      if (res.hasUpdate && res.version) {
+        setUpdateMsg(ar ? 'تم العثور على إصدار أحدث! جاري التحديث مع حفظ مراحلك...' : 'Newer version found! Updating safely...');
+        await applyPendingUpdate(res.version);
+      } else {
+        setUpdateMsg(ar ? 'أنت بالفعل على أحدث إصدار ✓' : 'You are already on the latest version ✓');
+      }
+    } finally {
+      setCheckingUpdate(false);
+    }
+  };
 
   const handleShare = async () => {
     if (busy) return;
@@ -206,7 +236,7 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
             type="button"
             onClick={handleShare}
             disabled={busy}
-            className="arcade-btn-primary flex-1 py-3 px-4 rounded-2xl flex items-center justify-center gap-2 text-sm font-extrabold active:scale-95 transition-transform"
+            className="arcade-btn-primary flex-1 py-3 px-4 rounded-2xl flex items-center justify-center gap-2 text-sm font-extrabold active:scale-95 transition-transform cursor-pointer"
           >
             <Share2 className="w-4 h-4" />
             <span>{ar ? 'مشاركة حزمة الطائرة (8 ألعاب)' : 'Share Flight Pack (8 Games)'}</span>
@@ -215,12 +245,35 @@ export const OfflineShareModal: React.FC<OfflineShareModalProps> = ({
           <button
             type="button"
             onClick={handleDownload}
-            className="arcade-btn py-3 px-4 rounded-2xl flex items-center justify-center gap-2 text-sm font-bold active:scale-95 transition-transform"
+            className="arcade-btn py-3 px-4 rounded-2xl flex items-center justify-center gap-2 text-sm font-bold active:scale-95 transition-transform cursor-pointer"
             title={OFFLINE_PACK_FILENAME}
           >
             <Download className="w-4 h-4" />
             <span className="sm:hidden">{ar ? 'حفظ الملف' : 'Save .html'}</span>
           </button>
+        </div>
+
+        {/* Safe Version Check & Update (Zero Cookie / Progress Loss!) */}
+        <div className="arcade-well rounded-2xl p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="arcade-muted font-mono" dir="ltr">
+              v{APP_VERSION}
+            </span>
+            <button
+              type="button"
+              disabled={checkingUpdate}
+              onClick={handleManualUpdateCheck}
+              className="arcade-btn px-3 py-1.5 rounded-xl text-[11px] font-extrabold flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />
+              <span>{ar ? 'تحديث الألعاب (بدون مسح المراحل)' : 'Check Updates (Keep Saves)'}</span>
+            </button>
+          </div>
+          {updateMsg && (
+            <p className="text-[11px] font-bold text-center" style={{ color: 'var(--arcade-cool)' }}>
+              {updateMsg}
+            </p>
+          )}
         </div>
 
         <p className="text-[10px] arcade-muted text-center leading-relaxed">
