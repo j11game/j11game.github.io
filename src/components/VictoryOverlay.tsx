@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { RotateCcw, Trophy } from 'lucide-react';
+import { Globe, Plane, RotateCcw, Trophy } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { getMyGameGlobalRank, openGlobalLeaderboard, useGlobalRank } from '../utils/globalRank';
 
 interface VictoryOverlayProps {
   gameId: ArcadeGameId;
@@ -293,6 +294,15 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const vibe = VIBES[gameId] || VIBES.memory;
+  const rankState = useGlobalRank();
+  const numericScore =
+    typeof score === 'number'
+      ? score
+      : typeof score === 'string' && /^\d+$/.test(score.trim())
+        ? Number(score.trim())
+        : undefined;
+  const { rankInfo } = getMyGameGlobalRank(gameId, numericScore);
+  const isAr = typeof document !== 'undefined' && document.documentElement.lang === 'ar';
 
   useEffect(() => {
     if (!muteFanfare) {
@@ -527,7 +537,51 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
             </div>
           )}
 
-          <div className="w-full flex flex-col gap-2 pt-2">
+          {/* Live Global Planet Rank Pill (works 100% offline & auto-syncs online!) */}
+          <button
+            type="button"
+            onClick={() => openGlobalLeaderboard(gameId)}
+            className="w-full rounded-2xl px-3 py-2 border text-center space-y-0.5 transition-transform active:scale-95 cursor-pointer"
+            style={{
+              backgroundColor: 'color-mix(in srgb, var(--arcade-surface-alt) 85%, transparent)',
+              borderColor: 'var(--arcade-border-strong)',
+            }}
+            dir={isAr ? 'rtl' : 'ltr'}
+          >
+            <div className="flex items-center justify-center gap-1.5 text-xs font-black">
+              <Globe className="w-3.5 h-3.5" style={{ color: vibe.accent }} />
+              {rankInfo ? (
+                <span>
+                  {isAr
+                    ? `المركز #${rankInfo.rank.toLocaleString()} عالمياً · أفضل ${rankInfo.topPercent}%`
+                    : `Global Rank #${rankInfo.rank.toLocaleString()} · Top ${rankInfo.topPercent}%`}
+                </span>
+              ) : (
+                <span>{isAr ? 'شاهد ترتيبك بين لاعبي الكوكب' : 'View Your Global Planet Rank'}</span>
+              )}
+              {(!rankState.isOnline || rankState.pendingCount > 0) && (
+                <Plane className="w-3 h-3 text-amber-400" />
+              )}
+            </div>
+            {rankInfo?.justPassed ? (
+              <div className="text-[10px] font-bold text-emerald-400">
+                🔥 {isAr ? `تجاوزت ${rankInfo.justPassed.name} للتو!` : `You just passed ${rankInfo.justPassed.name}!`}
+              </div>
+            ) : rankInfo?.nextRival ? (
+              <div className="text-[10px] arcade-muted font-semibold">
+                🎯{' '}
+                {isAr
+                  ? `باقي ${rankInfo.nextRival.scoreNeeded.toLocaleString()} نقطة لتجاوز ${rankInfo.nextRival.name} (#${rankInfo.nextRival.rank})`
+                  : `${rankInfo.nextRival.scoreNeeded.toLocaleString()} pts to pass ${rankInfo.nextRival.name} (#${rankInfo.nextRival.rank})`}
+              </div>
+            ) : !rankState.isOnline ? (
+              <div className="text-[10px] text-amber-300/90 font-semibold">
+                {isAr ? 'محفوظ أوفلاين — سيُرفع تلقائياً عند عودة الإنترنت' : 'Saved offline — auto-syncs when online'}
+              </div>
+            ) : null}
+          </button>
+
+          <div className="w-full flex flex-col gap-2 pt-1">
             {secondaryAction && (
               <button
                 type="button"

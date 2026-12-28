@@ -66,6 +66,13 @@ export function recordGameStats(gameKey: string, score: number = 0, isWin: boole
       stats.wins[gameKey] = (stats.wins[gameKey] || 0) + 1;
     }
     localStorage.setItem(`${STORAGE_PREFIX}overall_stats`, JSON.stringify(stats));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('pocketplay:score', {
+          detail: { gameKey, score, isWin },
+        })
+      );
+    }
   } catch (err) {
     console.warn('Failed to record stats:', err);
   }

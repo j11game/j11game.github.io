@@ -11,13 +11,17 @@ import { soundFx } from './utils/audio';
 import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, Pause, RotateCcw, RefreshCw } from 'lucide-react';
 import { translations } from './utils/i18n';
 import { checkForLightweightUpdate, applyPendingUpdate, canAutoApplyUpdate } from './utils/autoUpdate';
+import { initGlobalRankSync } from './utils/globalRank';
 
-// Lazy-load heavy offline sharing & P2P modals (and their QR/sound/LAN bundles) only when opened
+// Lazy-load heavy offline sharing, P2P & Global Leaderboard modals only when opened
 const BluetoothConnector = lazy(() =>
   import('./components/BluetoothConnector').then((m) => ({ default: m.BluetoothConnector }))
 );
 const OfflineShareModal = lazy(() =>
   import('./components/OfflineShareModal').then((m) => ({ default: m.OfflineShareModal }))
+);
+const GlobalLeaderboardModal = lazy(() =>
+  import('./components/GlobalLeaderboardModal').then((m) => ({ default: m.GlobalLeaderboardModal }))
 );
 const GameDemoCanvas = lazy(() => import('./components/GameDemoCanvas').then((m) => ({ default: m.GameDemoCanvas })));
 
@@ -82,6 +86,8 @@ export default function App() {
   const [showP2PModal, setShowP2PModal] = useState<boolean>(false);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
   const [showOfflineModal, setShowOfflineModal] = useState<boolean>(false);
+  const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
+  const [leaderboardGameId, setLeaderboardGameId] = useState<ArcadeGameId | null>(null);
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [pendingUpdateVersion, setPendingUpdateVersion] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -172,6 +178,22 @@ export default function App() {
     };
   }, []);
 
+  // Initialize offline-first Global Planet Rank sync & listen for open-leaderboard requests (e.g. from VictoryOverlay)
+  useEffect(() => {
+    initGlobalRankSync();
+    const onOpenRank = (e: Event) => {
+      const detail = (e as CustomEvent<{ gameId?: string | null }>).detail;
+      const targetId =
+        detail?.gameId && ARCADE_GAMES.some((g) => g.id === detail.gameId)
+          ? (detail.gameId as ArcadeGameId)
+          : activeGameRef.current;
+      setLeaderboardGameId(targetId || null);
+      setShowLeaderboardModal(true);
+    };
+    window.addEventListener('pocketplay:open-rank', onOpenRank);
+    return () => window.removeEventListener('pocketplay:open-rank', onOpenRank);
+  }, []);
+
   const showToast = (msg: string) => {
     setSaveToast(msg);
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -224,6 +246,10 @@ export default function App() {
         onToggleLang={handleToggleLang}
         onOpenP2P={() => setShowP2PModal(true)}
         onOpenOfflineShare={() => setShowOfflineModal(true)}
+        onOpenLeaderboard={() => {
+          setLeaderboardGameId(activeGame);
+          setShowLeaderboardModal(true);
+        }}
         activeGameTitle={ar ? currentGameMeta?.titleAr : currentGameMeta?.titleEn}
         onBackToLobby={handleBackToLobby}
       />
@@ -276,6 +302,10 @@ export default function App() {
             }}
             onOpenP2P={() => setShowP2PModal(true)}
             onOpenOfflineShare={() => setShowOfflineModal(true)}
+            onOpenLeaderboard={() => {
+              setLeaderboardGameId(null);
+              setShowLeaderboardModal(true);
+            }}
             lang={lang}
           />
         ) : (
@@ -368,6 +398,16 @@ export default function App() {
             onClose={() => setShowOfflineModal(false)}
             theme={theme}
             lang={lang}
+          />
+        </Suspense>
+      )}
+
+      {showLeaderboardModal && (
+        <Suspense fallback={null}>
+          <GlobalLeaderboardModal
+            lang={lang}
+            initialGameId={leaderboardGameId}
+            onClose={() => setShowLeaderboardModal(false)}
           />
         </Suspense>
       )}

@@ -3,9 +3,10 @@ import { RetroTheme, Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { PWAInstallButton } from './PWAInstallButton';
 import { OfflineBadge } from './OfflineBadge';
-import { Volume2, VolumeX, Globe, Wifi, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Volume2, VolumeX, Globe, Wifi, ArrowLeft, ArrowRight, Trophy } from 'lucide-react';
 import { translations } from '../utils/i18n';
 import { btManager, P2PStatus } from '../utils/bluetooth';
+import { getMyOverallPlanetRank, useGlobalRank } from '../utils/globalRank';
 
 interface ArcadeHeaderProps {
   currentTheme: RetroTheme;
@@ -16,6 +17,7 @@ interface ArcadeHeaderProps {
   onToggleLang: () => void;
   onOpenP2P: () => void;
   onOpenOfflineShare: () => void;
+  onOpenLeaderboard: () => void;
   activeGameTitle?: string;
   onBackToLobby?: () => void;
 }
@@ -36,12 +38,15 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
   onToggleLang,
   onOpenP2P,
   onOpenOfflineShare,
+  onOpenLeaderboard,
   activeGameTitle,
   onBackToLobby,
 }) => {
   const t = translations[lang];
   const ar = lang === 'ar';
   const [p2p, setP2p] = useState<P2PStatus>(btManager.status);
+  const rankState = useGlobalRank();
+  const overallRank = getMyOverallPlanetRank();
 
   useEffect(() => btManager.onStatus(setP2p), []);
 
@@ -96,6 +101,29 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
           <div className="hidden sm:block">
             <OfflineBadge lang={lang} onClick={onOpenOfflineShare} />
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playBeep(580, 0.04, 'triangle');
+              onOpenLeaderboard();
+            }}
+            className="arcade-btn relative h-8 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-black whitespace-nowrap cursor-pointer"
+            style={{ color: 'var(--arcade-warn)' }}
+            title={ar ? 'أبطال الكوكب — الترتيب العالمي' : 'Global Planet Leaderboard'}
+            aria-label={ar ? 'الترتيب العالمي' : 'Global Leaderboard'}
+          >
+            <Trophy className="w-3.5 h-3.5" />
+            <span className="font-num">
+              {overallRank.rankInfo ? `#${overallRank.rankInfo.rank}` : ar ? 'عالمي' : 'Rank'}
+            </span>
+            {rankState.pendingCount > 0 && (
+              <span
+                className="w-2 h-2 rounded-full absolute -top-0.5 -right-0.5 bg-amber-400"
+                title={ar ? 'بانتظار الإنترنت للمزامنة' : 'Pending offline sync'}
+              />
+            )}
+          </button>
 
           <button
             type="button"
