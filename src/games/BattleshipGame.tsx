@@ -542,7 +542,7 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
         });
 
         if (hit) soundFx.playExplosion();
-        else soundFx.playDrop();
+        else soundFx.playSplash();
 
         setSt((prev) => ({
           ...prev,
@@ -570,7 +570,7 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
 
         if (won) soundFx.playVictory('battleship');
         else if (hit) soundFx.playExplosion();
-        else soundFx.playBeep(260, 0.08, 'sine');
+        else soundFx.playSplash();
 
         setStatusMsg(
           sunk
@@ -632,7 +632,7 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
 
       window.setTimeout(() => {
         if (hit) soundFx.playExplosion();
-        else soundFx.playBeep(240, 0.07, 'sine');
+        else soundFx.playSplash();
       }, 240);
 
       if (sunkIds.size >= prev.ships[1].length) {
@@ -745,7 +745,7 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
 
       window.setTimeout(() => {
         if (hit) soundFx.playExplosion();
-        else soundFx.playBeep(280, 0.08, 'sine');
+        else soundFx.playSplash();
       }, 240);
 
       if (sunkIds.size >= st.ships[opp].length) {
