@@ -660,6 +660,23 @@ export function canLiftAt(board: StaticBoard, state: SimState, targetX: number):
   );
 }
 
+/**
+ * Returns the exact [x, y] cell where the currently carried marble will land if dropped now,
+ * or null if the drop cell in front of Marcus is blocked.
+ */
+export function getDropPreviewPos(board: StaticBoard, state: SimState): [number, number] | null {
+  if (!state.carrying) return null;
+  const fx = state.px + state.dir;
+  const startY = state.py - 1;
+  const mSet = new Set(state.marbles);
+  if (isSolid(board, mSet, state.gateOpen, fx, startY)) return null;
+  let y = startY;
+  while (y + 1 < board.height && !isSolid(board, mSet, state.gateOpen, fx, y + 1)) {
+    y += 1;
+  }
+  return [fx, y];
+}
+
 export interface StepResult {
   state: SimState;
   changed: boolean;
