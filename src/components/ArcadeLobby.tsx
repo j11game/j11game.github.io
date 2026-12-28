@@ -21,12 +21,14 @@ import {
 } from 'lucide-react';
 import { GameArtTile } from './GameArtTile';
 import { useOfflineReadiness } from '../hooks/useOfflineReadiness';
+import { getMyOverallPlanetRank, useGlobalRank } from '../utils/globalRank';
 
 interface ArcadeLobbyProps {
   onSelectGame: (gameId: ArcadeGameId) => void;
   onPreviewGame: (gameId: ArcadeGameId) => void;
   onOpenP2P: () => void;
   onOpenOfflineShare: () => void;
+  onOpenLeaderboard: () => void;
   lang: Language;
 }
 
@@ -43,9 +45,12 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
   onPreviewGame,
   onOpenP2P,
   onOpenOfflineShare,
+  onOpenLeaderboard,
   lang,
 }) => {
   const { isOnline, state: offlineState } = useOfflineReadiness();
+  const rankState = useGlobalRank();
+  const overallRank = getMyOverallPlanetRank();
   const [stats, setStats] = useState(getArcadeStats());
   const [activeCategory, setActiveCategory] = useState<GameCategory>('all');
   const [savedGames, setSavedGames] = useState<Record<string, boolean>>({});
@@ -145,10 +150,29 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
         {/* Compact top telemetry icons (universal, no sentences) */}
         <div className="relative z-10 flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
-            <span className="arcade-well px-2.5 py-1 rounded-xl flex items-center gap-1.5 text-xs font-num">
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playBeep(580, 0.04, 'triangle');
+                onOpenLeaderboard();
+              }}
+              className="arcade-btn relative px-2.5 py-1 rounded-xl flex items-center gap-1.5 text-xs font-num cursor-pointer active:scale-95 transition-transform"
+              title={ar ? 'أبطال الكوكب — الترتيب العالمي' : 'Global Planet Leaderboard'}
+            >
               <Trophy className="w-3.5 h-3.5" style={{ color: 'var(--arcade-warn)' }} />
-              <strong>{totalScore}</strong>
-            </span>
+              <strong>{totalScore.toLocaleString()}</strong>
+              <span className="opacity-35">·</span>
+              <span className="font-black" style={{ color: 'var(--arcade-primary)' }}>
+                {overallRank.rankInfo
+                  ? `🌍 #${overallRank.rankInfo.rank}`
+                  : ar
+                    ? '🌍 عالمي'
+                    : '🌍 World'}
+              </span>
+              {rankState.pendingCount > 0 && (
+                <span className="w-2 h-2 rounded-full absolute -top-0.5 -right-0.5 bg-amber-400" />
+              )}
+            </button>
             {featured.supportsP2P && (
               <button
                 type="button"
