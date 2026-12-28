@@ -5,6 +5,7 @@ import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { useWinReveal } from '../hooks/useWinReveal';
 
 type CheckerPiece = { player: 1 | 2; king: boolean } | null;
 type Mode = 'cpu' | 'local' | 'p2p';
@@ -239,6 +240,22 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     if (nextMode === 'p2p') btManager.send({ game: 'checkers', type: 'RESET' });
   };
 
+  const winnerPieces: Array<[number, number]> = [];
+  if (state.winner) {
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        if (state.board[r][c]?.player === state.winner) {
+          winnerPieces.push([r, c]);
+        }
+      }
+    }
+  }
+  const winStepMs = winnerPieces.length > 6 ? 180 : 300;
+  const { revealedCount, showModal } = useWinReveal(Boolean(state.winner), winnerPieces.length, {
+    stepMs: winStepMs,
+    holdMs: 850,
+  });
+
   return (
     <div className="flex flex-col items-center gap-3 w-full max-w-md mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
       <div className="arcade-panel w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl text-xs">
@@ -276,11 +293,25 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       </div>
 
-      <div className="text-xs font-bold arcade-accent">
-        {state.turn === 1
-          ? ar ? 'دورك (الأسفل)' : 'Side 1 Turn (Bottom)'
-          : state.mode === 'cpu' ? (ar ? 'الكمبيوتر يفكّر...' : 'Computer Turn...') : ar ? 'دور اللاعب 2 (الأعلى)' : 'Side 2 Turn (Top)'}
-      </div>
+      {state.winner ? (
+        <div
+          className="px-3.5 py-1 rounded-full text-xs font-black font-num shadow-lg animate-pulse"
+          style={{
+            backgroundColor: 'var(--arcade-primary)',
+            color: 'var(--arcade-primary-ink)',
+          }}
+        >
+          {ar
+            ? `الفائز: اللاعب ${state.winner} · ${Math.min(revealedCount, winnerPieces.length)} / ${winnerPieces.length}`
+            : `Winner: P${state.winner} · ${Math.min(revealedCount, winnerPieces.length)} / ${winnerPieces.length}`}
+        </div>
+      ) : (
+        <div className="text-xs font-bold arcade-accent">
+          {state.turn === 1
+            ? ar ? 'دورك (الأسفل)' : 'Side 1 Turn (Bottom)'
+            : state.mode === 'cpu' ? (ar ? 'الكمبيوتر يفكّر...' : 'Computer Turn...') : ar ? 'دور اللاعب 2 (الأعلى)' : 'Side 2 Turn (Top)'}
+        </div>
+      )}
 
       {/* Sculpted 3D Checkers Board synced to theme chess variables */}
       <div
@@ -293,6 +324,11 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
               const isDark = (r + c) % 2 === 1;
               const isSel = selected?.r === r && selected?.c === c;
               const isTarget = selectedMoves.some((m) => m.toR === r && m.toC === c);
+              const winIdx = state.winner
+                ? winnerPieces.findIndex(([wr, wc]) => wr === r && wc === c)
+                : -1;
+              const isWinRevealed = winIdx >= 0 && winIdx < revealedCount;
+              const isDimmed = Boolean(state.winner && piece && !isWinRevealed);
               return (
                 <button
                   key={`${r}-${c}`}
@@ -301,7 +337,11 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
                   className="relative flex items-center justify-center cursor-pointer"
                   style={{
                     backgroundColor: isDark ? 'var(--chess-dark)' : 'var(--chess-light)',
-                    boxShadow: isSel ? 'inset 0 0 0 3px var(--arcade-primary)' : undefined,
+                    boxShadow: isSel
+                      ? 'inset 0 0 0 3px var(--arcade-primary)'
+                      : isWinRevealed
+                        ? 'inset 0 0 0 3px #facc15'
+                        : undefined,
                   }}
                 >
                   {isTarget && (
@@ -312,17 +352,38 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
                   )}
                   {piece && (
                     <span
-                      className="w-[78%] h-[78%] rounded-full flex items-center justify-center transition-transform"
+                      className="relative w-[78%] h-[78%] rounded-full flex items-center justify-center transition-all duration-200"
                       style={{
-                        transform: isSel ? 'scale(1.08) translateY(-2px)' : undefined,
+                        transform: isWinRevealed
+                          ? 'scale(1.12) translateY(-2px)'
+                          : isSel
+                            ? 'scale(1.08) translateY(-2px)'
+                            : undefined,
+                        opacity: isDimmed ? 0.38 : 1,
                         background: piece.player === 1
                           ? 'radial-gradient(circle at 32% 28%, #ffffff 0%, var(--chess-piece-w) 45%, #9ca3af 100%)'
                           : 'radial-gradient(circle at 32% 28%, #52525b 0%, var(--chess-piece-b) 55%, #000000 100%)',
-                        boxShadow: '0 4px 6px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.4)',
-                        border: `2px solid ${piece.player === 1 ? 'var(--chess-piece-w-stroke)' : 'var(--chess-piece-b-stroke)'}`,
+                        boxShadow: isWinRevealed
+                          ? '0 0 0 3px #ffffff, 0 0 14px 3px rgba(250,204,21,0.95), 0 5px 8px rgba(0,0,0,0.45)'
+                          : '0 4px 6px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.4)',
+                        border: `2px solid ${
+                          isWinRevealed
+                            ? '#facc15'
+                            : piece.player === 1
+                              ? 'var(--chess-piece-w-stroke)'
+                              : 'var(--chess-piece-b-stroke)'
+                        }`,
                       }}
                     >
                       {piece.king && <Crown className="w-4 h-4 text-amber-400 drop-shadow" />}
+                      {isWinRevealed && (
+                        <span
+                          className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-white text-slate-950 text-[10px] font-black font-num flex items-center justify-center shadow"
+                          style={{ border: '1.5px solid #ca8a04' }}
+                        >
+                          {winIdx + 1}
+                        </span>
+                      )}
                     </span>
                   )}
                 </button>
@@ -332,7 +393,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       </div>
 
-      {state.winner && (state.winner === 1 || state.mode !== 'cpu') && (
+      {showModal && state.winner && (state.winner === 1 || state.mode !== 'cpu') && (
         <VictoryOverlay
           gameId="checkers"
           headline={state.winner === 1 ? (ar ? 'فاز اللاعب 1! ★' : 'PLAYER 1 WINS! ★') : (ar ? 'فاز اللاعب 2! ★' : 'PLAYER 2 WINS! ★')}
@@ -340,7 +401,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
           replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
         />
       )}
-      {state.winner === 2 && state.mode === 'cpu' && (
+      {showModal && state.winner === 2 && state.mode === 'cpu' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />

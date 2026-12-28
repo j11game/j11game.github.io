@@ -5,6 +5,7 @@ import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { useWinReveal } from '../hooks/useWinReveal';
 
 const ROWS = 6;
 const COLS = 7;
@@ -160,10 +161,14 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
   });
 
   const [hoverCol, setHoverCol] = useState<number>(3);
-  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 7, ry: 0 });
   const [falling, setFalling] = useState<FallingDisc | null>(null);
   const dropSeq = useRef(0);
   const rafRef = useRef(0);
+  const { revealedCount, showModal } = useWinReveal(
+    Boolean(state.winner),
+    state.winLine.length,
+    { stepMs: 380, holdMs: 850 }
+  );
 
   useEffect(() => {
     saveGameState('connect4', state);
@@ -256,15 +261,6 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
     if (nextMode === 'p2p') btManager.send({ game: 'connect4', type: 'RESET' });
   };
 
-  // Interactive subtle 3D parallax tilt
-  const handleStageMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse') return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width - 0.5;
-    const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ rx: 7 - ny * 10, ry: nx * 12 });
-  };
-
   const discStyle = (player: 1 | 2, isWin = false): React.CSSProperties => ({
     background:
       player === 1
@@ -276,11 +272,12 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
     border: player === 1 ? '2px solid rgba(255,205,212,0.5)' : '2px solid rgba(254,249,195,0.55)',
   });
 
-  // Compute SVG winning line coords inside 7×6 grid space
+  // Compute progressive SVG winning line coords up to revealedCount
   const winLineCoords = (() => {
-    if (state.winLine.length < 4) return null;
+    if (state.winLine.length < 2 || revealedCount < 2) return null;
+    const endIdx = Math.min(state.winLine.length - 1, revealedCount - 1);
     const [r0, c0] = state.winLine[0];
-    const [r1, c1] = state.winLine[state.winLine.length - 1];
+    const [r1, c1] = state.winLine[endIdx];
     return {
       x1: ((c0 + 0.5) / COLS) * 100,
       y1: ((r0 + 0.5) / ROWS) * 100,
@@ -329,30 +326,53 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       </div>
 
-      {/* Active turn badge */}
-      <div className="text-xs font-extrabold flex items-center gap-2">
-        <span className="w-4 h-4 rounded-full inline-block" style={discStyle(state.turn)} />
-        <span>
-          {state.turn === 1
-            ? ar ? 'دورك (الأحمر)' : 'Player 1 (Ruby)'
-            : state.mode === 'cpu'
-              ? ar ? 'دور الكمبيوتر...' : 'Computer...'
-              : ar ? 'دور اللاعب 2 (الذهبي)' : 'Player 2 (Gold)'}
-        </span>
+      {/* Active turn / live win-counting badge */}
+      <div className="text-xs font-extrabold flex items-center gap-2 min-h-[24px]">
+        {state.winner && state.winLine.length > 0 ? (
+          <span
+            className="px-3 py-1 rounded-full font-num flex items-center gap-2 shadow-lg"
+            style={{
+              backgroundColor: 'var(--arcade-surface-alt)',
+              border: '1.5px solid var(--arcade-primary)',
+              color: 'var(--arcade-primary)',
+            }}
+          >
+            <span className="w-3.5 h-3.5 rounded-full inline-block" style={discStyle(state.winner === 'draw' ? 1 : state.winner)} />
+            <span>
+              {state.winner === 1
+                ? ar ? 'تأكيد فوز اللاعب 1:' : 'P1 Win:'
+                : state.mode === 'cpu'
+                  ? ar ? 'تأكيد فوز الكمبيوتر:' : 'CPU Win:'
+                  : ar ? 'تأكيد فوز اللاعب 2:' : 'P2 Win:'}{' '}
+              {Math.min(revealedCount, state.winLine.length)} / {state.winLine.length}
+            </span>
+          </span>
+        ) : (
+          <>
+            <span className="w-4 h-4 rounded-full inline-block" style={discStyle(state.turn)} />
+            <span>
+              {state.winner === 'draw'
+                ? ar ? 'تعادل!' : 'Draw!'
+                : state.turn === 1
+                  ? ar ? 'دورك (الأحمر)' : 'Player 1 (Ruby)'
+                  : state.mode === 'cpu'
+                    ? ar ? 'دور الكمبيوتر...' : 'Computer...'
+                    : ar ? 'دور اللاعب 2 (الذهبي)' : 'Player 2 (Gold)'}
+            </span>
+          </>
+        )}
       </div>
 
-      {/* Sculpted 3D Perspective Stage */}
+      {/* Sculpted 3D Static Cabinet Stage (zero wobble, pure 3D depth & lighting) */}
       <div
         className="w-full flex flex-col items-center pt-1 pb-4"
         style={{ perspective: '980px' }}
-        onPointerMove={handleStageMove}
-        onPointerLeave={() => setTilt({ rx: 7, ry: 0 })}
         dir="ltr"
       >
         <div
-          className="relative w-full max-w-[392px] transition-transform duration-200 ease-out"
+          className="relative w-full max-w-[392px]"
           style={{
-            transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+            transform: 'rotateX(6deg)',
             transformStyle: 'preserve-3d',
           }}
         >
@@ -455,7 +475,9 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
                   {Array.from({ length: ROWS }).map((_, r) =>
                     Array.from({ length: COLS }).map((__, c) => {
                       const cell = state.board[r][c];
-                      const isWin = state.winLine.some(([wr, wc]) => wr === r && wc === c);
+                      const winOrder = state.winLine.findIndex(([wr, wc]) => wr === r && wc === c);
+                      const isRevealedWin = winOrder >= 0 && winOrder < revealedCount;
+                      const dimNonWin = Boolean(state.winner && state.winLine.length > 0 && !isRevealedWin && cell !== 0);
                       const colFull = findDropRow(state.board, c) === -1;
                       const isHovered = isPlayerTurn && hoverCol === c && !colFull;
                       return (
@@ -466,7 +488,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
                           onClick={() => dropDisc(c)}
                           disabled={!isPlayerTurn || colFull}
                           aria-label={`Row ${r + 1} Col ${c + 1}`}
-                          className="relative aspect-square rounded-full cursor-pointer disabled:cursor-default transition-transform duration-150"
+                          className="relative aspect-square rounded-full cursor-pointer disabled:cursor-default transition-all duration-200"
                           style={{
                             padding: '2px',
                             background: isHovered
@@ -475,7 +497,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
                           }}
                         >
                           <div
-                            className="w-full h-full rounded-full relative overflow-hidden transition-transform duration-200"
+                            className="w-full h-full rounded-full relative overflow-hidden flex items-center justify-center transition-all duration-200"
                             style={
                               cell === 0
                                 ? {
@@ -485,8 +507,10 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
                                       'inset 0 6px 12px rgba(0,0,0,0.85), inset 0 -2px 3px rgba(255,255,255,0.1)',
                                   }
                                 : {
-                                    ...discStyle(cell, isWin),
-                                    transform: isWin ? 'scale(1.06)' : undefined,
+                                    ...discStyle(cell, isRevealedWin),
+                                    transform: isRevealedWin ? 'scale(1.12)' : undefined,
+                                    opacity: dimNonWin ? 0.36 : 1,
+                                    zIndex: isRevealedWin ? 25 : 1,
                                   }
                             }
                           >
@@ -499,6 +523,20 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
                                   boxShadow: 'inset 0 3px 6px rgba(0,0,0,0.22)',
                                 }}
                               />
+                            )}
+                            {/* Counted step badge (1, 2, 3, 4!) */}
+                            {isRevealedWin && (
+                              <span
+                                className="relative z-10 w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-xs sm:text-sm font-black font-num shadow-xl"
+                                style={{
+                                  backgroundColor: '#ffffff',
+                                  color: '#0f172a',
+                                  boxShadow: '0 0 14px rgba(255,255,255,0.95)',
+                                  animation: 'victory-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                                }}
+                              >
+                                {winOrder + 1}
+                              </span>
                             )}
                           </div>
                         </button>
@@ -560,7 +598,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       </div>
 
-      {state.winner && state.winner !== 'draw' && (state.winner === 1 || state.mode !== 'cpu') && (
+      {showModal && state.winner && state.winner !== 'draw' && (state.winner === 1 || state.mode !== 'cpu') && (
         <VictoryOverlay
           gameId="connect4"
           headline={
@@ -572,7 +610,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
           replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
         />
       )}
-      {(state.winner === 'draw' || (state.winner === 2 && state.mode === 'cpu')) && (
+      {showModal && (state.winner === 'draw' || (state.winner === 2 && state.mode === 'cpu')) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />

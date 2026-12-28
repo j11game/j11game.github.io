@@ -113,12 +113,22 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
   });
 
   const trickTimerRef = useRef<number | null>(null);
+  const sweepTimerRef = useRef<number | null>(null);
+  const [sweepingWinner, setSweepingWinner] = useState<number | null>(null);
+  const [trickWinnerCard, setTrickWinnerCard] = useState<number | null>(null);
+  const [dealEpoch, setDealEpoch] = useState(0);
 
   const clearTrickTimer = () => {
     if (trickTimerRef.current !== null) {
       window.clearTimeout(trickTimerRef.current);
       trickTimerRef.current = null;
     }
+    if (sweepTimerRef.current !== null) {
+      window.clearTimeout(sweepTimerRef.current);
+      sweepTimerRef.current = null;
+    }
+    setSweepingWinner(null);
+    setTrickWinnerCard(null);
   };
 
   useEffect(() => {
@@ -248,7 +258,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
             trickNumber: p.trickNumber + 1,
           }));
           trickTimerRef.current = null;
-        }, 1100);
+        }, 1220);
 
         return {
           ...prev,
@@ -271,6 +281,33 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
       };
     });
   }, []);
+
+  // Cleanly trigger winning highlight & smooth sweep AFTER React commits the 4th card
+  useEffect(() => {
+    if (state.currentTrick.length < 4 || state.isGameOver) {
+      setTrickWinnerCard(null);
+      setSweepingWinner(null);
+      return;
+    }
+    const leadSuit = state.currentTrick[0].card.suit;
+    let highestRank = -1;
+    let winner = state.currentTrick[0].playerIndex;
+    state.currentTrick.forEach((tc) => {
+      if (tc.card.suit === leadSuit) {
+        const rank = getHeartsRank(tc.card);
+        if (rank > highestRank) {
+          highestRank = rank;
+          winner = tc.playerIndex;
+        }
+      }
+    });
+    setTrickWinnerCard(winner);
+    const t = window.setTimeout(() => {
+      setSweepingWinner(winner);
+      soundFx.playCardFlip();
+    }, 740);
+    return () => window.clearTimeout(t);
+  }, [state.currentTrick, state.isGameOver]);
 
   useEffect(() => {
     if (state.currentTurn > 0 && state.currentTurn <= 3 && !state.isGameOver) {
@@ -319,12 +356,14 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
   const handleNextRound = () => {
     clearTrickTimer();
     soundFx.playBeep(520, 0.08);
+    setDealEpoch((n) => n + 1);
     setState(startNewHeartsRound(state.totalScores, state.roundNumber + 1));
   };
 
   const handleRestartFullGame = () => {
     clearTrickTimer();
     soundFx.playBeep(440, 0.1);
+    setDealEpoch((n) => n + 1);
     setState(startNewHeartsRound([0, 0, 0, 0], 1));
   };
 
@@ -402,42 +441,82 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
         })}
       </div>
 
-      {/* Center Table */}
+      {/* Center Compass Felt Table (N / W / E / S with real toss & sweep physics) */}
       <div
-        className="relative min-h-[210px] rounded-lg border flex items-center justify-center p-4"
+        className="relative min-h-[250px] sm:min-h-[280px] rounded-2xl border overflow-hidden flex items-center justify-center p-4 shadow-inner"
         style={{
-          backgroundColor: 'var(--arcade-bg)',
+          background: 'radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--arcade-surface-alt) 82%, var(--arcade-cool) 18%), var(--arcade-bg))',
           borderColor: 'var(--arcade-border)',
         }}
         dir="ltr"
       >
-        <div className="absolute top-2 left-1/2 -translate-x-1/2 text-[11px] arcade-muted tabular-nums">
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 text-[11px] font-bold arcade-muted tabular-nums">
           {names[2]} ({state.hands[2]?.length})
         </div>
-        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] arcade-muted tabular-nums">
+        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold arcade-muted tabular-nums">
           {names[1]} ({state.hands[1]?.length})
         </div>
-        <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] arcade-muted tabular-nums">
+        <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold arcade-muted tabular-nums">
           {names[3]} ({state.hands[3]?.length})
         </div>
-
-        <div className="flex items-center justify-center gap-3 flex-wrap">
-          {state.currentTrick.length === 0 ? (
-            <div className="text-xs arcade-muted">
-              {ar ? 'الدور:' : 'Turn:'}{' '}
-              <span className="arcade-accent font-bold">
-                {state.currentTurn >= 0 ? names[state.currentTurn] : '...'}
-              </span>
-            </div>
-          ) : (
-            state.currentTrick.map((tc, idx) => (
-              <div key={idx} className="flex flex-col items-center gap-1">
-                <span className="text-[10px] arcade-muted">{names[tc.playerIndex]}</span>
-                <CardRenderer card={tc.card} className="w-[62px] h-[86px] sm:w-[70px] sm:h-[96px]" />
-              </div>
-            ))
-          )}
+        <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[11px] font-bold arcade-muted tabular-nums">
+          {names[0]} ({state.hands[0]?.length})
         </div>
+
+        {state.currentTrick.length === 0 ? (
+          <div className="text-xs arcade-muted font-bold">
+            {ar ? 'الدور:' : 'Turn:'}{' '}
+            <span className="arcade-accent font-extrabold">
+              {state.currentTurn >= 0 ? names[state.currentTurn] : '...'}
+            </span>
+          </div>
+        ) : (
+          <div className="relative w-56 h-48 sm:w-64 sm:h-52">
+            {state.currentTrick.map((tc) => {
+              const posClass =
+                tc.playerIndex === 0
+                  ? 'bottom-0 left-1/2 -translate-x-1/2'
+                  : tc.playerIndex === 1
+                    ? 'left-0 top-1/2 -translate-y-1/2'
+                    : tc.playerIndex === 2
+                      ? 'top-0 left-1/2 -translate-x-1/2'
+                      : 'right-0 top-1/2 -translate-y-1/2';
+              const isTrickWin = trickWinnerCard === tc.playerIndex && state.currentTrick.length === 4;
+              const sweepTransform =
+                sweepingWinner === 0
+                  ? 'translate3d(0, 105px, 0) scale(0.72)'
+                  : sweepingWinner === 1
+                    ? 'translate3d(-125px, 0, 0) scale(0.72)'
+                    : sweepingWinner === 2
+                      ? 'translate3d(0, -100px, 0) scale(0.72)'
+                      : sweepingWinner === 3
+                        ? 'translate3d(125px, 0, 0) scale(0.72)'
+                        : undefined;
+              return (
+                <div key={tc.card.id} className={`absolute ${posClass} ${isTrickWin ? 'z-20' : 'z-10'}`}>
+                  <div
+                    className="hearts-card-slot"
+                    style={
+                      sweepTransform
+                        ? { transform: sweepTransform, opacity: 0 }
+                        : { transform: 'translate3d(0, 0, 0)', opacity: 1 }
+                    }
+                  >
+                    <div className={`card-toss-${tc.playerIndex}`}>
+                      <CardRenderer
+                        card={tc.card}
+                        staticView
+                        className={`w-[58px] h-[80px] sm:w-[66px] sm:h-[92px] ${
+                          isTrickWin ? 'ring-2 ring-amber-400 rounded-md shadow-xl' : ''
+                        }`}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Human Player Hand */}
@@ -453,17 +532,20 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
           </span>
         </div>
 
-        <div className="flex items-center justify-center gap-1.5 flex-wrap py-1" dir="ltr">
-          {state.hands[0]?.map((card) => {
+        <div className="flex items-center justify-center gap-1.5 flex-wrap py-2" dir="ltr">
+          {state.hands[0]?.map((card, idx) => {
             const playable = state.currentTurn === 0 && isCardPlayable(card, 0);
             return (
               <div
-                key={card.id}
-                className={`transition-transform duration-150 ${playable ? 'hover:-translate-y-2' : ''}`}
+                key={`${card.id}-${dealEpoch}`}
+                className={`transition-transform duration-200 ease-out ${
+                  playable ? 'hover:-translate-y-3 hover:rotate-1' : ''
+                }`}
               >
                 <CardRenderer
                   card={card}
                   disabled={!playable}
+                  dealDelayMs={dealEpoch > 0 ? Math.min(420, idx * 30) : undefined}
                   onClick={() => playable && handleHumanPlay(card)}
                 />
               </div>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 
 export type CardSuit = 'S' | 'H' | 'D' | 'C';
 
@@ -21,6 +21,8 @@ interface CardRendererProps {
   selected?: boolean;
   disabled?: boolean;
   compact?: boolean;
+  dealDelayMs?: number;
+  staticView?: boolean;
   className?: string;
   onClick?: (e: React.MouseEvent) => void;
 }
@@ -132,37 +134,241 @@ const SvgPip: React.FC<{ suit: CardSuit; cx: number; cy: number; size: number }>
   );
 };
 
-// Lightweight crisp inline SVG emblems for Jack, Queen, and King (all upright, zero images)
+// Charming cross-free illustrated SVG character portraits for Jack (الشب), Queen (البنت), and King (الختيار)
 const CourtArtwork: React.FC<{ value: number; suit: CardSuit }> = ({ value, suit }) => (
-  <g transform="translate(0, 7)">
-    <rect x="14" y="34" width="72" height="82" rx="6" fill="none" stroke="currentColor" strokeWidth="2" strokeOpacity="0.28" />
-    <rect x="18" y="38" width="64" height="74" rx="4" fill="currentColor" fillOpacity="0.06" />
+  <g>
+    {/* Portrait frame */}
+    <rect x="12" y="33" width="76" height="94" rx="7" fill="currentColor" fillOpacity="0.06" stroke="currentColor" strokeWidth="1.8" strokeOpacity="0.32" />
+    <rect x="15.5" y="36.5" width="69" height="87" rx="5" fill="none" stroke="currentColor" strokeWidth="0.9" strokeOpacity="0.18" />
 
+    {/* Subtle upper-right suit pip for quick reading when fanned */}
+    <SvgPip suit={suit} cx={75} cy={47} size={12} />
+
+    {/* Jack (الشب) — Young prince/knight with feathered cap & geometric diamond clasp */}
     {value === 11 && (
       <g>
-        <path d="M50 48L68 55v16c0 12-8 20-18 24-10-4-18-12-18-24V55l18-7z" fill="currentColor" fillOpacity="0.16" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
-        <path d="M50 53v36M38 66h24" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" />
-        <SvgPip suit={suit} cx={50} cy={103} size={18} />
+        {/* Tunic shoulders & cape */}
+        <path
+          d="M21 122 Q24 96 50 94 Q76 96 79 122 Z"
+          fill="currentColor"
+          stroke="#2b211b"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+        {/* Crisp ivory collar V */}
+        <path d="M39 95 L50 110 L61 95 L55 92 L45 92 Z" fill="#fff8eb" stroke="#2b211b" strokeWidth="1.3" strokeLinejoin="round" />
+        {/* Golden diagonal sash & star brooch */}
+        <path d="M34 99 L58 122" stroke="#d9a426" strokeWidth="3.5" strokeLinecap="round" strokeOpacity="0.9" />
+        <path d="M50 100 L53 104 L50 108 L47 104 Z" fill="#eab308" stroke="#2b211b" strokeWidth="0.9" />
+
+        {/* Neck */}
+        <rect x="44" y="84" width="12" height="12" rx="3" fill="#efc3a1" stroke="#2b211b" strokeWidth="1.3" />
+
+        {/* Back hair curls */}
+        <path d="M31 66 C29 79 33 88 39 87 C36 81 36 74 36 68 Z" fill="#4a3325" stroke="#2b211b" strokeWidth="1.2" />
+        <path d="M69 66 C71 79 67 88 61 87 C64 81 64 74 64 68 Z" fill="#4a3325" stroke="#2b211b" strokeWidth="1.2" />
+
+        {/* Face */}
+        <ellipse cx="50" cy="70" rx="14.5" ry="16.5" fill="#f6d1b5" stroke="#2b211b" strokeWidth="1.6" />
+        {/* Ears */}
+        <circle cx="35.5" cy="71" r="2.6" fill="#efc3a1" stroke="#2b211b" strokeWidth="1.1" />
+        <circle cx="64.5" cy="71" r="2.6" fill="#efc3a1" stroke="#2b211b" strokeWidth="1.1" />
+        {/* Rosy cheeks */}
+        <ellipse cx="41.5" cy="74.5" rx="3" ry="1.8" fill="#e5917e" fillOpacity="0.45" />
+        <ellipse cx="58.5" cy="74.5" rx="3" ry="1.8" fill="#e5917e" fillOpacity="0.45" />
+        {/* Eyes & friendly brows */}
+        <path d="M40.5 64.5 Q44 62.5 47 64.5" fill="none" stroke="#3b291f" strokeWidth="1.5" strokeLinecap="round" />
+        <path d="M53 64.5 Q56 62.5 59.5 64.5" fill="none" stroke="#3b291f" strokeWidth="1.5" strokeLinecap="round" />
+        <circle cx="44" cy="69" r="1.8" fill="#231a15" />
+        <circle cx="56" cy="69" r="1.8" fill="#231a15" />
+        <circle cx="44.6" cy="68.4" r="0.6" fill="#ffffff" />
+        <circle cx="56.6" cy="68.4" r="0.6" fill="#ffffff" />
+        {/* Nose & gentle smile */}
+        <path d="M50 70.5 L48.8 75 L51.4 75.3" fill="none" stroke="#b98365" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M45 78.5 Q50 82.5 55 78.5" fill="none" stroke="#8f4a3c" strokeWidth="1.5" strokeLinecap="round" />
+
+        {/* Feathered plume (left side of cap) */}
+        <path d="M35 55 C23 48 19 37 26 36 C32 36 37 44 39 52 Z" fill="#fff8eb" stroke="#2b211b" strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M35 52 C30 46 27 41 26 38" fill="none" stroke="#d9a426" strokeWidth="1.2" strokeLinecap="round" />
+        {/* Stylish cap */}
+        <path d="M30 58 C31 44 45 40 60 44 C68 46 72 52 70 59 C58 55 42 55 30 58 Z" fill="currentColor" stroke="#2b211b" strokeWidth="1.6" strokeLinejoin="round" />
+        {/* Golden cap band & diamond pin (zero cross) */}
+        <path d="M31 59 C43 55 57 55 69 59 L68 63 C57 59 43 59 32 63 Z" fill="#d9a426" stroke="#2b211b" strokeWidth="1.2" />
+        <path d="M43 50 L46 53.5 L43 57 L40 53.5 Z" fill="#fde68a" stroke="#2b211b" strokeWidth="1" />
+
+        {/* Lower crisp suit medallion */}
+        <circle cx="50" cy="117" r="7.5" fill="#fffbf2" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.45" />
+        <SvgPip suit={suit} cx={50} cy={117} size={11} />
       </g>
     )}
 
+    {/* Queen (البنت) — Graceful queen with flowing hair, gem/leaf tiara & pearl necklace */}
     {value === 12 && (
       <g>
-        <path d="M29 84L26 57l14 13 10-20 10 20 14-13-3 27H29z" fill="currentColor" fillOpacity="0.18" stroke="currentColor" strokeWidth="2.8" strokeLinejoin="round" />
-        <circle cx="26" cy="54" r="3.4" />
-        <circle cx="50" cy="46" r="3.8" />
-        <circle cx="74" cy="54" r="3.4" />
-        <rect x="29" y="84" width="42" height="5" rx="2" />
-        <SvgPip suit={suit} cx={50} cy={102} size={18} />
+        {/* Flowing outer hair */}
+        <path
+          d="M27 82 C25 60 33 48 50 48 C67 48 75 60 73 82 C75 94 70 105 64 108 L36 108 C30 105 25 94 27 82 Z"
+          fill="#4a2e23"
+          stroke="#2b211b"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+
+        {/* Royal gown shoulders */}
+        <path
+          d="M21 122 C24 98 36 94 50 94 C64 94 76 98 79 122 Z"
+          fill="currentColor"
+          stroke="#2b211b"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+        {/* Ivory scalloped collar */}
+        <path
+          d="M34 96 Q42 104 50 105 Q58 104 66 96 L62 92 Q50 97 38 92 Z"
+          fill="#fff8eb"
+          stroke="#2b211b"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+
+        {/* Neck */}
+        <rect x="44.5" y="84" width="11" height="12" rx="3" fill="#f0c4a3" stroke="#2b211b" strokeWidth="1.2" />
+        {/* Pearl necklace */}
+        <circle cx="42" cy="94" r="1.8" fill="#fffdf7" stroke="#b59445" strokeWidth="0.7" />
+        <circle cx="46" cy="96.2" r="1.9" fill="#fffdf7" stroke="#b59445" strokeWidth="0.7" />
+        <circle cx="50" cy="97.2" r="2.2" fill="#eab308" stroke="#2b211b" strokeWidth="0.8" />
+        <circle cx="54" cy="96.2" r="1.9" fill="#fffdf7" stroke="#b59445" strokeWidth="0.7" />
+        <circle cx="58" cy="94" r="1.8" fill="#fffdf7" stroke="#b59445" strokeWidth="0.7" />
+
+        {/* Pearl earrings */}
+        <circle cx="34.5" cy="76.5" r="2.2" fill="#fffdf7" stroke="#b59445" strokeWidth="0.9" />
+        <circle cx="65.5" cy="76.5" r="2.2" fill="#fffdf7" stroke="#b59445" strokeWidth="0.9" />
+
+        {/* Face */}
+        <ellipse cx="50" cy="70.5" rx="14" ry="16" fill="#f8d6bc" stroke="#2b211b" strokeWidth="1.6" />
+        {/* Side hair bangs framing forehead */}
+        <path d="M36 67 C37 57 44 54 50 56 C56 54 63 57 64 67 C60 60 55 58 50 61 C45 58 40 60 36 67 Z" fill="#4a2e23" stroke="#2b211b" strokeWidth="1.2" />
+        {/* Rosy cheeks */}
+        <ellipse cx="41.5" cy="74.5" rx="3.2" ry="1.8" fill="#e6897f" fillOpacity="0.48" />
+        <ellipse cx="58.5" cy="74.5" rx="3.2" ry="1.8" fill="#e6897f" fillOpacity="0.48" />
+        {/* Eyes & delicate lashes */}
+        <path d="M40.5 65 Q44 63 47 65" fill="none" stroke="#3b251c" strokeWidth="1.2" strokeLinecap="round" />
+        <path d="M53 65 Q56 63 59.5 65" fill="none" stroke="#3b251c" strokeWidth="1.2" strokeLinecap="round" />
+        <circle cx="44" cy="69.5" r="1.85" fill="#231a15" />
+        <circle cx="56" cy="69.5" r="1.85" fill="#231a15" />
+        <circle cx="44.7" cy="68.8" r="0.65" fill="#ffffff" />
+        <circle cx="56.7" cy="68.8" r="0.65" fill="#ffffff" />
+        {/* Nose & graceful smile */}
+        <path d="M50 71 L48.9 75 L51.1 75.3" fill="none" stroke="#bd8669" strokeWidth="1.1" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M45.5 78.8 Q50 82 54.5 78.8" fill="none" stroke="#b23b46" strokeWidth="1.5" strokeLinecap="round" />
+
+        {/* Leaf & gem golden tiara (zero cross) */}
+        <path
+          d="M35 57 L33 46 L42 52 L50 39 L58 52 L67 46 L65 57 Z"
+          fill="#eab308"
+          stroke="#2b211b"
+          strokeWidth="1.4"
+          strokeLinejoin="round"
+        />
+        <circle cx="33" cy="44.5" r="2.2" fill="#fffdf7" stroke="#2b211b" strokeWidth="0.9" />
+        <circle cx="67" cy="44.5" r="2.2" fill="#fffdf7" stroke="#2b211b" strokeWidth="0.9" />
+        <path d="M50 43.5 L53 48 L50 52.5 L47 48 Z" fill="currentColor" stroke="#fffdf7" strokeWidth="0.9" />
+
+        {/* Lower crisp suit medallion */}
+        <circle cx="50" cy="117" r="7.5" fill="#fffbf2" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.45" />
+        <SvgPip suit={suit} cx={50} cy={117} size={11} />
       </g>
     )}
 
+    {/* King (الختيار) — Distinguished bearded elder king with star/gem crown & royal cloak */}
     {value === 13 && (
       <g>
-        <path d="M26 84L24 58l14 12 12-18 12 18 14-12-2 26H26z" fill="currentColor" fillOpacity="0.22" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" />
-        <path d="M50 40v12M45 45h10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-        <rect x="26" y="84" width="48" height="6" rx="2" />
-        <SvgPip suit={suit} cx={50} cy={103} size={19} />
+        {/* Regal cloak shoulders */}
+        <path
+          d="M19 122 Q23 95 50 93 Q77 95 81 122 Z"
+          fill="currentColor"
+          stroke="#2b211b"
+          strokeWidth="1.8"
+          strokeLinejoin="round"
+        />
+        {/* Ermine/ivory royal collar trim */}
+        <path
+          d="M27 98 Q36 93 50 94 Q64 93 73 98 L70 107 Q59 102 50 105 Q41 102 30 107 Z"
+          fill="#fff8eb"
+          stroke="#2b211b"
+          strokeWidth="1.3"
+          strokeLinejoin="round"
+        />
+        <circle cx="36" cy="100" r="1.4" fill="#2b211b" />
+        <circle cx="64" cy="100" r="1.4" fill="#2b211b" />
+        {/* Golden clasp */}
+        <circle cx="50" cy="103" r="3.6" fill="#eab308" stroke="#2b211b" strokeWidth="1.1" />
+
+        {/* Silver side hair */}
+        <path d="M30 62 C27 72 28 84 34 89 L39 76 Z" fill="#e5e1d8" stroke="#2b211b" strokeWidth="1.4" strokeLinejoin="round" />
+        <path d="M70 62 C73 72 72 84 66 89 L61 76 Z" fill="#e5e1d8" stroke="#2b211b" strokeWidth="1.4" strokeLinejoin="round" />
+
+        {/* Face */}
+        <ellipse cx="50" cy="69.5" rx="14.5" ry="15.5" fill="#f3cbb0" stroke="#2b211b" strokeWidth="1.6" />
+        {/* Warm cheeks */}
+        <ellipse cx="40.5" cy="72.5" rx="2.7" ry="1.6" fill="#e08976" fillOpacity="0.4" />
+        <ellipse cx="59.5" cy="72.5" rx="2.7" ry="1.6" fill="#e08976" fillOpacity="0.4" />
+
+        {/* Full distinguished silver-white beard (الختيار) */}
+        <path
+          d="M35 72 C34 84 39 95 50 99 C61 95 66 84 65 72 C61 76 58 77 50 77 C42 77 39 76 35 72 Z"
+          fill="#f1ede4"
+          stroke="#2b211b"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
+        {/* Subtle beard texture lines */}
+        <path d="M43 85 C44 90 45 92 46 94" fill="none" stroke="#b9b0a1" strokeWidth="1.1" strokeLinecap="round" />
+        <path d="M50 86 L50 95" fill="none" stroke="#b9b0a1" strokeWidth="1.1" strokeLinecap="round" />
+        <path d="M57 85 C56 90 55 92 54 94" fill="none" stroke="#b9b0a1" strokeWidth="1.1" strokeLinecap="round" />
+
+        {/* Expressive mustache */}
+        <path
+          d="M39 77.5 C43 74 47.5 74.5 50 76.8 C52.5 74.5 57 74 61 77.5 C57 80.5 52.5 80 50 78.2 C47.5 80 43 80.5 39 77.5 Z"
+          fill="#faf7f0"
+          stroke="#2b211b"
+          strokeWidth="1.2"
+          strokeLinejoin="round"
+        />
+
+        {/* Wise bushy brows & calm eyes */}
+        <path d="M39.5 64 C42.5 61.5 46 62 47.8 64" fill="none" stroke="#f1ede4" strokeWidth="3" strokeLinecap="round" />
+        <path d="M39.5 64 C42.5 61.5 46 62 47.8 64" fill="none" stroke="#2b211b" strokeWidth="1.1" strokeLinecap="round" />
+        <path d="M52.2 64 C54 62 57.5 61.5 60.5 64" fill="none" stroke="#f1ede4" strokeWidth="3" strokeLinecap="round" />
+        <path d="M52.2 64 C54 62 57.5 61.5 60.5 64" fill="none" stroke="#2b211b" strokeWidth="1.1" strokeLinecap="round" />
+        <circle cx="44" cy="68.5" r="1.8" fill="#231a15" />
+        <circle cx="56" cy="68.5" r="1.8" fill="#231a15" />
+        <circle cx="44.6" cy="67.9" r="0.6" fill="#ffffff" />
+        <circle cx="56.6" cy="67.9" r="0.6" fill="#ffffff" />
+        {/* Nose */}
+        <path d="M50 69.5 L48.3 74.2 L51.7 74.2" fill="none" stroke="#b57f61" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+
+        {/* Grand star & gem royal crown (zero cross!) */}
+        <path
+          d="M32 58 L29 44 L40 51 L50 38 L60 51 L71 44 L68 58 Z"
+          fill="#eab308"
+          stroke="#2b211b"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <rect x="31.5" y="55.5" width="37" height="5" rx="2" fill="#d99f18" stroke="#2b211b" strokeWidth="1.2" />
+        {/* Rounded pearl/gem crown tips */}
+        <circle cx="29" cy="43" r="2.5" fill="#fffdf7" stroke="#2b211b" strokeWidth="1" />
+        <circle cx="50" cy="36.8" r="2.8" fill="currentColor" stroke="#fffdf7" strokeWidth="1" />
+        <circle cx="71" cy="43" r="2.5" fill="#fffdf7" stroke="#2b211b" strokeWidth="1" />
+        {/* Center band diamond */}
+        <path d="M50 47 L53.5 51 L50 55 L46.5 51 Z" fill="currentColor" stroke="#fffdf7" strokeWidth="0.9" />
+        <circle cx="41" cy="58" r="1.5" fill="#fffdf7" />
+        <circle cx="59" cy="58" r="1.5" fill="#fffdf7" />
+
+        {/* Lower crisp suit medallion */}
+        <circle cx="50" cy="117" r="7.5" fill="#fffbf2" stroke="currentColor" strokeWidth="1.2" strokeOpacity="0.45" />
+        <SvgPip suit={suit} cx={50} cy={117} size={11} />
       </g>
     )}
   </g>
@@ -173,19 +379,40 @@ export const CardRenderer: React.FC<CardRendererProps> = ({
   selected = false,
   disabled = false,
   compact = false,
+  dealDelayMs,
+  staticView = false,
   className = '',
   onClick,
 }) => {
   const isRed = card.suit === 'H' || card.suit === 'D';
   const valLabel = VALUE_LABELS[card.value] || String(card.value);
+  const isFaceUp = card.faceUp !== false;
+  const prevFaceUpRef = useRef<boolean>(isFaceUp);
+  const [flipping, setFlipping] = useState(false);
+
+  // Trigger real double-sided 3D flip BEFORE paint (zero 1-frame flash!)
+  useLayoutEffect(() => {
+    if (!prevFaceUpRef.current && isFaceUp && !staticView) {
+      setFlipping(true);
+      const t = window.setTimeout(() => setFlipping(false), 420);
+      prevFaceUpRef.current = isFaceUp;
+      return () => window.clearTimeout(t);
+    }
+    prevFaceUpRef.current = isFaceUp;
+  }, [isFaceUp, staticView]);
+
+  const sizeClass = compact ? 'w-full h-full' : 'w-14 sm:w-[68px] h-20 sm:h-[94px]';
+  const dealStyle =
+    dealDelayMs !== undefined ? ({ animationDelay: `${dealDelayMs}ms` } as React.CSSProperties) : undefined;
 
   // Face-down card back
-  if (card.faceUp === false) {
+  if (!isFaceUp) {
     return (
       <div
         onClick={onClick}
-        className={`card-back-pattern relative rounded-md shadow-sm select-none ${
-          compact ? 'w-full h-full' : 'w-14 sm:w-16 h-20 sm:h-24'
+        style={dealStyle}
+        className={`card-back-pattern relative rounded-md shadow-sm select-none ${sizeClass} ${
+          dealDelayMs !== undefined ? 'card-deal-in' : ''
         } ${className}`}
       />
     );
@@ -193,56 +420,77 @@ export const CardRenderer: React.FC<CardRendererProps> = ({
 
   return (
     <div
-      onClick={onClick}
-      role={onClick ? 'button' : undefined}
-      tabIndex={onClick && !disabled ? 0 : undefined}
-      aria-label={`${valLabel} of ${card.suit}`}
-      style={{
-        backgroundColor: 'var(--card-face)',
-        color: isRed ? 'var(--card-red)' : 'var(--card-black)',
-        borderColor: selected ? 'var(--arcade-primary)' : 'color-mix(in srgb, var(--arcade-border) 65%, #999)',
-      }}
-      className={`relative rounded-md border shadow-md select-none overflow-hidden transition-transform duration-150 ${
-        compact ? 'w-full h-full' : 'w-14 sm:w-[68px] h-20 sm:h-[94px]'
-      } ${selected ? 'ring-2 ring-[var(--arcade-primary)] -translate-y-1' : ''} ${
-        disabled ? 'opacity-40 cursor-not-allowed' : onClick ? 'cursor-pointer' : ''
-      } ${className}`}
+      className={`card-3d-stage relative ${sizeClass} ${dealDelayMs !== undefined ? 'card-deal-in' : ''} ${className}`}
+      style={dealStyle}
     >
-      {/* Big bold upright rank number only — no cramped corner suit icon */}
-      <div className="absolute top-0 inset-x-0 flex items-center justify-center pt-1 leading-none z-10 font-mono font-extrabold tracking-tight">
-        <span className={compact ? 'text-[17px] sm:text-[21px]' : 'text-lg sm:text-[23px]'}>{valLabel}</span>
-      </div>
-
-      {/* Accurate Upright Vector Card Face (no inverted bottom indices!) */}
-      <svg
-        viewBox="0 0 100 136"
-        fill="currentColor"
-        className="w-full h-full block"
-        preserveAspectRatio="xMidYMid meet"
-        aria-hidden="true"
+      <div
+        onClick={onClick}
+        role={onClick ? 'button' : undefined}
+        tabIndex={onClick && !disabled ? 0 : undefined}
+        aria-label={`${valLabel} of ${card.suit}`}
+        className={`relative w-full h-full ${flipping ? 'card-3d-flip' : ''}`}
+        style={{ transformStyle: 'preserve-3d' }}
       >
-        {card.value === 1 && (
-          <g>
-            <SvgPip suit={card.suit} cx={50} cy={83} size={46} />
-          </g>
-        )}
+        {/* Front Face */}
+        <div
+          style={{
+            backgroundColor: 'var(--card-face)',
+            color: isRed ? 'var(--card-red)' : 'var(--card-black)',
+            borderColor: selected ? 'var(--arcade-primary)' : 'color-mix(in srgb, var(--arcade-border) 65%, #999)',
+          }}
+          className={`card-3d-face relative w-full h-full rounded-md border select-none overflow-hidden ${
+            staticView ? 'card-static' : 'card-paper'
+          } ${selected ? 'ring-2 ring-[var(--arcade-primary)] card-paper-lifted' : ''} ${
+            disabled ? 'opacity-45 cursor-not-allowed card-static' : onClick ? 'cursor-pointer' : ''
+          }`}
+        >
+          {/* Big bold upright rank number */}
+          <div className="absolute top-0 inset-x-0 flex items-center justify-center pt-1 leading-none z-10 font-mono font-extrabold tracking-tight">
+            <span className={compact ? 'text-[17px] sm:text-[21px]' : 'text-lg sm:text-[23px]'}>{valLabel}</span>
+          </div>
 
-        {card.value >= 2 && card.value <= 10 && (
-          <g>
-            {PIP_LAYOUTS[card.value].map(([px, py], i) => (
-              <SvgPip
-                key={i}
-                suit={card.suit}
-                cx={px}
-                cy={py}
-                size={card.value <= 4 ? 24 : card.value <= 6 ? 21 : card.value <= 8 ? 19 : 17}
-              />
-            ))}
-          </g>
-        )}
+          {/* Accurate Upright Vector Card Face */}
+          <svg
+            viewBox="0 0 100 136"
+            fill="currentColor"
+            className="w-full h-full block"
+            preserveAspectRatio="xMidYMid meet"
+            aria-hidden="true"
+          >
+            {card.value === 1 && (
+              <g>
+                <SvgPip suit={card.suit} cx={50} cy={83} size={46} />
+              </g>
+            )}
 
-        {card.value >= 11 && <CourtArtwork value={card.value} suit={card.suit} />}
-      </svg>
+            {card.value >= 2 && card.value <= 10 && (
+              <g>
+                {PIP_LAYOUTS[card.value].map(([px, py], i) => (
+                  <SvgPip
+                    key={i}
+                    suit={card.suit}
+                    cx={px}
+                    cy={py}
+                    size={card.value <= 4 ? 24 : card.value <= 6 ? 21 : card.value <= 8 ? 19 : 17}
+                  />
+                ))}
+              </g>
+            )}
+
+            {card.value >= 11 && <CourtArtwork value={card.value} suit={card.suit} />}
+          </svg>
+
+          {/* Subtle glossy light sheen sweep on flip or selection */}
+          {(flipping || selected) && (
+            <div className="card-gloss card-gloss-active absolute inset-0 z-20 rounded-md" />
+          )}
+        </div>
+
+        {/* Back Face (only visible during real 3D flip rotation!) */}
+        {flipping && (
+          <div className="card-3d-face card-3d-back card-back-pattern absolute inset-0 rounded-md" />
+        )}
+      </div>
     </div>
   );
 };

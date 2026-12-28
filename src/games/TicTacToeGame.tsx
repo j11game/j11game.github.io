@@ -5,6 +5,7 @@ import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { useWinReveal } from '../hooks/useWinReveal';
 
 type Mark = '' | 'X' | 'O';
 type Mode = 'cpu' | 'local' | 'p2p';
@@ -359,6 +360,11 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
 
   const need = useMemo(() => getWinNeed(state.size), [state.size]);
   const myP2PMark: 'X' | 'O' = btManager.status.role === 'guest' ? 'O' : 'X';
+  const { revealedCount, showModal } = useWinReveal(
+    Boolean(state.winner),
+    state.winLine.length,
+    { stepMs: 360, holdMs: 800 }
+  );
 
   useEffect(() => {
     saveGameState('xo', state);
@@ -600,9 +606,23 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
         </div>
       </div>
 
-      {/* Turn / Outcome badge */}
-      <div className="text-sm font-extrabold tracking-wide min-h-[24px] flex items-center gap-2">
-        {state.winner === 'draw' ? (
+      {/* Turn / Live win-counting / Outcome badge */}
+      <div className="text-sm font-extrabold tracking-wide min-h-[28px] flex items-center gap-2">
+        {state.winner && state.winLine.length > 0 && !showModal ? (
+          <span
+            className="px-3 py-1 rounded-full font-num text-xs flex items-center gap-2 shadow-lg"
+            style={{
+              backgroundColor: 'var(--arcade-surface-alt)',
+              border: '1.5px solid var(--arcade-primary)',
+              color: 'var(--arcade-primary)',
+            }}
+          >
+            <span>{state.winner === 'X' ? '✕' : '◯'}</span>
+            <span>
+              {Math.min(revealedCount, state.winLine.length)} / {state.winLine.length}
+            </span>
+          </span>
+        ) : state.winner === 'draw' ? (
           <span style={{ color: 'var(--arcade-warn)' }}>{ar ? 'تعادل!' : 'Draw!'}</span>
         ) : state.winner === 'O' && state.mode === 'cpu' ? (
           <span style={{ color: 'var(--arcade-danger)' }}>
@@ -639,7 +659,9 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
         }}
       >
         {state.board.map((val, idx) => {
-          const isWin = state.winLine.includes(idx);
+          const winOrder = state.winLine.indexOf(idx);
+          const isWin = winOrder >= 0 && winOrder < revealedCount;
+          const dimNonWin = Boolean(state.winner && state.winLine.length > 0 && !isWin && val);
           const isX = val === 'X';
           return (
             <button
@@ -648,7 +670,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
               onClick={() => handleCellClick(idx)}
               disabled={Boolean(state.winner || val)}
               aria-label={`Cell ${idx + 1} ${val || 'empty'}`}
-              className={`w-full h-full min-w-0 min-h-0 aspect-square overflow-hidden leading-none p-0 flex items-center justify-center transition-all duration-150 ${
+              className={`relative w-full h-full min-w-0 min-h-0 aspect-square overflow-hidden leading-none p-0 flex items-center justify-center transition-all duration-200 ${
                 state.size >= 5 ? 'rounded-xl' : 'rounded-2xl'
               } ${
                 !val && !state.winner ? 'cursor-pointer hover:scale-[1.03] active:scale-95' : 'cursor-default'
@@ -656,17 +678,18 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
               style={{
                 background: isWin
                   ? isX
-                    ? 'linear-gradient(145deg, color-mix(in srgb, var(--arcade-primary) 35%, var(--arcade-surface-alt)), var(--arcade-surface))'
-                    : 'linear-gradient(145deg, color-mix(in srgb, var(--arcade-cool) 35%, var(--arcade-surface-alt)), var(--arcade-surface))'
+                    ? 'linear-gradient(145deg, color-mix(in srgb, var(--arcade-primary) 38%, var(--arcade-surface-alt)), var(--arcade-surface))'
+                    : 'linear-gradient(145deg, color-mix(in srgb, var(--arcade-cool) 38%, var(--arcade-surface-alt)), var(--arcade-surface))'
                   : 'linear-gradient(160deg, var(--arcade-surface-alt) 0%, var(--arcade-surface) 100%)',
                 border: isWin
-                  ? `2px solid ${isX ? 'var(--arcade-primary)' : 'var(--arcade-cool)'}`
+                  ? `2.5px solid ${isX ? 'var(--arcade-primary)' : 'var(--arcade-cool)'}`
                   : '1px solid var(--arcade-border)',
                 boxShadow: isWin
-                  ? `0 0 22px ${isX ? 'var(--arcade-primary)' : 'var(--arcade-cool)'}, inset 0 1px 0 rgba(255,255,255,0.22)`
+                  ? `0 0 24px ${isX ? 'var(--arcade-primary)' : 'var(--arcade-cool)'}, inset 0 1px 0 rgba(255,255,255,0.28)`
                   : 'var(--shadow-soft)',
                 color: isX ? 'var(--arcade-primary)' : 'var(--arcade-cool)',
-                transform: isWin ? 'scale(1.04)' : undefined,
+                transform: isWin ? 'scale(1.06)' : undefined,
+                opacity: dimNonWin ? 0.35 : 1,
               }}
             >
               {val === 'X' && (
@@ -680,13 +703,25 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
                   <circle cx="12" cy="12" r="7" />
                 </svg>
               )}
+              {isWin && (
+                <span
+                  className="absolute top-1 end-1 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black font-num shadow-lg"
+                  style={{
+                    backgroundColor: '#ffffff',
+                    color: '#0f172a',
+                    animation: 'victory-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1)',
+                  }}
+                >
+                  {winOrder + 1}
+                </span>
+              )}
             </button>
           );
         })}
       </div>
 
       {/* Quick replay button after CPU win or draw */}
-      {(state.winner === 'draw' || (state.winner === 'O' && state.mode === 'cpu')) && (
+      {showModal && (state.winner === 'draw' || (state.winner === 'O' && state.mode === 'cpu')) && (
         <button
           type="button"
           onClick={() => resetRound(state.size, true)}
@@ -698,7 +733,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
       )}
 
       {/* Joyful Victory Finale */}
-      {showCelebration && state.winner && (
+      {showModal && showCelebration && state.winner && (
         <VictoryOverlay
           gameId="xo"
           headline={state.winner === 'X' ? '✕ ★' : '◯ ★'}

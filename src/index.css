@@ -304,3 +304,141 @@ body.theme-terracotta {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
+
+/* =====================================================================
+ * Tactile Linen Playing-Card Physics (zero-flash, GPU-composited)
+ * ===================================================================== */
+.card-paper {
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.24),
+    0 5px 12px -4px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.08);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card-paper-lifted {
+  transform: translateY(-6px) scale(1.03);
+  box-shadow:
+    0 14px 26px -6px rgba(0, 0, 0, 0.42),
+    0 4px 10px -2px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+.card-gloss {
+  background: linear-gradient(
+    115deg,
+    transparent 24%,
+    rgba(255, 255, 255, 0.42) 48%,
+    rgba(255, 255, 255, 0.08) 58%,
+    transparent 74%
+  );
+  pointer-events: none;
+}
+
+@keyframes card-gloss-sweep {
+  0% { transform: translateX(-110%); opacity: 0; }
+  35% { opacity: 0.85; }
+  100% { transform: translateX(110%); opacity: 0; }
+}
+
+.card-gloss-active {
+  animation: card-gloss-sweep 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.card-3d-stage {
+  perspective: 1000px;
+}
+
+.card-3d-flip {
+  transform-style: preserve-3d;
+  animation: card-flip-reveal 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.card-3d-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.card-3d-back {
+  transform: rotateY(180deg);
+}
+
+@keyframes card-flip-reveal {
+  0% { transform: rotateY(180deg) scale(1.02) translateY(-4px); }
+  55% { transform: rotateY(18deg) scale(1.05) translateY(-7px); }
+  100% { transform: rotateY(0deg) scale(1) translateY(0); }
+}
+
+@keyframes card-deal-smooth {
+  0% {
+    opacity: 0.25;
+    transform: translate3d(0, -34px, 0) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.card-deal-in {
+  animation: card-deal-smooth 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes card-snap-land {
+  0% { transform: scale(1.045); }
+  100% { transform: scale(1); }
+}
+
+.card-snap-land {
+  animation: card-snap-land 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smooth directional wrist-flick toss for Hearts */
+@keyframes card-toss-s {
+  0% { opacity: 0; transform: translate3d(0, 56px, 0) rotate(-6deg) scale(0.9); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(-1.5deg) scale(1); }
+}
+@keyframes card-toss-n {
+  0% { opacity: 0; transform: translate3d(0, -56px, 0) rotate(6deg) scale(0.9); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(1.5deg) scale(1); }
+}
+@keyframes card-toss-w {
+  0% { opacity: 0; transform: translate3d(-66px, 0, 0) rotate(-9deg) scale(0.9); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(-2.5deg) scale(1); }
+}
+@keyframes card-toss-e {
+  0% { opacity: 0; transform: translate3d(66px, 0, 0) rotate(9deg) scale(0.9); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(2.5deg) scale(1); }
+}
+
+.card-toss-0 { animation: card-toss-s 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.card-toss-1 { animation: card-toss-w 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.card-toss-2 { animation: card-toss-n 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+.card-toss-3 { animation: card-toss-e 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Smooth glide to trick winner */
+.hearts-card-slot {
+  transition:
+    transform 360ms cubic-bezier(0.4, 0, 0.2, 1),
+    opacity 340ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card-3d-flip,
+  .card-deal-in,
+  .card-snap-land,
+  .card-gloss-active,
+  .card-toss-0,
+  .card-toss-1,
+  .card-toss-2,
+  .card-toss-3 {
+    animation: none !important;
+  }
+  .hearts-card-slot {
+    transition: none !important;
+  }
+}
+

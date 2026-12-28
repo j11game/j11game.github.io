@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   RotateCcw,
   Bluetooth,
@@ -7,12 +7,14 @@ import {
   X,
   ArrowRight,
   ArrowLeft,
+  Eye,
 } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { useWinReveal } from '../hooks/useWinReveal';
 
 type UnoColor = 'red' | 'blue' | 'green' | 'yellow';
 type CardColor = UnoColor | 'wild';
@@ -32,6 +34,7 @@ interface UnoRules {
   allowAnyWild4: boolean;
   unoPenalty: boolean;
   swap70: boolean;
+  randomPeek: boolean;
   startCards: 5 | 7;
 }
 
@@ -57,6 +60,7 @@ const DEFAULT_RULES: UnoRules = {
   allowAnyWild4: true,
   unoPenalty: true,
   swap70: false,
+  randomPeek: true,
   startCards: 7,
 };
 
@@ -353,9 +357,10 @@ function applyDrawLogic(prev: UnoState, playerIdx: number): UnoState {
 const UnoCardView: React.FC<{
   card: UnoCard;
   size?: 'sm' | 'md' | 'lg';
-  playable?: boolean;
+  interactive?: boolean;
+  shake?: boolean;
   onClick?: () => void;
-}> = ({ card, size = 'md', playable = false, onClick }) => {
+}> = ({ card, size = 'md', interactive = false, shake = false, onClick }) => {
   const isWild = card.color === 'wild';
   const pal = card.color === 'wild' ? null : COLOR_HEX[card.color];
   const dims =
@@ -369,21 +374,19 @@ const UnoCardView: React.FC<{
     <button
       type="button"
       onClick={onClick}
-      disabled={!onClick || !playable}
+      disabled={!onClick || !interactive}
       className={`relative rounded-xl shrink-0 flex items-center justify-center font-black transition-all duration-150 overflow-hidden ${dims} ${
-        playable && onClick
-          ? 'cursor-pointer -translate-y-2 hover:-translate-y-4 hover:scale-105 active:scale-95'
-          : onClick
-            ? 'opacity-55 cursor-not-allowed'
-            : ''
-      }`}
+        interactive && onClick
+          ? 'cursor-pointer hover:-translate-y-2 hover:scale-[1.03] active:scale-95'
+          : ''
+      } ${shake ? 'ring-2 ring-rose-400 scale-95 -translate-x-1' : ''}`}
       style={{
         background: isWild
           ? 'conic-gradient(from 35deg, #dc2626 0deg 90deg, #2563eb 90deg 180deg, #eab308 180deg 270deg, #16a34a 270deg 360deg)'
           : `linear-gradient(155deg, ${pal!.light} 0%, ${pal!.bg} 32%, ${pal!.dark} 100%)`,
-        border: playable ? '2.5px solid #ffffff' : '2px solid rgba(255,255,255,0.65)',
-        boxShadow: playable
-          ? `0 12px 22px -6px ${isWild ? 'rgba(255,255,255,0.4)' : pal!.glow}, 0 0 0 1px rgba(0,0,0,0.25), inset 0 2px 2px rgba(255,255,255,0.45)`
+        border: shake ? '2.5px solid #fda4af' : '2px solid rgba(255,255,255,0.72)',
+        boxShadow: shake
+          ? '0 0 18px rgba(244,63,94,0.75), inset 0 1px 1px rgba(255,255,255,0.35)'
           : '0 6px 14px -4px rgba(0,0,0,0.55), inset 0 1px 1px rgba(255,255,255,0.35)',
       }}
     >
@@ -417,6 +420,9 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
   const [p2pRole, setP2pRole] = useState(btManager.status.role);
   const [showRules, setShowRules] = useState(false);
   const [wildPickerCardId, setWildPickerCardId] = useState<number | null>(null);
+  const [badCardId, setBadCardId] = useState<number | null>(null);
+  const [peekActive, setPeekActive] = useState(false);
+  const badCardTimerRef = useRef<number | null>(null);
 
   const [state, setState] = useState<UnoState>(() => {
     const saved = loadGameState<UnoState>('uno');
@@ -473,13 +479,23 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
 
   const handlePlay = useCallback(
     (cardId: number, chosenColor?: UnoColor) => {
-      const card = state.hands[mySeat]?.find((c) => c.id === cardId);
+      if (state.winner !== null || state.currentTurn !== mySeat) return;
+      const myCards = state.hands[mySeat] || [];
+      const card = myCards.find((c) => c.id === cardId);
       if (!card) return;
+      if (!canPlayCard(card, state, myCards)) {
+        soundFx.playBeep(190, 0.08, 'sawtooth');
+        setBadCardId(cardId);
+        if (badCardTimerRef.current) window.clearTimeout(badCardTimerRef.current);
+        badCardTimerRef.current = window.setTimeout(() => setBadCardId(null), 360);
+        return;
+      }
       if (card.color === 'wild' && !chosenColor) {
         setWildPickerCardId(cardId);
         return;
       }
       setWildPickerCardId(null);
+      setBadCardId(null);
       soundFx.playCardPlace();
       if (!isHost && p2pConnected) {
         btManager.send({ game: 'uno', type: 'PLAY', payload: { cardId, color: chosenColor } });
@@ -491,8 +507,46 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         return next;
       });
     },
-    [state.hands, mySeat, isHost, p2pConnected]
+    [state, mySeat, isHost, p2pConnected]
   );
+
+  useEffect(() => {
+    return () => {
+      if (badCardTimerRef.current) window.clearTimeout(badCardTimerRef.current);
+    };
+  }, []);
+
+  // Random 2-second opponent hand peek twist during active play
+  useEffect(() => {
+    if (state.winner !== null || !state.rules.randomPeek) {
+      setPeekActive(false);
+      return;
+    }
+    let waitTimer: number | null = null;
+    let hideTimer: number | null = null;
+    let cancelled = false;
+
+    const scheduleNext = () => {
+      const delay = 16000 + Math.random() * 16000;
+      waitTimer = window.setTimeout(() => {
+        if (cancelled) return;
+        setPeekActive(true);
+        soundFx.playCardFlip();
+        hideTimer = window.setTimeout(() => {
+          if (cancelled) return;
+          setPeekActive(false);
+          scheduleNext();
+        }, 2000);
+      }, delay);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (waitTimer) window.clearTimeout(waitTimer);
+      if (hideTimer) window.clearTimeout(hideTimer);
+    };
+  }, [state.winner, state.rules.randomPeek]);
 
   const handleDraw = useCallback(() => {
     if (state.currentTurn !== mySeat || state.winner !== null) return;
@@ -571,6 +625,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
 
   const opponents = Array.from({ length: state.playerCount }, (_, i) => i).filter((i) => i !== mySeat);
   const canCallUno = myHand.length <= 2 && !state.unoCalled[mySeat] && state.winner === null;
+  const { showModal } = useWinReveal(state.winner !== null, 0, { holdMs: 1200, silent: true });
 
   const seatLabel = (seat: number) => {
     if (seat === mySeat) return ar ? 'أنت' : 'You';
@@ -635,29 +690,77 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       </div>
 
+      {/* Random 2s Peek Banner */}
+      {peekActive && (
+        <div
+          className="mx-auto px-3.5 py-1 rounded-full text-[11px] font-black flex items-center gap-1.5 shadow-lg animate-pulse"
+          style={{ backgroundColor: '#f59e0b', color: '#1c1917' }}
+        >
+          <Eye className="w-3.5 h-3.5" />
+          <span>{ar ? 'كشف الأوراق — ثانيتين!' : 'Cards Revealed — 2s!'}</span>
+        </div>
+      )}
+
       {/* Opponents row */}
       <div className="flex items-center justify-center gap-2 sm:gap-4 flex-wrap">
         {opponents.map((seat) => {
           const active = state.currentTurn === seat && state.winner === null;
-          const cnt = state.hands[seat]?.length ?? 0;
+          const isWinner = state.winner === seat;
+          const hand = state.hands[seat] || [];
+          const cnt = hand.length;
           return (
             <div
               key={seat}
-              className="arcade-well px-3.5 py-2 rounded-2xl flex items-center gap-2.5 transition-all"
+              className={`arcade-well px-3 py-2 rounded-2xl flex flex-col gap-1.5 transition-all ${
+                isWinner ? 'scale-110' : ''
+              }`}
               style={{
-                borderColor: active ? activeHex.bg : 'var(--arcade-border)',
-                boxShadow: active ? `0 0 18px ${activeHex.glow}` : undefined,
+                borderColor: isWinner ? '#facc15' : peekActive ? '#f59e0b' : active ? activeHex.bg : 'var(--arcade-border)',
+                boxShadow: isWinner
+                  ? '0 0 0 3px #facc15, 0 0 22px rgba(250,204,21,0.85)'
+                  : peekActive
+                    ? '0 0 18px rgba(245,158,11,0.55)'
+                    : active
+                      ? `0 0 18px ${activeHex.glow}`
+                      : undefined,
               }}
             >
-              <div className="flex flex-col">
-                <span className="text-[11px] font-extrabold leading-tight">{seatLabel(seat)}</span>
-                <span className="text-[10px] arcade-muted font-num">
-                  {state.unoCalled[seat] && cnt === 1 ? 'UNO!' : `${cnt} ${ar ? 'ورقة' : 'cards'}`}
-                </span>
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="flex flex-col">
+                  <span className="text-[11px] font-extrabold leading-tight">{seatLabel(seat)}</span>
+                  <span className="text-[10px] arcade-muted font-num">
+                    {state.unoCalled[seat] && cnt === 1 ? 'UNO!' : `${cnt} ${ar ? 'ورقة' : 'cards'}`}
+                  </span>
+                </div>
+                {!peekActive && (
+                  <div className="w-7 h-10 rounded-lg card-back-pattern flex items-center justify-center text-xs font-black font-num text-white shadow">
+                    {cnt}
+                  </div>
+                )}
               </div>
-              <div className="w-7 h-10 rounded-lg card-back-pattern flex items-center justify-center text-xs font-black font-num text-white shadow">
-                {cnt}
-              </div>
+
+              {peekActive && (
+                <div className="flex flex-wrap items-center justify-center gap-1 max-w-[180px]" dir="ltr">
+                  {hand.map((c) => {
+                    const isWild = c.color === 'wild';
+                    const pal = c.color === 'wild' ? null : COLOR_HEX[c.color];
+                    return (
+                      <span
+                        key={c.id}
+                        className="w-6 h-8 rounded-md flex items-center justify-center text-[10px] font-black shadow border border-white/75"
+                        style={{
+                          background: isWild
+                            ? 'conic-gradient(from 35deg, #dc2626 0deg 90deg, #2563eb 90deg 180deg, #eab308 180deg 270deg, #16a34a 270deg 360deg)'
+                            : `linear-gradient(155deg, ${pal!.light} 0%, ${pal!.bg} 40%, ${pal!.dark} 100%)`,
+                          color: isWild ? '#ffffff' : c.color === 'yellow' ? '#1c1917' : '#ffffff',
+                        }}
+                      >
+                        {cardLabel(c.value)}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           );
         })}
@@ -714,7 +817,20 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
           </button>
 
           {/* Discard Pile */}
-          {topCard && <UnoCardView card={topCard} size="lg" />}
+          {topCard && (
+            <div
+              className={`rounded-2xl transition-all duration-300 ${
+                state.winner !== null ? 'scale-110 p-1' : ''
+              }`}
+              style={
+                state.winner !== null
+                  ? { boxShadow: '0 0 0 3px #facc15, 0 0 26px rgba(250,204,21,0.9)' }
+                  : undefined
+              }
+            >
+              <UnoCardView card={topCard} size="lg" />
+            </div>
+          )}
         </div>
 
         {/* Turn cue + UNO shout button */}
@@ -741,21 +857,19 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       </div>
 
-      {/* Player Hand */}
-      <div className="w-full overflow-x-auto pb-2 pt-4 px-1" dir="ltr">
+      {/* Player Hand (zero play hints — player decides every move!) */}
+      <div className="w-full overflow-x-auto pb-2 pt-3 px-1" dir="ltr">
         <div className="flex items-end justify-center gap-1.5 sm:gap-2 min-w-max mx-auto">
-          {myHand.map((card) => {
-            const playable = isMyTurn && canPlayCard(card, state, myHand);
-            return (
-              <UnoCardView
-                key={card.id}
-                card={card}
-                size="md"
-                playable={playable}
-                onClick={() => handlePlay(card.id)}
-              />
-            );
-          })}
+          {myHand.map((card) => (
+            <UnoCardView
+              key={card.id}
+              card={card}
+              size="md"
+              interactive={isMyTurn}
+              shake={badCardId === card.id}
+              onClick={() => handlePlay(card.id)}
+            />
+          ))}
         </div>
       </div>
 
@@ -816,6 +930,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
                   ['allowAnyWild4', ar ? 'السماح بلعب +4 في أي وقت' : 'Allow Wild +4 anytime'],
                   ['unoPenalty', ar ? 'غرامة ورقتين عند نسيان UNO' : 'Penalty +2 if forgetting UNO'],
                   ['swap70', ar ? 'قاعدة 7–0 (تبديل وتدوير الأيادي)' : '7–0 Rule (Swap & Rotate hands)'],
+                  ['randomPeek', ar ? 'كشف عشوائي لأوراق اللاعبين (ثانيتين)' : 'Random 2s opponent peek'],
                 ] as const
               ).map(([key, label]) => {
                 const enabled = state.rules[key];
@@ -885,7 +1000,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
       )}
 
       {/* Victory Finale */}
-      {state.winner === mySeat && (
+      {showModal && state.winner === mySeat && (
         <VictoryOverlay
           gameId="uno"
           headline="UNO! ★"
@@ -895,7 +1010,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         />
       )}
 
-      {state.winner !== null && state.winner !== mySeat && (
+      {showModal && state.winner !== null && state.winner !== mySeat && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
             <h3 className="text-xl font-extrabold">

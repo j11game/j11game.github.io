@@ -3,7 +3,7 @@ import { RetroTheme, Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { PWAInstallButton } from './PWAInstallButton';
 import { OfflineBadge } from './OfflineBadge';
-import { Volume2, VolumeX, Globe, Bluetooth, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Volume2, VolumeX, Globe, Wifi, ArrowLeft, ArrowRight } from 'lucide-react';
 import { translations } from '../utils/i18n';
 import { btManager, P2PStatus } from '../utils/bluetooth';
 
@@ -109,7 +109,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
             title={t.p2pLink}
             aria-label={t.p2pLink}
           >
-            <Bluetooth className="w-3.5 h-3.5" />
+            <Wifi className="w-3.5 h-3.5" />
             <span className="hidden md:inline">{p2p.connected ? p2p.peerLabel : '2P'}</span>
           </button>
 

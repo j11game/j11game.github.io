@@ -225,6 +225,26 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     gravity: 220,
     bursts: 44,
   },
+  crowd_rush: {
+    accent: '#38bdf8',
+    glow: 'rgba(56,189,248,0.55)',
+    badge: '×2',
+    glyphs: ['×2', '+10', '⚡', '★'],
+    colors: ['#38bdf8', '#4ade80', '#facc15', '#fb7185', '#ffffff'],
+    kind: 'confetti',
+    gravity: 190,
+    bursts: 68,
+  },
+  oracle_runes: {
+    accent: '#facc15',
+    glow: 'rgba(139,92,246,0.52)',
+    badge: '⛨',
+    glyphs: ['◆', '★', '✦', '⛨'],
+    colors: ['#facc15', '#a78bfa', '#38bdf8', '#fef08a', '#ffffff'],
+    kind: 'brick',
+    gravity: 175,
+    bursts: 52,
+  },
 };
 
 /**

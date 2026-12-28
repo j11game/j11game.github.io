@@ -3,6 +3,7 @@ import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager, P2PStatus } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { useWinReveal } from '../hooks/useWinReveal';
 import { Play, Users, Monitor, Trophy, Palette, Link2 } from 'lucide-react';
 import { Language } from '../types/arcade';
 
@@ -518,6 +519,32 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
   const pieceWStroke = colors.mode === 'theme' ? 'var(--chess-piece-w-stroke)' : '#111111';
   const pieceBStroke = colors.mode === 'theme' ? 'var(--chess-piece-b-stroke)' : '#ffffff';
 
+  // Highlight attacking pieces + checkmated king in sequence before showing checkmate modal
+  const mateHighlights: Array<{ r: number; c: number; role: 'attacker' | 'king' }> = [];
+  if (state.isCheckmate) {
+    const matedColor = state.turn;
+    const winnerColor: PieceColor = matedColor === 'w' ? 'b' : 'w';
+    const kingPos = findKing(state.board, matedColor);
+    if (kingPos) {
+      for (let r = 0; r < 8; r++) {
+        for (let c = 0; c < 8; c++) {
+          const p = state.board[r][c];
+          if (p && p.color === winnerColor) {
+            if (getValidMoves(state.board, r, c, false).some(([tr, tc]) => tr === kingPos[0] && tc === kingPos[1])) {
+              mateHighlights.push({ r, c, role: 'attacker' });
+            }
+          }
+        }
+      }
+      mateHighlights.push({ r: kingPos[0], c: kingPos[1], role: 'king' });
+    }
+  }
+  const { revealedCount, showModal } = useWinReveal(
+    state.isCheckmate || state.isDraw,
+    mateHighlights.length,
+    { stepMs: 420, holdMs: 950 }
+  );
+
   return (
     <div className="flex flex-col gap-3 font-mono text-sm max-w-2xl mx-auto w-full select-none" dir={ar ? 'rtl' : 'ltr'}>
       {/* Mode & Controls Toolbar */}
@@ -614,6 +641,13 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           {state.isCheck && !state.isCheckmate && (
             <span className="text-red-400 font-bold">· {ar ? 'كش!' : 'Check!'}</span>
           )}
+          {state.isCheckmate && (
+            <span className="px-2 py-0.5 rounded-full bg-red-600 text-white font-black font-num text-[11px] animate-pulse">
+              {ar
+                ? `كش مات! ${Math.min(revealedCount, mateHighlights.length)}/${mateHighlights.length}`
+                : `MATE! ${Math.min(revealedCount, mateHighlights.length)}/${mateHighlights.length}`}
+            </span>
+          )}
         </div>
       </div>
 
@@ -699,15 +733,34 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                 const isSelected = selectedSquare && selectedSquare[0] === r && selectedSquare[1] === c;
                 const isValidMove = validMoves.some(([mr, mc]) => mr === r && mc === c);
 
+                const mateIdx = state.isCheckmate
+                  ? mateHighlights.findIndex((h) => h.r === r && h.c === c)
+                  : -1;
+                const mateEntry = mateIdx >= 0 && mateIdx < revealedCount ? mateHighlights[mateIdx] : null;
+                const isMateDimmed = state.isCheckmate && sq && !mateEntry;
+
                 return (
                   <button
                     key={`${r}-${c}`}
                     type="button"
                     onClick={() => handleSquareClick(r, c)}
-                    style={{ backgroundColor: isDark ? darkBg : lightBg }}
-                    className={`relative flex items-center justify-center transition-transform ${
+                    style={{
+                      backgroundColor: mateEntry
+                        ? mateEntry.role === 'king'
+                          ? '#dc2626'
+                          : '#eab308'
+                        : isDark
+                          ? darkBg
+                          : lightBg,
+                      boxShadow: mateEntry
+                        ? mateEntry.role === 'king'
+                          ? 'inset 0 0 0 3px #fef2f2, 0 0 18px rgba(220,38,38,0.85)'
+                          : 'inset 0 0 0 3px #fefce8, 0 0 18px rgba(234,179,8,0.85)'
+                        : undefined,
+                    }}
+                    className={`relative flex items-center justify-center transition-all duration-200 ${
                       isSelected ? 'ring-3 ring-inset ring-[var(--arcade-primary)] z-10' : ''
-                    }`}
+                    } ${mateEntry ? 'z-20 scale-[1.04]' : ''}`}
                   >
                     {c === 0 && (
                       <span
@@ -726,6 +779,15 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                       </span>
                     )}
 
+                    {mateEntry && (
+                      <span
+                        className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-white text-slate-950 text-[11px] font-black font-num flex items-center justify-center shadow-lg z-30"
+                        style={{ border: `2px solid ${mateEntry.role === 'king' ? '#dc2626' : '#ca8a04'}` }}
+                      >
+                        {mateIdx + 1}
+                      </span>
+                    )}
+
                     {isValidMove && (
                       <div
                         className={`absolute rounded-full pointer-events-none z-10 ${
@@ -741,8 +803,9 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                         style={{
                           color: sq.color === 'w' ? pieceWColor : pieceBColor,
                           WebkitTextStroke: `1.2px ${sq.color === 'w' ? pieceWStroke : pieceBStroke}`,
+                          opacity: isMateDimmed ? 0.35 : 1,
                         }}
-                        className="text-[28px] sm:text-[42px] leading-none select-none font-normal transition-transform active:scale-90"
+                        className="text-[28px] sm:text-[42px] leading-none select-none font-normal transition-all duration-200 active:scale-90"
                       >
                         {FILLED_GLYPHS[sq.type]}
                       </span>
@@ -775,7 +838,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
       )}
 
       {/* Checkmate Celebration / Draw Modal */}
-      {state.isCheckmate && (
+      {showModal && state.isCheckmate && (
         <VictoryOverlay
           gameId="chess"
           headline={ar ? `كش مات! ♛` : `CHECKMATE! ♛`}
@@ -784,7 +847,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           replayLabel={ar ? 'مباراة جديدة' : 'New Game'}
         />
       )}
-      {state.isDraw && !state.isCheckmate && (
+      {showModal && state.isDraw && !state.isCheckmate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 text-center">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-3">
             <Trophy className="w-12 h-12 mx-auto arcade-accent" />

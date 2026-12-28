@@ -1,0 +1,773 @@
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { Language } from '../types/arcade';
+import { soundFx } from '../utils/audio';
+import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
+import {
+  ChevronLeft,
+  ChevronRight,
+  RotateCcw,
+  Undo2,
+  Lock,
+  Lightbulb,
+  Square,
+  ArrowUpToLine,
+  ArrowDownToLine,
+  CheckCircle2,
+} from 'lucide-react';
+import { VictoryOverlay } from '../components/VictoryOverlay';
+import {
+  ORACLE_LEVELS,
+  parseLevel,
+  stepSimulation,
+  unpackX,
+  unpackY,
+  type MoveAction,
+  type SimState,
+} from './oracleRunesLevels';
+
+interface SavedOracleProgress {
+  currentIdx: number;
+  completed: string[];
+  attempts: Record<string, number>;
+}
+
+const REQUIRED_ATTEMPTS_FOR_SOLUTION = 10;
+
+interface OracleRunesGameProps {
+  lang: Language;
+}
+
+interface BurstParticle {
+  id: number;
+  x: number; // col
+  y: number; // row
+  color: string;
+}
+
+/**
+ * Sculpted pure-SVG tile for the Oracle of Runes chamber (zero external images).
+ */
+const MarbleBlockSVG: React.FC = () => (
+  <svg viewBox="0 0 40 40" className="w-full h-full drop-shadow-[0_3px_4px_rgba(0,0,0,0.55)]">
+    <defs>
+      <linearGradient id="orMarbleBase" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#c4b5fd" />
+        <stop offset="45%" stopColor="#8b5cf6" />
+        <stop offset="100%" stopColor="#4c1d95" />
+      </linearGradient>
+    </defs>
+    <rect x="1.5" y="1.5" width="37" height="37" rx="3" fill="url(#orMarbleBase)" stroke="#ede9fe" strokeWidth="1.5" />
+    {/* Organic amethyst veins */}
+    <path d="M5,11 Q13,18 19,10 T35,19" fill="none" stroke="rgba(245,243,255,0.48)" strokeWidth="1.8" strokeLinecap="round" />
+    <path d="M8,28 Q18,22 25,30 T36,25" fill="none" stroke="rgba(255,255,255,0.34)" strokeWidth="1.4" strokeLinecap="round" />
+    <path d="M4,22 Q11,26 16,20" fill="none" stroke="rgba(46,16,101,0.45)" strokeWidth="1.5" />
+    {/* Carved specular bevel */}
+    <polyline points="3,36 3,3 36,3" fill="none" stroke="rgba(255,255,255,0.55)" strokeWidth="1.8" />
+    <polyline points="4,37 37,37 37,4" fill="none" stroke="rgba(30,10,60,0.55)" strokeWidth="2.2" />
+  </svg>
+);
+
+const BlueGateSVG: React.FC<{ solid: boolean; inverted?: boolean }> = ({ solid, inverted }) => {
+  if (!solid) {
+    return (
+      <svg viewBox="0 0 40 40" className="w-full h-full opacity-45">
+        <rect
+          x="3"
+          y="3"
+          width="34"
+          height="34"
+          rx="3"
+          fill="rgba(56,189,248,0.06)"
+          stroke={inverted ? '#f59e0b' : '#38bdf8'}
+          strokeWidth="1.6"
+          strokeDasharray="4 4"
+        />
+        <line x1="10" y1="10" x2="30" y2="30" stroke={inverted ? '#f59e0b' : '#38bdf8'} strokeWidth="1.2" opacity="0.5" />
+        <line x1="30" y1="10" x2="10" y2="30" stroke={inverted ? '#f59e0b' : '#38bdf8'} strokeWidth="1.2" opacity="0.5" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 40 40" className="w-full h-full drop-shadow-[0_0_8px_rgba(37,99,235,0.55)]">
+      <defs>
+        <linearGradient id={inverted ? 'orBlueInv' : 'orBlueGate'} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={inverted ? '#38bdf8' : '#60a5fa'} />
+          <stop offset="50%" stopColor={inverted ? '#0284c7' : '#2563eb'} />
+          <stop offset="100%" stopColor={inverted ? '#0c4a6e' : '#1e3a8a'} />
+        </linearGradient>
+      </defs>
+      <rect x="1.5" y="1.5" width="37" height="37" rx="2.5" fill={`url(#${inverted ? 'orBlueInv' : 'orBlueGate'})`} stroke="#93c5fd" strokeWidth="1.6" />
+      <rect x="6" y="6" width="28" height="28" rx="1.5" fill="none" stroke="rgba(224,242,254,0.65)" strokeWidth="1.4" />
+      <line x1="6" y1="6" x2="34" y2="34" stroke="rgba(224,242,254,0.85)" strokeWidth="2.4" />
+      <line x1="34" y1="6" x2="6" y2="34" stroke="rgba(224,242,254,0.85)" strokeWidth="2.4" />
+      <circle cx="20" cy="20" r="4.8" fill={inverted ? '#fef08a' : '#dbeafe'} stroke="#1e3a8a" strokeWidth="1.5" />
+    </svg>
+  );
+};
+
+const StoneWallSVG: React.FC = () => (
+  <svg viewBox="0 0 40 40" className="w-full h-full">
+    <defs>
+      <linearGradient id="orStoneGrad" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stopColor="#efe4b0" />
+        <stop offset="50%" stopColor="#c9b468" />
+        <stop offset="100%" stopColor="#857138" />
+      </linearGradient>
+    </defs>
+    <rect x="0" y="0" width="40" height="40" fill="#2c2924" />
+    <rect x="1.5" y="1.5" width="37" height="37" rx="1.5" fill="url(#orStoneGrad)" stroke="#5c4d24" strokeWidth="1.4" />
+    {/* Fluted Roman vertical grooves */}
+    <rect x="7" y="4" width="4.5" height="32" rx="1" fill="rgba(50,40,15,0.48)" />
+    <rect x="17.75" y="4" width="4.5" height="32" rx="1" fill="rgba(50,40,15,0.48)" />
+    <rect x="28.5" y="4" width="4.5" height="32" rx="1" fill="rgba(50,40,15,0.48)" />
+    <line x1="2" y1="2.5" x2="38" y2="2.5" stroke="rgba(255,252,230,0.65)" strokeWidth="1.5" />
+  </svg>
+);
+
+const ExitDoorSVG: React.FC = () => (
+  <svg viewBox="0 0 40 40" className="w-full h-full">
+    <rect x="9" y="6" width="22" height="32" rx="2" fill="#090806" stroke="#facc15" strokeWidth="2.4" />
+    <rect x="12.5" y="9.5" width="15" height="25.5" rx="1" fill="rgba(250,204,21,0.18)" stroke="rgba(253,224,71,0.55)" strokeWidth="1" />
+    <circle cx="24.5" cy="23" r="1.8" fill="#fef08a" />
+  </svg>
+);
+
+const RuneSwitchSVG: React.FC<{ active: boolean }> = ({ active }) => (
+  <svg viewBox="0 0 40 40" className="w-full h-full">
+    <rect
+      x="11"
+      y="16"
+      width="18"
+      height="16"
+      rx="2.5"
+      fill={active ? '#0ea5e9' : '#1d4ed8'}
+      stroke="#facc15"
+      strokeWidth="2"
+    />
+    <rect x="15" y={active ? 24 : 19} width="10" height="5" rx="1" fill={active ? '#fef08a' : '#0f172a'} />
+    <circle cx="20" cy="12" r="2.6" fill={active ? '#4ade80' : '#f59e0b'} opacity="0.95" />
+  </svg>
+);
+
+const MarcusSVG: React.FC<{ dir: -1 | 1; carrying: boolean; stepFrame: number }> = ({
+  dir,
+  carrying,
+  stepFrame,
+}) => (
+  <svg
+    viewBox="0 0 40 40"
+    className="w-full h-full drop-shadow-[0_3px_4px_rgba(0,0,0,0.65)]"
+    style={{ transform: `scaleX(${dir})` }}
+  >
+    {/* Head & Roman hair / laurel */}
+    <circle cx="20" cy="11" r="5.5" fill="#fde68a" stroke="#78350f" strokeWidth="1" />
+    <path d="M14.5,10 Q20,3 25.5,10" fill="#a16207" />
+    <circle cx="22.4" cy="10.8" r="1" fill="#1e293b" />
+    {/* White Roman toga */}
+    <path d="M14,17 L26,17 L28.5,31 L11.5,31 Z" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1.2" />
+    <path d="M15,18 L24,29" stroke="#f59e0b" strokeWidth="2" opacity="0.85" />
+    {/* Arms: raised high overhead if carrying marble! */}
+    {carrying ? (
+      <>
+        <line x1="15" y1="18" x2="11" y2="5" stroke="#fde68a" strokeWidth="3.2" strokeLinecap="round" />
+        <line x1="25" y1="18" x2="29" y2="5" stroke="#fde68a" strokeWidth="3.2" strokeLinecap="round" />
+      </>
+    ) : (
+      <line x1="22" y1="20" x2="28" y2="24" stroke="#fde68a" strokeWidth="3" strokeLinecap="round" />
+    )}
+    {/* Animated walking legs */}
+    <line
+      x1="17"
+      y1="30"
+      x2={stepFrame % 2 === 0 ? 15 : 19}
+      y2="38"
+      stroke="#fde68a"
+      strokeWidth="3.2"
+      strokeLinecap="round"
+    />
+    <line
+      x1="23"
+      y1="30"
+      x2={stepFrame % 2 === 0 ? 25 : 21}
+      y2="38"
+      stroke="#fde68a"
+      strokeWidth="3.2"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+export const OracleRunesGame: React.FC<OracleRunesGameProps> = ({ lang }) => {
+  const ar = lang === 'ar';
+
+  const [progress, setProgress] = useState<SavedOracleProgress>(() => {
+    const saved = loadGameState<SavedOracleProgress>('oracle_runes');
+    if (saved && typeof saved.currentIdx === 'number' && saved.attempts) {
+      return {
+        currentIdx: Math.max(0, Math.min(ORACLE_LEVELS.length - 1, saved.currentIdx)),
+        completed: Array.isArray(saved.completed) ? saved.completed : [],
+        attempts: saved.attempts,
+      };
+    }
+    return { currentIdx: 0, completed: [], attempts: {} };
+  });
+
+  const level = ORACLE_LEVELS[progress.currentIdx];
+  const board = useMemo(() => parseLevel(level), [level]);
+
+  const [state, setState] = useState<SimState>(() => board.initial);
+  const [history, setHistory] = useState<SimState[]>([]);
+  const [moves, setMoves] = useState(0);
+  const [hasAttemptedThisRun, setHasAttemptedThisRun] = useState(false);
+  const [isWon, setIsWon] = useState(false);
+  const [solvingPlayback, setSolvingPlayback] = useState(false);
+  const [solveStepIdx, setSolveStepIdx] = useState(0);
+  const [bursts, setBursts] = useState<BurstParticle[]>([]);
+  const [lockNotice, setLockNotice] = useState(false);
+  const burstIdRef = useRef(0);
+  const stepFrameRef = useRef(0);
+
+  const levelAttempts = progress.attempts[level.id] || 0;
+  const solutionUnlocked = levelAttempts >= REQUIRED_ATTEMPTS_FOR_SOLUTION;
+  const remainingAttempts = Math.max(0, REQUIRED_ATTEMPTS_FOR_SOLUTION - levelAttempts);
+
+  // Persist progress whenever level/attempts/completed change
+  useEffect(() => {
+    saveGameState('oracle_runes', progress);
+  }, [progress]);
+
+  // Reset board cleanly when switching level
+  useEffect(() => {
+    const fresh = parseLevel(ORACLE_LEVELS[progress.currentIdx]);
+    setState(fresh.initial);
+    setHistory([]);
+    setMoves(0);
+    setHasAttemptedThisRun(false);
+    setIsWon(false);
+    setSolvingPlayback(false);
+    setSolveStepIdx(0);
+    setBursts([]);
+  }, [progress.currentIdx]);
+
+  const triggerBurst = useCallback((x: number, y: number, color: string) => {
+    const id = ++burstIdRef.current;
+    setBursts((prev) => [...prev.slice(-10), { id, x, y, color }]);
+    window.setTimeout(() => {
+      setBursts((prev) => prev.filter((b) => b.id !== id));
+    }, 380);
+  }, []);
+
+  const performAction = useCallback(
+    (action: MoveAction, fromSolver = false) => {
+      if (isWon) return;
+      if (!fromSolver && solvingPlayback) return;
+
+      setState((prev) => {
+        const res = stepSimulation(board, prev, action);
+        if (!res.changed) {
+          if (!fromSolver) soundFx.playBeep(170, 0.04, 'triangle');
+          return prev;
+        }
+
+        if (!fromSolver) {
+          setHistory((h) => [...h.slice(-60), prev]);
+          setHasAttemptedThisRun(true);
+        }
+
+        stepFrameRef.current += 1;
+        setMoves((m) => m + 1);
+
+        if (res.toggledSwitch) {
+          soundFx.playMatch();
+          // Spark on every blue gate block toggled!
+          board.cells.forEach((cell, idx) => {
+            if (cell === 'B' || cell === 'b') {
+              triggerBurst(unpackX(idx), unpackY(idx), res.state.gateOpen ? '#38bdf8' : '#facc15');
+            }
+          });
+        } else if (res.pickedUp) {
+          soundFx.playCardFlip();
+        } else if (res.dropped) {
+          soundFx.playCardPlace();
+          triggerBurst(res.state.px + res.state.dir, res.state.py, '#c4b5fd');
+        } else if (res.climbed) {
+          soundFx.playBeep(340, 0.045, 'triangle');
+        } else if (res.fell) {
+          soundFx.playDrop();
+        } else {
+          soundFx.playMove();
+        }
+
+        if (res.won) {
+          setSolvingPlayback(false);
+          setIsWon(true);
+          if (!fromSolver) {
+            setProgress((p) => ({
+              ...p,
+              completed: p.completed.includes(level.id) ? p.completed : [...p.completed, level.id],
+            }));
+            recordGameStats('oracle_runes', Math.max(100, 1000 - moves * 8), true);
+          }
+        }
+
+        return res.state;
+      });
+    },
+    [board, isWon, level.id, moves, solvingPlayback, triggerBurst]
+  );
+
+  // Keyboard support
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isWon) return;
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(e.key)) {
+        e.preventDefault();
+      }
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') performAction('L');
+      else if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') performAction('R');
+      else if (e.key === ' ' || e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W' || e.key === 'Enter')
+        performAction('G');
+      else if (e.key === 'r' || e.key === 'R') handleReload();
+      else if (e.key === 'z' || e.key === 'Z') handleUndo();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  // Animated Solution playback loop (strictly unlocked after 10 attempts!)
+  useEffect(() => {
+    if (!solvingPlayback || isWon) return;
+    const seq = level.solution;
+    if (solveStepIdx >= seq.length) {
+      setSolvingPlayback(false);
+      return;
+    }
+    const t = window.setTimeout(() => {
+      performAction(seq[solveStepIdx] as MoveAction, true);
+      setSolveStepIdx((i) => i + 1);
+    }, 185);
+    return () => window.clearTimeout(t);
+  }, [solvingPlayback, solveStepIdx, isWon, level.solution, performAction]);
+
+  const handleReload = () => {
+    soundFx.playBeep(310, 0.06, 'triangle');
+    setSolvingPlayback(false);
+    setSolveStepIdx(0);
+    // Count an attempt whenever the player resets after actually playing this run
+    if (hasAttemptedThisRun && !isWon) {
+      setProgress((p) => ({
+        ...p,
+        attempts: {
+          ...p.attempts,
+          [level.id]: (p.attempts[level.id] || 0) + 1,
+        },
+      }));
+    }
+    setState(board.initial);
+    setHistory([]);
+    setMoves(0);
+    setHasAttemptedThisRun(false);
+    setIsWon(false);
+    setBursts([]);
+  };
+
+  const handleUndo = () => {
+    if (solvingPlayback || history.length === 0 || isWon) return;
+    soundFx.playCardFlip();
+    const prev = history[history.length - 1];
+    setHistory((h) => h.slice(0, -1));
+    setState(prev);
+    setMoves((m) => Math.max(0, m - 1));
+  };
+
+  const handleSolutionClick = () => {
+    if (!solutionUnlocked) {
+      soundFx.playBeep(140, 0.09, 'sawtooth');
+      setLockNotice(true);
+      window.setTimeout(() => setLockNotice(false), 1800);
+      return;
+    }
+    if (solvingPlayback) {
+      setSolvingPlayback(false);
+      return;
+    }
+    soundFx.playMatch();
+    setState(board.initial);
+    setHistory([]);
+    setMoves(0);
+    setIsWon(false);
+    setSolveStepIdx(0);
+    setSolvingPlayback(true);
+  };
+
+  const handleSelectLevel = (idx: number) => {
+    soundFx.playBeep(440, 0.05, 'triangle');
+    setProgress((p) => ({ ...p, currentIdx: idx }));
+  };
+
+  const handleNextLevel = () => {
+    if (progress.currentIdx < ORACLE_LEVELS.length - 1) {
+      handleSelectLevel(progress.currentIdx + 1);
+    } else {
+      handleReload();
+    }
+  };
+
+  const marbleSet = useMemo(() => new Set(state.marbles), [state.marbles]);
+
+  return (
+    <div className="flex flex-col gap-3 w-full max-w-4xl mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
+      {/* Top Chamber Controls & Attempt Tracker */}
+      <div className="arcade-panel flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {ORACLE_LEVELS.map((lv, idx) => {
+            const active = idx === progress.currentIdx;
+            const done = progress.completed.includes(lv.id);
+            return (
+              <button
+                key={lv.id}
+                type="button"
+                onClick={() => handleSelectLevel(idx)}
+                className={`w-8 h-8 rounded-lg font-black text-xs transition-all flex items-center justify-center relative ${
+                  active
+                    ? 'arcade-btn-primary scale-105 shadow-md'
+                    : 'arcade-btn opacity-85 hover:opacity-100'
+                }`}
+                aria-label={`${ar ? 'مرحلة' : 'Chamber'} ${lv.id}`}
+              >
+                {lv.id}
+                {done && !active && (
+                  <CheckCircle2 className="w-2.5 h-2.5 text-emerald-400 absolute -top-1 -right-1 bg-slate-900 rounded-full" />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center gap-3 text-[11px] font-semibold tabular-nums">
+          <span className="arcade-muted">
+            {ar ? level.titleAr : level.titleEn}
+          </span>
+          <span aria-hidden="true" className="opacity-30">·</span>
+          <span>
+            {ar ? 'حركات:' : 'Moves:'} <strong className="arcade-accent">{moves}</strong>
+          </span>
+          <span aria-hidden="true" className="opacity-30">·</span>
+          <span style={{ color: solutionUnlocked ? '#facc15' : undefined }}>
+            {ar ? 'المحاولات:' : 'Tries:'}{' '}
+            <strong>
+              {levelAttempts}/{REQUIRED_ATTEMPTS_FOR_SOLUTION}
+            </strong>
+          </span>
+        </div>
+      </div>
+
+      {/* Sculpted Roman Chamber Board */}
+      <div
+        className="relative rounded-2xl overflow-hidden border-2 shadow-2xl mx-auto w-full"
+        style={{
+          borderColor: '#b39546',
+          background: 'linear-gradient(180deg, #1b2248 0%, #090d21 100%)',
+        }}
+        dir="ltr"
+      >
+        {/* Top Temple Lintel */}
+        <div
+          className="flex items-center justify-between px-4 py-1.5 border-b-2 text-center"
+          style={{
+            background: 'linear-gradient(180deg, #e5d28e 0%, #a58b43 100%)',
+            borderColor: '#5c4d24',
+            color: '#2b2007',
+          }}
+        >
+          <span className="text-[10px] font-black tracking-widest opacity-80 hidden sm:inline">
+            CHAMBER {level.id}
+          </span>
+          <h2 className="text-sm sm:text-base font-black tracking-widest mx-auto">
+            {ar ? 'معبد الرموز الغامضة' : 'ORACLE OF RUNES'}
+          </h2>
+          <span className="text-[10px] font-black opacity-80 hidden sm:inline tabular-nums">
+            {state.gateOpen ? (ar ? 'مفتوح' : 'OPEN') : (ar ? 'مغلق' : 'SEALED')}
+          </span>
+        </div>
+
+        <div className="flex items-stretch">
+          {/* Left Fluted Roman Pillar */}
+          <div
+            className="hidden sm:flex flex-col items-center justify-center w-8 md:w-11 shrink-0 border-r"
+            style={{
+              background:
+                'repeating-linear-gradient(90deg, #917938 0px, #d7c37d 4px, #f4e8b8 6px, #a38840 10px)',
+              borderColor: '#4b3f1c',
+            }}
+          >
+            <div
+              className="w-7 h-7 md:w-8 md:h-8 rounded border-2 flex items-center justify-center font-black text-base shadow-inner"
+              style={{ backgroundColor: '#13110c', borderColor: '#facc15', color: '#facc15' }}
+            >
+              {level.id}
+            </div>
+          </div>
+
+          {/* 16×10 Playable Cavern Grid */}
+          <div
+            className="flex-1 grid relative"
+            style={{
+              gridTemplateColumns: 'repeat(16, minmax(0, 1fr))',
+              aspectRatio: '16 / 10',
+              background:
+                'radial-gradient(circle at 50% 45%, #373739 0%, #232325 65%, #161618 100%)',
+            }}
+          >
+            {board.cells.map((cell, idx) => {
+              const x = unpackX(idx);
+              const y = unpackY(idx);
+              const hasMarble = marbleSet.has(idx);
+              const isPlayer = state.px === x && state.py === y;
+              const isCarriedAbove = state.carrying && state.px === x && state.py - 1 === y;
+              const cellBurst = bursts.find((b) => b.x === x && b.y === y);
+
+              return (
+                <div
+                  key={idx}
+                  onClick={() => {
+                    if (x < state.px) performAction('L');
+                    else if (x > state.px) performAction('R');
+                    else performAction('G');
+                  }}
+                  className="relative w-full h-full cursor-pointer"
+                >
+                  {cell === '#' && <StoneWallSVG />}
+                  {cell === 'B' && <BlueGateSVG solid={!state.gateOpen} />}
+                  {cell === 'b' && <BlueGateSVG solid={state.gateOpen} inverted />}
+                  {cell === 'S' && <RuneSwitchSVG active={state.gateOpen} />}
+                  {cell === 'E' && <ExitDoorSVG />}
+
+                  {hasMarble && (
+                    <div className="absolute inset-0 p-[1px] z-10">
+                      <MarbleBlockSVG />
+                    </div>
+                  )}
+
+                  {isCarriedAbove && (
+                    <div className="absolute inset-0 p-[1px] z-20 transition-transform duration-100">
+                      <MarbleBlockSVG />
+                    </div>
+                  )}
+
+                  {isPlayer && (
+                    <div className="absolute inset-0 z-20 transition-transform duration-100">
+                      <MarcusSVG dir={state.dir} carrying={state.carrying} stepFrame={stepFrameRef.current} />
+                    </div>
+                  )}
+
+                  {cellBurst && (
+                    <div
+                      className="absolute inset-0 z-30 pointer-events-none rounded-full animate-ping"
+                      style={{
+                        backgroundColor: cellBurst.color,
+                        opacity: 0.45,
+                      }}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Right Fluted Roman Pillar */}
+          <div
+            className="hidden sm:flex flex-col items-center justify-center w-8 md:w-11 shrink-0 border-l"
+            style={{
+              background:
+                'repeating-linear-gradient(90deg, #917938 0px, #d7c37d 4px, #f4e8b8 6px, #a38840 10px)',
+              borderColor: '#4b3f1c',
+            }}
+          >
+            <div
+              className="w-7 h-7 md:w-8 md:h-8 rounded border-2 flex items-center justify-center font-black text-base shadow-inner"
+              style={{ backgroundColor: '#13110c', borderColor: '#facc15', color: '#facc15' }}
+            >
+              {level.id}
+            </div>
+          </div>
+        </div>
+
+        {/* Classic Soleau Stone Bottom Action Bar */}
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-t-2"
+          style={{
+            background: 'linear-gradient(180deg, #c2aa61 0%, #8e7939 100%)',
+            borderColor: '#5c4d24',
+          }}
+          dir={ar ? 'rtl' : 'ltr'}
+        >
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={handleReload}
+              className="px-3 py-1.5 rounded text-xs font-black border flex items-center gap-1 shadow active:scale-95 transition-transform"
+              style={{ backgroundColor: '#292519', borderColor: '#facc15', color: '#fef08a' }}
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>{ar ? 'إعادة' : 'Reload'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={history.length === 0 || solvingPlayback}
+              className="px-3 py-1.5 rounded text-xs font-black border flex items-center gap-1 shadow disabled:opacity-45 active:scale-95 transition-transform"
+              style={{ backgroundColor: '#292519', borderColor: '#d4c17a', color: '#f5f0dc' }}
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              <span>{ar ? 'تراجع' : 'Undo'}</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleSolutionClick}
+            className={`px-3.5 py-1.5 rounded text-xs font-black border flex items-center gap-1.5 shadow transition-all ${
+              solutionUnlocked
+                ? 'hover:scale-105 active:scale-95'
+                : 'opacity-80 cursor-not-allowed'
+            }`}
+            style={
+              solutionUnlocked
+                ? {
+                    background: solvingPlayback
+                      ? 'linear-gradient(135deg, #ef4444, #b91c1c)'
+                      : 'linear-gradient(135deg, #facc15, #ca8a04)',
+                    borderColor: '#fef9c3',
+                    color: solvingPlayback ? '#fff' : '#1c1504',
+                  }
+                : {
+                    backgroundColor: '#1f1c16',
+                    borderColor: '#6b6047',
+                    color: '#a89f87',
+                  }
+            }
+          >
+            {solvingPlayback ? (
+              <>
+                <Square className="w-3.5 h-3.5 fill-current" />
+                <span>{ar ? 'إيقاف العرض' : 'Stop'}</span>
+              </>
+            ) : solutionUnlocked ? (
+              <>
+                <Lightbulb className="w-3.5 h-3.5" />
+                <span>{ar ? 'الحل' : 'Solution'}</span>
+              </>
+            ) : (
+              <>
+                <Lock className="w-3.5 h-3.5" />
+                <span>
+                  {ar
+                    ? `الحل (${remainingAttempts} متبقية)`
+                    : `Solution (${remainingAttempts} left)`}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+
+        {/* Locked Solution Notice */}
+        {lockNotice && (
+          <div className="absolute inset-x-0 bottom-14 flex justify-center pointer-events-none z-40">
+            <div
+              className="px-4 py-2 rounded-xl text-xs font-black shadow-xl border"
+              style={{
+                backgroundColor: 'rgba(20, 17, 12, 0.94)',
+                borderColor: '#facc15',
+                color: '#fef08a',
+              }}
+            >
+              {ar
+                ? `يُفتح الحل بعد ${remainingAttempts} محاولات إضافية (${levelAttempts}/10)`
+                : `Solution unlocks after ${remainingAttempts} more attempts (${levelAttempts}/10)`}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Responsive Touch / Keyboard Controls Pad */}
+      <div className="flex items-center justify-center gap-3" dir="ltr">
+        <button
+          type="button"
+          onClick={() => performAction('L')}
+          className="arcade-btn w-16 h-12 rounded-xl flex items-center justify-center active:scale-95 transition-transform"
+          aria-label="Move Left"
+        >
+          <ChevronLeft className="w-7 h-7" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => performAction('G')}
+          className="arcade-btn-primary px-6 h-12 rounded-xl flex items-center justify-center gap-2 font-black text-xs active:scale-95 transition-transform"
+          aria-label="Pick up or drop marble"
+        >
+          {state.carrying ? (
+            <>
+              <ArrowDownToLine className="w-5 h-5" />
+              <span>{ar ? 'ضع الرخامة' : 'Drop'}</span>
+            </>
+          ) : (
+            <>
+              <ArrowUpToLine className="w-5 h-5" />
+              <span>{ar ? 'ارفع / مفتاح' : 'Lift / Switch'}</span>
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => performAction('R')}
+          className="arcade-btn w-16 h-12 rounded-xl flex items-center justify-center active:scale-95 transition-transform"
+          aria-label="Move Right"
+        >
+          <ChevronRight className="w-7 h-7" />
+        </button>
+      </div>
+
+      {/* Quiet concise control hint */}
+      <p className="text-[11px] arcade-muted text-center">
+        {ar
+          ? 'الأسهم ◄ ► للمشي والتسلّق درجة واحدة، والمسافة / ↑ لحمل الرخام أو وضعه. المس المفتاح لفتح البوابات الزرقاء والوصول للباب الذهبي.'
+          : 'Arrows ◄ ► to walk and climb 1-step ledges, Space / ↑ to lift or drop marble blocks. Hit the blue switch to open rune gates and reach the golden doorway.'}
+      </p>
+
+      {/* Victory Overlay */}
+      {isWon && (
+        <VictoryOverlay
+          gameId="oracle_runes"
+          headline={
+            progress.currentIdx === ORACLE_LEVELS.length - 1
+              ? ar
+                ? 'أنهيت جميع المراحل!'
+                : 'ALL CHAMBERS CLEARED!'
+              : ar
+                ? `تم اجتياز المرحلة ${level.id}!`
+                : `CHAMBER ${level.id} CLEARED!`
+          }
+          score={Math.max(100, 1000 - moves * 8)}
+          subline={`${moves} ${ar ? 'حركة' : 'moves'}`}
+          onReplay={handleNextLevel}
+          replayLabel={
+            progress.currentIdx === ORACLE_LEVELS.length - 1
+              ? ar
+                ? 'إعادة اللعب'
+                : 'Replay'
+              : ar
+                ? 'المرحلة التالية'
+                : 'Next Chamber'
+          }
+          secondaryAction={{
+            label: ar ? 'إعادة نفس المرحلة' : 'Replay Chamber',
+            onClick: handleReload,
+          }}
+        />
+      )}
+    </div>
+  );
+};

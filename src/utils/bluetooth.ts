@@ -1,9 +1,8 @@
 /**
- * Real Offline P2P & Bluetooth Connector
- * Mode 1: BroadcastChannel — instant zero-setup sync between two open browser tabs/windows offline.
- * Mode 2: Serverless WebRTC DataChannel — direct two-device connection over hotspot / local Wi-Fi / Bluetooth PAN
- *         using manual copy/paste Offer & Answer codes (zero server, zero internet required).
- * Mode 3: Web Bluetooth API — optional pairing with nearby Bluetooth devices where supported.
+ * Zero-Server Offline Wi-Fi Hotspot / LAN P2P Manager
+ * - Compact WebRTC DataChannel codes (shrinks ~1,500 chars → ~220 chars for giant fast QR codes)
+ * - BroadcastChannel instant sync for 2 tabs on the same device
+ * - Optional Web Bluetooth device pairing
  */
 
 export type ConnectionMode = 'none' | 'tabs' | 'webrtc' | 'bluetooth';
@@ -24,6 +23,16 @@ export interface P2PStatus {
   connected: boolean;
   role: PlayerRole;
   peerLabel: string;
+}
+
+interface CompactSDP {
+  t: 'o' | 'a'; // offer | answer
+  u: string; // ice-ufrag
+  p: string; // ice-pwd
+  f: string; // sha-256 fingerprint
+  c: string[]; // compact UDP candidate lines
+  s?: string; // setup attribute
+  m?: string; // mid
 }
 
 class OfflineP2PManager {
@@ -96,10 +105,10 @@ class OfflineP2PManager {
     }
   }
 
-  // Mode 2a: Serverless WebRTC — Host creates an Offer code (no STUN/internet needed on local net)
+  // Mode 2a: Direct Wi-Fi Hotspot / LAN WebRTC — Host creates compact Offer code for QR
   public async createWebRTCOffer(): Promise<string> {
     this.disconnect();
-    const pc = new RTCPeerConnection({ iceServers: [] });
+    const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
     this.pc = pc;
     const dc = pc.createDataChannel('arcade', { ordered: true });
     this.bindDataChannel(dc);
@@ -108,15 +117,15 @@ class OfflineP2PManager {
     await pc.setLocalDescription(offer);
     await this.waitForIceGathering(pc);
 
-    this.updateStatus({ mode: 'webrtc', connected: false, role: 'host', peerLabel: 'Share offer code' });
+    this.updateStatus({ mode: 'webrtc', connected: false, role: 'host', peerLabel: 'Waiting for scan' });
     return this.encodeSDP(pc.localDescription!);
   }
 
-  // Mode 2b: Guest accepts Offer code and returns Answer code
+  // Mode 2b: Guest scans Host's QR/code and creates compact Answer QR
   public async acceptWebRTCOffer(offerCode: string): Promise<string> {
     this.disconnect();
     const offer = this.decodeSDP(offerCode);
-    const pc = new RTCPeerConnection({ iceServers: [] });
+    const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
     this.pc = pc;
 
     pc.ondatachannel = (event) => {
@@ -128,11 +137,11 @@ class OfflineP2PManager {
     await pc.setLocalDescription(answer);
     await this.waitForIceGathering(pc);
 
-    this.updateStatus({ mode: 'webrtc', connected: false, role: 'guest', peerLabel: 'Send answer code' });
+    this.updateStatus({ mode: 'webrtc', connected: false, role: 'guest', peerLabel: 'Show QR to Host' });
     return this.encodeSDP(pc.localDescription!);
   }
 
-  // Mode 2c: Host finalizes link with Guest's Answer code
+  // Mode 2c: Host scans Guest's Answer QR to instantly link over local Wi-Fi
   public async finalizeWebRTCAnswer(answerCode: string): Promise<void> {
     if (!this.pc) throw new Error('No active offer');
     const answer = this.decodeSDP(answerCode);
@@ -142,7 +151,7 @@ class OfflineP2PManager {
   private bindDataChannel(dc: RTCDataChannel) {
     this.dc = dc;
     dc.onopen = () => {
-      this.updateStatus({ mode: 'webrtc', connected: true, peerLabel: 'Direct P2P' });
+      this.updateStatus({ mode: 'webrtc', connected: true, peerLabel: 'Wi-Fi Direct' });
     };
     dc.onclose = () => {
       this.updateStatus({ connected: false, peerLabel: 'Disconnected' });
@@ -160,7 +169,7 @@ class OfflineP2PManager {
   private waitForIceGathering(pc: RTCPeerConnection): Promise<void> {
     if (pc.iceGatheringState === 'complete') return Promise.resolve();
     return new Promise((resolve) => {
-      const timeout = setTimeout(resolve, 2500);
+      const timeout = setTimeout(resolve, 1400);
       pc.addEventListener('icegatheringstatechange', () => {
         if (pc.iceGatheringState === 'complete') {
           clearTimeout(timeout);
@@ -170,18 +179,452 @@ class OfflineP2PManager {
     });
   }
 
-  private encodeSDP(desc: RTCSessionDescriptionInit): string {
-    return btoa(JSON.stringify({ type: desc.type, sdp: desc.sdp }));
+  private parseIPv4ToBytes(ip: string): Uint8Array | null {
+    const parts = ip.split('.');
+    if (parts.length !== 4) return null;
+    const out = new Uint8Array(4);
+    for (let i = 0; i < 4; i++) {
+      const n = Number(parts[i]);
+      if (!Number.isInteger(n) || n < 0 || n > 255) return null;
+      out[i] = n;
+    }
+    return out;
   }
 
-  private decodeSDP(code: string): RTCSessionDescriptionInit {
-    const cleaned = code.trim();
+  private parseIPv6ToBytes(ipRaw: string): Uint8Array | null {
+    const ip = ipRaw.replace(/^\[|\]$/g, '').split('%')[0];
+    if (!ip.includes(':')) return null;
+    const halves = ip.split('::');
+    if (halves.length > 2) return null;
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+    const missing = 8 - (left.length + right.length);
+    if (missing < 0) return null;
+    const groups = halves.length === 2 ? [...left, ...Array(missing).fill('0'), ...right] : left;
+    if (groups.length !== 8) return null;
+    const out = new Uint8Array(16);
+    for (let i = 0; i < 8; i++) {
+      const v = parseInt(groups[i] || '0', 16);
+      if (Number.isNaN(v) || v < 0 || v > 0xffff) return null;
+      out[i * 2] = (v >> 8) & 0xff;
+      out[i * 2 + 1] = v & 0xff;
+    }
+    return out;
+  }
+
+  private formatBytesToIPv6(bytes: Uint8Array): string {
+    const groups: string[] = [];
+    for (let i = 0; i < 16; i += 2) {
+      groups.push(((bytes[i] << 8) | bytes[i + 1]).toString(16));
+    }
+    return groups.join(':');
+  }
+
+  private candidatePriorityScore(ip: string): number {
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) return 0; // IPv4 LAN/hotspot first
+    const low = ip.toLowerCase();
+    if (low.startsWith('2') || low.startsWith('3')) return 1; // Global IPv6 (phone hotspot!)
+    if (low.startsWith('fc') || low.startsWith('fd')) return 2; // IPv6 ULA
+    if (low.startsWith('fe80:')) return 3; // Link-local IPv6
+    return 4; // mDNS .local fallback
+  }
+
+  // Pack WebRTC SDP into ~68-105 raw bytes (supports IPv4, IPv6 hotspot, and .local mDNS!)
+  public encodeBinarySDP(desc: RTCSessionDescriptionInit): Uint8Array {
+    const sdp = desc.sdp || '';
+    const lines = sdp.split(/\r?\n/);
+    let u = '';
+    let p = '';
+    let f = '';
+    const rawCands: Array<{ ip: string; port: number; score: number }> = [];
+    const seen = new Set<string>();
+
+    for (const ln of lines) {
+      if (ln.startsWith('a=ice-ufrag:')) u = ln.slice(12).trim();
+      else if (ln.startsWith('a=ice-pwd:')) p = ln.slice(10).trim();
+      else if (ln.startsWith('a=fingerprint:sha-256 ')) f = ln.slice(22).trim();
+      else if (ln.startsWith('a=candidate:') && / udp /i.test(ln) && / typ host/i.test(ln)) {
+        const tokens = ln.slice(12).trim().split(/\s+/);
+        const ip = tokens[4];
+        const port = Number(tokens[5]);
+        if (!ip || !port || port < 1 || port > 65535 || ip === '0.0.0.0' || ip === '::') continue;
+        const key = `${ip}:${port}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          rawCands.push({ ip, port, score: this.candidatePriorityScore(ip) });
+        }
+      }
+    }
+
+    if (!u || !p || !f) throw new Error('Incomplete WebRTC SDP');
+    rawCands.sort((a, b) => a.score - b.score);
+
+    const enc = new TextEncoder();
+    const uBytes = enc.encode(u);
+    const pBytes = enc.encode(p);
+    const fpHex = f.split(':');
+    const fpBytes = new Uint8Array(fpHex.map((h) => parseInt(h, 16)));
+
+    const candBlobs: Uint8Array[] = [];
+    let totalLen = 1 + 1 + 1 + uBytes.length + 1 + pBytes.length + 32 + 1;
+
+    for (const cand of rawCands) {
+      if (candBlobs.length >= 2) break;
+      let blob: Uint8Array | null = null;
+      const v4 = this.parseIPv4ToBytes(cand.ip);
+      if (v4) {
+        blob = new Uint8Array(7);
+        blob[0] = 4;
+        blob.set(v4, 1);
+        blob[5] = (cand.port >> 8) & 0xff;
+        blob[6] = cand.port & 0xff;
+      } else {
+        const v6 = this.parseIPv6ToBytes(cand.ip);
+        if (v6) {
+          blob = new Uint8Array(19);
+          blob[0] = 6;
+          blob.set(v6, 1);
+          blob[17] = (cand.port >> 8) & 0xff;
+          blob[18] = cand.port & 0xff;
+        } else {
+          const hostBytes = enc.encode(cand.ip);
+          if (hostBytes.length <= 48) {
+            blob = new Uint8Array(4 + hostBytes.length);
+            blob[0] = 3;
+            blob[1] = hostBytes.length;
+            blob.set(hostBytes, 2);
+            blob[2 + hostBytes.length] = (cand.port >> 8) & 0xff;
+            blob[3 + hostBytes.length] = cand.port & 0xff;
+          }
+        }
+      }
+      // Keep packet comfortably inside ggwave-js single-frame 140-byte limit
+      if (blob && totalLen + blob.length <= 132) {
+        candBlobs.push(blob);
+        totalLen += blob.length;
+      }
+    }
+
+    const out = new Uint8Array(totalLen);
+    let off = 0;
+    out[off++] = 0x50; // 'P' magic
+    out[off++] = desc.type === 'answer' ? 1 : 0;
+    out[off++] = uBytes.length;
+    out.set(uBytes, off);
+    off += uBytes.length;
+    out[off++] = pBytes.length;
+    out.set(pBytes, off);
+    off += pBytes.length;
+    out.set(fpBytes, off);
+    off += 32;
+    out[off++] = candBlobs.length;
+    for (const b of candBlobs) {
+      out.set(b, off);
+      off += b.length;
+    }
+    return out;
+  }
+
+  public decodeBinarySDP(bytes: Uint8Array): RTCSessionDescriptionInit {
+    if (bytes.length < 40 || bytes[0] !== 0x50) {
+      throw new Error('Invalid sound packet');
+    }
+    const dec = new TextDecoder();
+    let off = 1;
+    const isAnswer = (bytes[off++] & 1) === 1;
+    const uLen = bytes[off++];
+    const u = dec.decode(bytes.subarray(off, off + uLen));
+    off += uLen;
+    const pLen = bytes[off++];
+    const p = dec.decode(bytes.subarray(off, off + pLen));
+    off += pLen;
+    const fpHex: string[] = [];
+    for (let i = 0; i < 32; i++) {
+      fpHex.push(bytes[off++].toString(16).toUpperCase().padStart(2, '0'));
+    }
+    const f = fpHex.join(':');
+    const candCount = bytes[off++] || 0;
+    const candLines: string[] = [];
+
+    for (let i = 0; i < candCount && off < bytes.length; i++) {
+      const kind = bytes[off++];
+      let ip = '';
+      let port = 0;
+      if (kind === 4 && off + 6 <= bytes.length) {
+        ip = `${bytes[off]}.${bytes[off + 1]}.${bytes[off + 2]}.${bytes[off + 3]}`;
+        port = (bytes[off + 4] << 8) | bytes[off + 5];
+        off += 6;
+      } else if (kind === 6 && off + 18 <= bytes.length) {
+        ip = this.formatBytesToIPv6(bytes.subarray(off, off + 16));
+        port = (bytes[off + 16] << 8) | bytes[off + 17];
+        off += 18;
+      } else if (kind === 3 && off + 1 <= bytes.length) {
+        const hLen = bytes[off++];
+        ip = dec.decode(bytes.subarray(off, off + hLen));
+        port = (bytes[off + hLen] << 8) | bytes[off + hLen + 1];
+        off += hLen + 2;
+      } else {
+        break;
+      }
+      const isV6 = ip.includes(':');
+      const foundation = isV6 ? `200${i}` : `100${i}`;
+      const priority = isV6 ? 2122262783 - i : 2122260223 - i;
+      candLines.push(`a=candidate:${foundation} 1 udp ${priority} ${ip} ${port} typ host generation 0`);
+    }
+
+    const setup = isAnswer ? 'active' : 'actpass';
+    const sdp = [
+      'v=0',
+      'o=- 0 0 IN IP4 127.0.0.1',
+      's=-',
+      't=0 0',
+      'a=group:BUNDLE 0',
+      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+      'c=IN IP4 0.0.0.0',
+      `a=ice-ufrag:${u}`,
+      `a=ice-pwd:${p}`,
+      'a=ice-options:trickle',
+      `a=fingerprint:sha-256 ${f}`,
+      `a=setup:${setup}`,
+      'a=mid:0',
+      'a=sctp-port:5000',
+      'a=max-message-size:262144',
+      ...candLines,
+      '',
+    ].join('\r\n');
+    return { type: isAnswer ? 'answer' : 'offer', sdp };
+  }
+
+  public isBinaryPacket(bytes: Uint8Array): boolean {
+    return bytes.length >= 40 && bytes[0] === 0x50;
+  }
+
+  public isBinaryOffer(bytes: Uint8Array): boolean {
+    return this.isBinaryPacket(bytes) && (bytes[1] & 1) === 0;
+  }
+
+  public async createBinaryOffer(): Promise<Uint8Array> {
+    this.disconnect();
+    const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
+    this.pc = pc;
+    const dc = pc.createDataChannel('arcade', { ordered: true });
+    this.bindDataChannel(dc);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await this.waitForIceGathering(pc);
+    this.updateStatus({ mode: 'webrtc', connected: false, role: 'host', peerLabel: 'Broadcasting sound...' });
+    return this.encodeBinarySDP(pc.localDescription!);
+  }
+
+  public async acceptBinaryOffer(offerBytes: Uint8Array): Promise<Uint8Array> {
+    this.disconnect();
+    const offer = this.decodeBinarySDP(offerBytes);
+    const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
+    this.pc = pc;
+    pc.ondatachannel = (event) => {
+      this.bindDataChannel(event.channel);
+    };
+    await pc.setRemoteDescription(offer);
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    await this.waitForIceGathering(pc);
+    this.updateStatus({ mode: 'webrtc', connected: false, role: 'guest', peerLabel: 'Replying by sound...' });
+    return this.encodeBinarySDP(pc.localDescription!);
+  }
+
+  public async finalizeBinaryAnswer(answerBytes: Uint8Array): Promise<void> {
+    if (!this.pc) throw new Error('No active offer');
+    const answer = this.decodeBinarySDP(answerBytes);
+    await this.pc.setRemoteDescription(answer);
+  }
+
+  private hexFpToB64Url(hexColon: string): string {
+    const parts = hexColon.split(':');
+    let bin = '';
+    for (const h of parts) {
+      bin += String.fromCharCode(parseInt(h, 16));
+    }
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  private b64UrlToHexFp(b64u: string): string {
+    const b64 = b64u.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '==='.slice((b64.length + 3) % 4);
+    const bin = atob(padded);
+    const out: string[] = [];
+    for (let i = 0; i < bin.length; i++) {
+      out.push(bin.charCodeAt(i).toString(16).toUpperCase().padStart(2, '0'));
+    }
+    return out.join(':');
+  }
+
+  // Extract a valid PP2/PP1/base64 code even if wrapped in a full URL or chat message
+  public extractCodeFromText(raw: string): string {
+    const text = raw.trim();
+    if (!text) return '';
+    // Check for #pp=... invite link
+    const hashMatch = text.match(/#pp=([^\s&#]+)/);
+    if (hashMatch) {
+      try {
+        return decodeURIComponent(hashMatch[1]).trim();
+      } catch {
+        return hashMatch[1].trim();
+      }
+    }
+    // Check for embedded PP2: or PP1: token
+    const pp2Match = text.match(/PP2:[^\s]+/);
+    if (pp2Match) return pp2Match[0];
+    const pp1Match = text.match(/PP1:\{[^\n\r]+\}/);
+    if (pp1Match) return pp1Match[0];
+    return text;
+  }
+
+  public buildInviteLink(code: string): string | null {
+    if (typeof window === 'undefined') return null;
+    if (!window.location.protocol.startsWith('http')) return null;
+    return `${window.location.origin}${window.location.pathname}#pp=${encodeURIComponent(code)}`;
+  }
+
+  // Shrink verbose WebRTC SDP into an ultra-compact ~100-char string (PP2) for easy PC copy/paste & giant QR codes
+  private encodeSDP(desc: RTCSessionDescriptionInit): string {
+    const sdp = desc.sdp || '';
+    const lines = sdp.split(/\r?\n/);
+    let u = '';
+    let p = '';
+    let f = '';
+    const rawCands: Array<{ ip: string; port: string; score: number }> = [];
+    const seen = new Set<string>();
+
+    for (const ln of lines) {
+      if (ln.startsWith('a=ice-ufrag:')) u = ln.slice(12).trim();
+      else if (ln.startsWith('a=ice-pwd:')) p = ln.slice(10).trim();
+      else if (ln.startsWith('a=fingerprint:sha-256 ')) f = ln.slice(22).trim();
+      else if (ln.startsWith('a=candidate:') && / udp /i.test(ln) && / typ host/i.test(ln)) {
+        const tokens = ln.slice(12).trim().split(/\s+/);
+        const ip = tokens[4];
+        const port = tokens[5];
+        if (!ip || !port || ip === '0.0.0.0' || ip === '::') continue;
+        const pair = `${ip}:${port}`;
+        if (!seen.has(pair)) {
+          seen.add(pair);
+          rawCands.push({ ip, port, score: this.candidatePriorityScore(ip) });
+        }
+      }
+    }
+
+    rawCands.sort((a, b) => a.score - b.score);
+    const cands = rawCands.slice(0, 3).map((c) => `${c.ip}:${c.port}`);
+
+    if (u && p && f) {
+      const roleChar = desc.type === 'answer' ? 'a' : 'o';
+      const b64Fp = this.hexFpToB64Url(f);
+      return `PP2:${roleChar}|${u}|${p}|${b64Fp}|${cands.join(',')}`;
+    }
+
+    return btoa(JSON.stringify({ type: desc.type, sdp }));
+  }
+
+  private decodeSDP(rawCode: string): RTCSessionDescriptionInit {
+    const cleaned = this.extractCodeFromText(rawCode);
+
+    if (cleaned.startsWith('PP2:')) {
+      const body = cleaned.slice(4);
+      const parts = body.split('|');
+      if (parts.length < 4) throw new Error('Invalid PP2 code');
+      const [roleChar, u, p, b64Fp, candStr = ''] = parts;
+      if (!u || !p || !b64Fp) throw new Error('Incomplete PP2 code');
+      const f = this.b64UrlToHexFp(b64Fp);
+      const isAnswer = roleChar === 'a';
+      const setup = isAnswer ? 'active' : 'actpass';
+      const candLines = candStr
+        .split(',')
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .map((pair, i) => {
+          const lastColon = pair.lastIndexOf(':');
+          if (lastColon <= 0) return '';
+          const ip = pair.slice(0, lastColon);
+          const port = pair.slice(lastColon + 1);
+          const isV6 = ip.includes(':');
+          const foundation = isV6 ? `200${i}` : `100${i}`;
+          const priority = isV6 ? 2122262783 - i : 2122260223 - i;
+          return `a=candidate:${foundation} 1 udp ${priority} ${ip} ${port} typ host generation 0`;
+        })
+        .filter(Boolean);
+
+      const sdp = [
+        'v=0',
+        'o=- 0 0 IN IP4 127.0.0.1',
+        's=-',
+        't=0 0',
+        'a=group:BUNDLE 0',
+        'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+        'c=IN IP4 0.0.0.0',
+        `a=ice-ufrag:${u}`,
+        `a=ice-pwd:${p}`,
+        'a=ice-options:trickle',
+        `a=fingerprint:sha-256 ${f}`,
+        `a=setup:${setup}`,
+        'a=mid:0',
+        'a=sctp-port:5000',
+        'a=max-message-size:262144',
+        ...candLines,
+        '',
+      ].join('\r\n');
+      return { type: isAnswer ? 'answer' : 'offer', sdp };
+    }
+
+    if (cleaned.startsWith('PP1:')) {
+      const d = JSON.parse(cleaned.slice(4)) as CompactSDP;
+      if (!d.u || !d.p || !d.f) throw new Error('Invalid compact code');
+      const mid = d.m || '0';
+      const setup = d.s || (d.t === 'a' ? 'active' : 'actpass');
+      const candLines = (d.c || []).map((x) => `a=candidate:${x}`);
+      const sdp = [
+        'v=0',
+        'o=- 0 0 IN IP4 127.0.0.1',
+        's=-',
+        't=0 0',
+        `a=group:BUNDLE ${mid}`,
+        'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+        'c=IN IP4 0.0.0.0',
+        `a=ice-ufrag:${d.u}`,
+        `a=ice-pwd:${d.p}`,
+        'a=ice-options:trickle',
+        `a=fingerprint:sha-256 ${d.f}`,
+        `a=setup:${setup}`,
+        `a=mid:${mid}`,
+        'a=sctp-port:5000',
+        'a=max-message-size:262144',
+        ...candLines,
+        '',
+      ].join('\r\n');
+      return { type: d.t === 'a' ? 'answer' : 'offer', sdp };
+    }
+
+    // Legacy raw base64 fallback
     const parsed = JSON.parse(atob(cleaned));
     if (!parsed.type || !parsed.sdp) throw new Error('Invalid code');
     return parsed;
   }
 
-  // Mode 3: Optional Web Bluetooth scan/pair (supported in Chromium on Android/Desktop)
+  public isOfferCode(rawCode: string): boolean {
+    const c = this.extractCodeFromText(rawCode);
+    if (c.startsWith('PP2:')) {
+      return c.startsWith('PP2:o|');
+    }
+    if (c.startsWith('PP1:')) {
+      return c.includes('"t":"o"');
+    }
+    try {
+      const p = JSON.parse(atob(c));
+      return p.type === 'offer';
+    } catch {
+      return false;
+    }
+  }
+
+  // Mode 3: Optional Web Bluetooth scan/pair
   public async scanBluetoothDevice(): Promise<{ ok: boolean; name?: string; error?: string }> {
     const nav = navigator as unknown as {
       bluetooth?: {

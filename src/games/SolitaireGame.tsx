@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
-import { RotateCcw, Play, Trophy, Undo2 } from 'lucide-react';
+import { RotateCcw, Play, Sparkles, Undo2 } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { CardRenderer, SuitIcon, type CardSuit, type SolitaireCard } from '../components/CardRenderer';
-import { VictoryOverlay } from '../components/VictoryOverlay';
+import { SolitaireCascade } from '../components/SolitaireCascade';
+import { useCardFlight } from '../hooks/useCardFlight';
 
 export type { CardSuit, SolitaireCard };
 
@@ -91,6 +92,17 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
     colIndex?: number;
     cardIndex?: number;
   } | null>(null);
+  const [dealEpoch, setDealEpoch] = useState(0);
+  const [autoFinishing, setAutoFinishing] = useState(false);
+  const noProgressRef = useRef(0);
+  const chimeStepRef = useRef(0);
+  const autoSuppressedRef = useRef(false);
+  const { flyClone, hiddenIds, clearHidden } = useCardFlight();
+
+  const allTableauFaceUp = gameState.tableau.every((col) => col.every((c) => c.faceUp));
+  const totalFoundationCards = gameState.foundations.reduce((sum, pile) => sum + pile.length, 0);
+  const canOfferAutoFinish =
+    !gameState.isWon && !autoFinishing && allTableauFaceUp && totalFoundationCards < 52;
 
   useEffect(() => {
     if (gameState.isWon) return;
@@ -109,14 +121,47 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
 
   useEffect(() => {
     if (!gameState.isWon) {
-      const total = gameState.foundations.reduce((sum, pile) => sum + pile.length, 0);
-      if (total === 52) {
-        // VictoryOverlay plays sparkling harpsichord fanfare on mount
+      if (totalFoundationCards === 52) {
+        setAutoFinishing(false);
+        // SolitaireCascade plays victory fanfare on mount
         recordGameStats('solitaire', gameState.score + 500, true);
         setGameState((prev) => ({ ...prev, isWon: true }));
       }
     }
-  }, [gameState.foundations, gameState.isWon, gameState.score]);
+  }, [totalFoundationCards, gameState.isWon, gameState.score]);
+
+  const handleStartAutoFinish = useCallback(() => {
+    if (gameState.isWon || !allTableauFaceUp) return;
+    autoSuppressedRef.current = false;
+    noProgressRef.current = 0;
+    chimeStepRef.current = 0;
+    setSelectedCard(null);
+    setAutoFinishing(true);
+  }, [gameState.isWon, allTableauFaceUp]);
+
+  // Automatically trigger auto-finish the instant every face-down card under the tableau
+  // columns is revealed — even if cards remain in Stock or Waste.
+  useEffect(() => {
+    if (
+      gameState.isWon ||
+      autoFinishing ||
+      autoSuppressedRef.current ||
+      !allTableauFaceUp ||
+      totalFoundationCards >= 52
+    ) {
+      return;
+    }
+    const startTimer = setTimeout(() => {
+      handleStartAutoFinish();
+    }, 320);
+    return () => clearTimeout(startTimer);
+  }, [
+    gameState.isWon,
+    autoFinishing,
+    allTableauFaceUp,
+    totalFoundationCards,
+    handleStartAutoFinish,
+  ]);
 
   const pushHistory = useCallback(() => {
     setHistory((prev) => [...prev.slice(-19), JSON.parse(JSON.stringify(gameState))]);
@@ -125,6 +170,9 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
   const handleUndo = () => {
     if (history.length === 0) return;
     soundFx.playCardFlip();
+    clearHidden();
+    setAutoFinishing(false);
+    autoSuppressedRef.current = true;
     const prev = history[history.length - 1];
     setHistory((h) => h.slice(0, -1));
     setGameState(prev);
@@ -132,9 +180,22 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
   };
 
   const handleDrawStock = () => {
+    if (autoFinishing) return;
+    autoSuppressedRef.current = false;
     soundFx.playCardFlip();
     pushHistory();
     setSelectedCard(null);
+    if (gameState.stock.length > 0) {
+      const topStock = gameState.stock[gameState.stock.length - 1];
+      const stockEl = document.querySelector('[data-card-slot="stock"]') as HTMLElement | null;
+      flyClone({
+        fromEl: stockEl,
+        toSelector: '[data-card-slot="waste"]',
+        flip: true,
+        durationMs: 260,
+        cardId: topStock.id,
+      });
+    }
 
     setGameState((prev) => {
       if (prev.stock.length === 0) {
@@ -176,6 +237,13 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
       if (canMoveToFoundation(card, fIdx, gameState.foundations)) {
         pushHistory();
         soundFx.playCardPlace();
+        const cardEl = document.querySelector(`[data-card-id="${card.id}"]`) as HTMLElement | null;
+        flyClone({
+          fromEl: cardEl,
+          toSelector: `[data-card-slot="foundation-${fIdx}"]`,
+          durationMs: 280,
+          cardId: card.id,
+        });
         setGameState((prev) => {
           const foundations = prev.foundations.map((f, i) => (i === fIdx ? [...f, card] : [...f]));
           let waste = [...prev.waste];
@@ -212,6 +280,13 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
     if (!selectedCard) return;
     pushHistory();
     soundFx.playCardPlace();
+    const cardEl = document.querySelector(`[data-card-id="${selectedCard.card.id}"]`) as HTMLElement | null;
+    flyClone({
+      fromEl: cardEl,
+      toSelector: `[data-card-slot="tableau-${targetColIdx}"]`,
+      durationMs: 260,
+      cardId: selectedCard.card.id,
+    });
 
     setGameState((prev) => {
       let movingCards: SolitaireCard[] = [];
@@ -338,6 +413,13 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
       }
       pushHistory();
       soundFx.playCardPlace();
+      const cardEl = document.querySelector(`[data-card-id="${selectedCard.card.id}"]`) as HTMLElement | null;
+      flyClone({
+        fromEl: cardEl,
+        toSelector: `[data-card-slot="foundation-${fIdx}"]`,
+        durationMs: 280,
+        cardId: selectedCard.card.id,
+      });
       setGameState((prev) => {
         let waste = [...prev.waste];
         const tableau = prev.tableau.map((c) => [...c]);
@@ -376,10 +458,186 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
     }
   };
 
+  // Smart Auto-Finish cascade loop: flies every remaining card home in ascending A→K order
+  // (preferring exposed legal moves first, cycling Stock/Waste, then smoothly sweeping any
+  // remaining cards directly onto their matching Foundations so the game always finishes cleanly).
+  useEffect(() => {
+    if (!autoFinishing || gameState.isWon) return;
+
+    const timer = setTimeout(() => {
+      type Candidate = {
+        card: SolitaireCard;
+        source: 'waste' | 'tableau' | 'stock';
+        colIdx?: number;
+        cardIdx?: number;
+        fIdx: number;
+      };
+
+      const targetFoundationIndexFor = (card: SolitaireCard, foundations: SolitaireCard[][]): number => {
+        // First match an existing pile of the same suit
+        for (let i = 0; i < 4; i++) {
+          const pile = foundations[i];
+          if (pile.length > 0 && pile[0].suit === card.suit) {
+            return pile[pile.length - 1].value + 1 === card.value ? i : -1;
+          }
+        }
+        // Otherwise an Ace may claim the first empty foundation slot
+        if (card.value === 1) {
+          return foundations.findIndex((p) => p.length === 0);
+        }
+        return -1;
+      };
+
+      let best: Candidate | null = null;
+
+      // 1) Prefer exposed legal moves from Waste or Tableau tops (lowest rank first)
+      if (gameState.waste.length > 0) {
+        const wCard = gameState.waste[gameState.waste.length - 1];
+        const fIdx = targetFoundationIndexFor(wCard, gameState.foundations);
+        if (fIdx !== -1) {
+          best = { card: wCard, source: 'waste', fIdx };
+        }
+      }
+
+      for (let colIdx = 0; colIdx < gameState.tableau.length; colIdx++) {
+        const col = gameState.tableau[colIdx];
+        if (col.length === 0) continue;
+        const tCard = col[col.length - 1];
+        if (!tCard.faceUp) continue;
+        const fIdx = targetFoundationIndexFor(tCard, gameState.foundations);
+        if (fIdx !== -1 && (!best || tCard.value < best.card.value)) {
+          best = { card: tCard, source: 'tableau', colIdx, cardIdx: col.length - 1, fIdx };
+        }
+      }
+
+      // 2) If no exposed top card can advance, cycle Stock/Waste once before sweeping buried cards
+      const maxStockCycles = gameState.stock.length + gameState.waste.length + 1;
+      if (!best && (gameState.stock.length > 0 || gameState.waste.length > 0) && noProgressRef.current < maxStockCycles) {
+        noProgressRef.current += 1;
+        soundFx.playCardFlip();
+        if (gameState.stock.length > 0) {
+          const topStock = gameState.stock[gameState.stock.length - 1];
+          const stockEl = document.querySelector('[data-card-slot="stock"]') as HTMLElement | null;
+          flyClone({
+            fromEl: stockEl,
+            toSelector: '[data-card-slot="waste"]',
+            flip: true,
+            durationMs: 140,
+            cardId: topStock.id,
+          });
+        }
+        setGameState((prev) => {
+          if (prev.stock.length === 0) {
+            const newStock = prev.waste.map((c) => ({ ...c, faceUp: false })).reverse();
+            return { ...prev, stock: newStock, waste: [], moves: prev.moves + 1 };
+          }
+          const stock = [...prev.stock];
+          const drawn = { ...stock.pop()!, faceUp: true };
+          return {
+            ...prev,
+            stock,
+            waste: [...prev.waste, drawn],
+            moves: prev.moves + 1,
+          };
+        });
+        return;
+      }
+
+      // 3) Guaranteed ascending A→K sweep across all remaining face-up tableau/waste/stock cards
+      if (!best) {
+        const searchAll = (cards: SolitaireCard[], source: 'waste' | 'stock') => {
+          for (let i = 0; i < cards.length; i++) {
+            const c = cards[i];
+            const fIdx = targetFoundationIndexFor(c, gameState.foundations);
+            if (fIdx !== -1 && (!best || c.value < best.card.value)) {
+              best = { card: c, source, cardIdx: i, fIdx };
+            }
+          }
+        };
+
+        searchAll(gameState.waste, 'waste');
+        searchAll(gameState.stock, 'stock');
+
+        for (let colIdx = 0; colIdx < gameState.tableau.length; colIdx++) {
+          const col = gameState.tableau[colIdx];
+          for (let cardIdx = 0; cardIdx < col.length; cardIdx++) {
+            const c = col[cardIdx];
+            const fIdx = targetFoundationIndexFor(c, gameState.foundations);
+            if (fIdx !== -1 && (!best || c.value < best.card.value)) {
+              best = { card: c, source: 'tableau', colIdx, cardIdx, fIdx };
+            }
+          }
+        }
+      }
+
+      if (best) {
+        const move: Candidate = best;
+        noProgressRef.current = 0;
+        const step = chimeStepRef.current++;
+        soundFx.playBeep(440 + Math.min(24, step) * 28, 0.05, 'triangle');
+
+        const fromEl =
+          move.source === 'stock'
+            ? (document.querySelector('[data-card-slot="stock"]') as HTMLElement | null)
+            : (document.querySelector(`[data-card-id="${move.card.id}"]`) as HTMLElement | null) ??
+              (move.source === 'waste'
+                ? (document.querySelector('[data-card-slot="waste"]') as HTMLElement | null)
+                : null);
+
+        flyClone({
+          fromEl,
+          toSelector: `[data-card-slot="foundation-${move.fIdx}"]`,
+          flip: move.source === 'stock',
+          durationMs: 210,
+          cardId: move.card.id,
+        });
+
+        setGameState((prev) => {
+          const settledCard = { ...move.card, faceUp: true };
+          const foundations = prev.foundations.map((f, i) =>
+            i === move.fIdx ? [...f, settledCard] : [...f]
+          );
+          let waste = [...prev.waste];
+          let stock = [...prev.stock];
+          const tableau = prev.tableau.map((col) => [...col]);
+
+          if (move.source === 'waste') {
+            waste = waste.filter((c) => c.id !== move.card.id);
+          } else if (move.source === 'stock') {
+            stock = stock.filter((c) => c.id !== move.card.id);
+          } else if (move.source === 'tableau' && move.colIdx !== undefined) {
+            tableau[move.colIdx] = tableau[move.colIdx].filter((c) => c.id !== move.card.id);
+          }
+
+          return {
+            ...prev,
+            foundations,
+            waste,
+            stock,
+            tableau,
+            score: prev.score + 10,
+            moves: prev.moves + 1,
+          };
+        });
+        return;
+      }
+
+      setAutoFinishing(false);
+    }, 95);
+
+    return () => clearTimeout(timer);
+  }, [autoFinishing, gameState, flyClone]);
+
   const handleNewGame = () => {
     soundFx.playBeep(440, 0.1);
+    clearHidden();
+    setAutoFinishing(false);
+    autoSuppressedRef.current = false;
+    noProgressRef.current = 0;
+    chimeStepRef.current = 0;
     setHistory([]);
     setSelectedCard(null);
+    setDealEpoch((n) => n + 1);
     setGameState(dealNewGame());
   };
 
@@ -419,6 +677,21 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
             <Undo2 className="w-3.5 h-3.5" />
             <span>{ar ? 'تراجع' : 'Undo'} ({history.length})</span>
           </button>
+          {canOfferAutoFinish && (
+            <button
+              type="button"
+              onClick={handleStartAutoFinish}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-black shadow-md transition-transform hover:scale-105 active:scale-95 animate-pulse"
+              style={{
+                background: 'linear-gradient(135deg, #f59e0b, #eab308)',
+                color: '#1e1b18',
+                boxShadow: '0 0 14px rgba(245, 158, 11, 0.55)',
+              }}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>{ar ? 'إكمال تلقائي' : 'Auto-Finish'}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-4 tabular-nums">
@@ -439,21 +712,29 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
 
       {/* Top Table Row (always LTR for classic card layout) */}
       <div className="grid grid-cols-7 gap-1.5 sm:gap-2.5" dir="ltr">
-        {/* Stock */}
+        {/* Stock with physical deck thickness */}
         <div className="flex flex-col items-center">
           <button
             type="button"
+            data-card-slot="stock"
             onClick={handleDrawStock}
             aria-label={ar ? 'سحب ورقة' : 'Draw stock card'}
-            className={`w-full aspect-[100/134] max-w-[92px] rounded-md flex flex-col items-center justify-center transition active:scale-95 ${
+            className={`relative w-full aspect-[100/134] max-w-[92px] rounded-md flex flex-col items-center justify-center transition-transform duration-150 hover:-translate-y-0.5 active:scale-95 ${
               gameState.stock.length > 0
-                ? 'card-back-pattern shadow-md cursor-pointer'
+                ? 'card-back-pattern cursor-pointer'
                 : 'border-2 border-dashed cursor-pointer'
             }`}
             style={
               gameState.stock.length === 0
                 ? { borderColor: 'var(--arcade-border)', color: 'var(--arcade-muted)' }
-                : undefined
+                : {
+                    boxShadow:
+                      gameState.stock.length > 10
+                        ? '0 2px 0 #1e293b, 0 4px 0 #cbd5e1, 0 6px 0 #1e293b, 0 10px 16px -4px rgba(0,0,0,0.45)'
+                        : gameState.stock.length > 3
+                          ? '0 2px 0 #1e293b, 0 4px 0 #cbd5e1, 0 8px 14px -4px rgba(0,0,0,0.4)'
+                          : '0 4px 10px -2px rgba(0,0,0,0.35)',
+                  }
             }
           >
             {gameState.stock.length > 0 ? (
@@ -472,14 +753,21 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
 
         {/* Waste */}
         <div className="flex flex-col items-center">
-          <div className="w-full aspect-[100/134] max-w-[92px]">
+          <div data-card-slot="waste" className="w-full aspect-[100/134] max-w-[92px]">
             {gameState.waste.length > 0 ? (
-              <CardRenderer
-                card={gameState.waste[gameState.waste.length - 1]}
-                compact
-                selected={selectedCard?.source === 'waste'}
-                onClick={handleWasteClick}
-              />
+              <div
+                key={gameState.waste[gameState.waste.length - 1].id}
+                data-card-id={gameState.waste[gameState.waste.length - 1].id}
+                style={{ visibility: hiddenIds.has(gameState.waste[gameState.waste.length - 1].id) ? 'hidden' : 'visible' }}
+                className="w-full h-full"
+              >
+                <CardRenderer
+                  card={gameState.waste[gameState.waste.length - 1]}
+                  compact
+                  selected={selectedCard?.source === 'waste'}
+                  onClick={handleWasteClick}
+                />
+              </div>
             ) : (
               <div
                 className="w-full h-full rounded-md border-2 border-dashed flex items-center justify-center text-xs arcade-muted"
@@ -498,18 +786,36 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
         {gameState.foundations.map((pile, fIdx) => {
           const top = pile.length > 0 ? pile[pile.length - 1] : null;
           const suitHint = FOUNDATION_SUITS[fIdx];
+          const isTopHidden = top ? hiddenIds.has(top.id) : false;
+          const visibleUnderCard = isTopHidden
+            ? [...pile.slice(0, -1)].reverse().find((c) => !hiddenIds.has(c.id)) ?? null
+            : null;
           return (
             <div key={fIdx} className="flex flex-col items-center">
               <div
+                data-card-slot={`foundation-${fIdx}`}
                 onClick={() => handleFoundationClick(fIdx)}
-                className="w-full aspect-[100/134] max-w-[92px] cursor-pointer"
+                className="relative w-full aspect-[100/134] max-w-[92px] cursor-pointer"
               >
+                {/* Keep topmost settled card visible underneath while new cards fly in */}
+                {visibleUnderCard && (
+                  <div className="absolute inset-0 w-full h-full">
+                    <CardRenderer card={visibleUnderCard} compact staticView />
+                  </div>
+                )}
                 {top ? (
-                  <CardRenderer
-                    card={top}
-                    compact
-                    selected={selectedCard?.source === 'foundation' && selectedCard.colIndex === fIdx}
-                  />
+                  <div
+                    key={top.id}
+                    data-card-id={top.id}
+                    style={{ visibility: isTopHidden ? 'hidden' : 'visible' }}
+                    className="relative w-full h-full"
+                  >
+                    <CardRenderer
+                      card={top}
+                      compact
+                      selected={selectedCard?.source === 'foundation' && selectedCard.colIndex === fIdx}
+                    />
+                  </div>
                 ) : (
                   <div
                     className="w-full h-full rounded-md border-2 border-dashed flex flex-col items-center justify-center gap-0.5 transition hover:border-[var(--arcade-primary)]"
@@ -542,6 +848,7 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
           return (
             <div
               key={colIdx}
+              data-card-slot={`tableau-${colIdx}`}
               onClick={() => handleTableauClick(colIdx)}
               className="flex flex-col items-center rounded p-0.5"
               style={{ minHeight: `${colHeight}px` }}
@@ -565,13 +872,15 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
 
                     return (
                       <div
-                        key={card.id}
+                        key={`${card.id}-${dealEpoch}`}
+                        data-card-id={card.id}
                         style={{
                           position: 'absolute',
                           top: `${topPx}px`,
                           left: 0,
                           right: 0,
                           zIndex: cardIdx + 1,
+                          visibility: hiddenIds.has(card.id) ? 'hidden' : 'visible',
                         }}
                         className="w-full aspect-[100/134]"
                       >
@@ -579,6 +888,7 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
                           card={card}
                           compact
                           selected={isSelected}
+                          dealDelayMs={dealEpoch > 0 ? Math.min(240, colIdx * 28 + cardIdx * 16) : undefined}
                           onClick={(e) => {
                             e.stopPropagation();
                             handleTableauClick(colIdx, cardIdx);
@@ -601,15 +911,14 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
           : 'Tap a card to auto-send to a Foundation (A→K), or select it and tap a target column (alternating color, descending rank).'}
       </div>
 
-      {/* Victory Celebration */}
+      {/* Classic Bouncing-Card Waterfall Victory Celebration */}
       {gameState.isWon && (
-        <VictoryOverlay
-          gameId="solitaire"
-          headline={ar ? 'مبروك! ♠♥♦♣' : 'VICTORY! ♠♥♦♣'}
+        <SolitaireCascade
           score={gameState.score}
-          subline={`${gameState.moves} ↻ · ${formatTime(gameState.elapsedSeconds)}`}
+          moves={gameState.moves}
+          timeText={formatTime(gameState.elapsedSeconds)}
+          ar={ar}
           onReplay={handleNewGame}
-          replayLabel={ar ? 'لعبة جديدة' : 'Play Again'}
         />
       )}
     </div>

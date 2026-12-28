@@ -6,7 +6,7 @@ import {
   Play,
   RotateCcw,
   Trophy,
-  Bluetooth,
+  Wifi,
   ChevronLeft,
   ChevronRight,
   HelpCircle,
@@ -158,7 +158,7 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
                 title="2P"
                 aria-label="2P Offline Link"
               >
-                <Bluetooth className="w-3.5 h-3.5" />
+                <Wifi className="w-3.5 h-3.5" />
                 <span>2P</span>
               </button>
             )}
@@ -377,7 +377,7 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
       </div>
 
       {/* Quick-Launch ALL Games Mini-Dock — fits cleanly on 1 screen, NO scroll! */}
-      <div className="grid grid-cols-4 sm:grid-cols-9 gap-2 sm:gap-2.5">
+      <div className="grid grid-cols-4 sm:grid-cols-10 gap-2 sm:gap-2.5">
         {filteredGames.map((game, idx) => {
           const isActive = idx === safeIdx;
           const isSaved = savedGames[game.id];

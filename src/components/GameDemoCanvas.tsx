@@ -922,5 +922,125 @@ function renderDemo(
       }
       break;
     }
+
+    case 'crowd_rush': {
+      const phase = t % 4.0;
+      // 3D bridge
+      ctx.fillStyle = '#334155';
+      ctx.beginPath();
+      ctx.moveTo(118, 22);
+      ctx.lineTo(202, 22);
+      ctx.lineTo(290, 185);
+      ctx.lineTo(30, 185);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([12, 12]);
+      ctx.lineDashOffset = -(t * 70);
+      ctx.beginPath();
+      ctx.moveTo(160, 26);
+      ctx.lineTo(160, 180);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Gates sliding down
+      const gp = (phase % 2.4) / 2.4;
+      const gy = 38 + gp * 112;
+      const gw = 44 + gp * 42;
+      const gh = 24 + gp * 16;
+      // Green x2 left
+      roundRect(ctx, 154 - gw, gy, gw, gh, 6);
+      ctx.fillStyle = 'rgba(34,197,94,0.48)';
+      ctx.fill();
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = `900 ${Math.round(13 + gp * 7)}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('×2', 154 - gw / 2, gy + gh / 2);
+      // Red -4 right
+      roundRect(ctx, 166, gy, gw, gh, 6);
+      ctx.fillStyle = 'rgba(239,68,68,0.48)';
+      ctx.fill();
+      ctx.strokeStyle = '#fb7185';
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.fillText('-4', 166 + gw / 2, gy + gh / 2);
+
+      // Squad gliding toward ×2 gate
+      const sx = 160 - Math.sin(Math.min(1, gp * 1.4) * Math.PI * 0.5) * 46;
+      const count = gp > 0.7 ? 5 : 3;
+      for (let i = 0; i < count; i++) {
+        const ox = (i - (count - 1) / 2) * 14;
+        const oy = (i % 2) * 9;
+        ctx.fillStyle = i === 0 ? '#facc15' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(sx + ox, 156 + oy, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+      // Blaster bolts
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      ctx.ellipse(sx, 118 - ((t * 140) % 60), 3, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'oracle_runes': {
+      const phase = t % 4.0;
+      ctx.fillStyle = '#1e1e24';
+      ctx.fillRect(0, 0, 320, 200);
+      // Stone floor & pillars
+      ctx.fillStyle = '#b99f54';
+      ctx.fillRect(20, 146, 280, 26);
+      ctx.fillRect(20, 26, 24, 146);
+      ctx.fillRect(276, 26, 24, 146);
+      // Pillar to climb over
+      ctx.fillRect(130, 86, 28, 60);
+      // Blue toggle gate
+      const gateOpen = phase > 2.4;
+      if (!gateOpen) {
+        ctx.fillStyle = '#2563eb';
+        ctx.fillRect(200, 146, 36, 26);
+        ctx.strokeStyle = '#93c5fd';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(200, 146, 36, 26);
+      } else {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(200, 146, 36, 26);
+        ctx.setLineDash([]);
+      }
+      // Violet marble block moving with Marcus
+      const mx = phase < 1.2 ? 96 : phase < 2.4 ? 102 + ((phase - 1.2) / 1.2) * 28 : 102;
+      const my = phase < 1.2 ? 114 : 114;
+      ctx.fillStyle = '#8b5cf6';
+      ctx.fillRect(mx, my, 32, 32);
+      ctx.strokeStyle = '#ede9fe';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(mx, my, 32, 32);
+      // Marcus
+      const px = phase < 2.4 ? 70 + (phase / 2.4) * 110 : 180 + ((phase - 2.4) / 1.6) * 80;
+      const py = phase < 2.4 ? 128 : 128;
+      ctx.fillStyle = '#fde68a';
+      ctx.beginPath();
+      ctx.arc(px, py - 10, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(px - 7, py - 3, 14, 21);
+      // Exit doorway
+      ctx.fillStyle = '#090806';
+      ctx.fillRect(244, 114, 22, 32);
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(244, 114, 22, 32);
+      break;
+    }
   }
 }

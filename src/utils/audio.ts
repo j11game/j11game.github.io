@@ -448,6 +448,29 @@ class SoundSynthesizer {
           [1318, 360, 'sine', 0.48, 0.14],
         ]);
         break;
+      case 'crowd_rush':
+        // Victorious squad rush boss takedown fanfare
+        this.playExplosion();
+        seq([
+          [392, 0, 'sawtooth', 0.12, 0.1],
+          [523, 85, 'triangle', 0.14, 0.16],
+          [659, 170, 'triangle', 0.14, 0.16],
+          [784, 255, 'sawtooth', 0.18, 0.11],
+          [1046, 345, 'triangle', 0.55, 0.18],
+          [1568, 410, 'sine', 0.5, 0.13],
+        ]);
+        break;
+      case 'oracle_runes':
+        // Ancient temple discovery harp & brass fanfare
+        seq([
+          [392, 0, 'triangle', 0.25, 0.14],
+          [493.88, 95, 'triangle', 0.25, 0.14],
+          [587.33, 190, 'triangle', 0.28, 0.15],
+          [783.99, 290, 'sine', 0.45, 0.16],
+          [987.77, 390, 'triangle', 0.55, 0.16],
+          [1174.66, 480, 'sine', 0.65, 0.15],
+        ]);
+        break;
       default:
         this.playVictory();
     }

@@ -47,13 +47,28 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/assets/aistudio/**'],
+          globIgnores: ['**/assets/aistudio/**', 'version.json'],
+          cleanupOutdatedCaches: true,
         },
         devOptions: {
           enabled: false,
           type: 'module',
         },
       }),
+      // Writes a ~30-byte dist/version.json on every production build so clients
+      // check for newly published games using almost zero bandwidth.
+      {
+        name: 'emit-tiny-version-json',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          if (fs.existsSync(distDir)) {
+            const stamp = new Date().toISOString().replace(/[-:TZ.]/g, '').slice(0, 14);
+            fs.writeFileSync(path.join(distDir, 'version.json'), JSON.stringify({ v: stamp }) + '\n', 'utf8');
+          }
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

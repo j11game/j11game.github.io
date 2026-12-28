@@ -823,5 +823,65 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
         </g>
       );
     }
+
+    case 'crowd_rush': {
+      return (
+        <g>
+          {/* Horizon glow */}
+          <rect x="0" y="0" width="120" height="46" fill="#0ea5e9" opacity="0.22" />
+          {/* 3D bridge trapezoid */}
+          <polygon points="40,30 80,30 116,120 4,120" fill="#334155" />
+          <line x1="60" y1="34" x2="60" y2="116" stroke="#ffffff" strokeWidth="2.5" strokeDasharray="8 8" opacity="0.32" />
+          {/* Left green ×2 gate */}
+          <rect x="14" y="42" width="42" height="32" rx="6" fill="rgba(34,197,94,0.45)" stroke="#4ade80" strokeWidth="2.2" />
+          <text x="35" y="64" textAnchor="middle" fontSize="18" fontWeight="900" fill="#fff" fontFamily="system-ui, sans-serif">×2</text>
+          {/* Right red -4 gate */}
+          <rect x="64" y="42" width="42" height="32" rx="6" fill="rgba(239,68,68,0.48)" stroke="#fb7185" strokeWidth="2.2" />
+          <text x="85" y="64" textAnchor="middle" fontSize="18" fontWeight="900" fill="#fff" fontFamily="system-ui, sans-serif">-4</text>
+          {/* Squad of sculpted blue soldiers */}
+          {[[60, 92, 8, '#facc15'], [45, 98, 7, '#38bdf8'], [75, 98, 7, '#38bdf8'], [53, 108, 7, '#38bdf8'], [67, 108, 7, '#38bdf8']].map(([cx, cy, r, col], i) => (
+            <g key={i}>
+              <circle cx={cx as number} cy={cy as number} r={r as number} fill={col as string} stroke="#e0f2fe" strokeWidth="1.4" />
+              <rect x={(cx as number) - 3.5} y={(cy as number) - 2} width="7" height="2.6" fill="#0f172a" />
+            </g>
+          ))}
+          {/* Blaster bolts flying up */}
+          <ellipse cx="60" cy="80" rx="2.2" ry="5" fill="#fef08a" />
+          <ellipse cx="48" cy="84" rx="2" ry="4.5" fill="#38bdf8" />
+        </g>
+      );
+    }
+
+    case 'oracle_runes': {
+      return (
+        <g>
+          {/* Cavern slate background */}
+          <rect x="0" y="0" width="120" height="120" fill="#1e1e24" />
+          {/* Left & Right fluted gold columns */}
+          <rect x="4" y="6" width="12" height="108" fill="#c9b468" stroke="#5c4d24" strokeWidth="1.5" />
+          <rect x="104" y="6" width="12" height="108" fill="#c9b468" stroke="#5c4d24" strokeWidth="1.5" />
+          <line x1="8" y1="8" x2="8" y2="112" stroke="#5c4d24" strokeWidth="1.2" opacity="0.6" />
+          <line x1="12" y1="8" x2="12" y2="112" stroke="#fef3c7" strokeWidth="1.1" opacity="0.6" />
+          <line x1="108" y1="8" x2="108" y2="112" stroke="#5c4d24" strokeWidth="1.2" opacity="0.6" />
+          <line x1="112" y1="8" x2="112" y2="112" stroke="#fef3c7" strokeWidth="1.1" opacity="0.6" />
+          {/* Stone floor */}
+          <rect x="16" y="88" width="88" height="22" fill="#a58b43" stroke="#5c4d24" strokeWidth="1.5" />
+          {/* Violet marble blocks */}
+          <rect x="64" y="66" width="22" height="22" rx="2" fill="#8b5cf6" stroke="#ede9fe" strokeWidth="1.5" />
+          <rect x="86" y="66" width="18" height="22" rx="2" fill="#7c3aed" stroke="#ede9fe" strokeWidth="1.5" />
+          <rect x="86" y="44" width="18" height="22" rx="2" fill="#a78bfa" stroke="#ede9fe" strokeWidth="1.5" />
+          {/* Blue rune gate block */}
+          <rect x="20" y="66" width="22" height="22" rx="2" fill="#2563eb" stroke="#93c5fd" strokeWidth="1.6" />
+          <line x1="23" y1="69" x2="39" y2="85" stroke="#dbeafe" strokeWidth="1.8" />
+          <line x1="39" y1="69" x2="23" y2="85" stroke="#dbeafe" strokeWidth="1.8" />
+          {/* Marcus white toga silhouette */}
+          <circle cx="52" cy="60" r="6" fill="#fde68a" />
+          <path d="M46,66 L58,66 L61,84 L43,84 Z" fill="#f8fafc" stroke="#94a3b8" strokeWidth="1" />
+          <path d="M47,68 L57,80" stroke="#f59e0b" strokeWidth="1.8" />
+          {/* Glowing Exit doorway */}
+          <rect x="84" y="92" width="14" height="16" rx="1" fill="#090806" stroke="#facc15" strokeWidth="1.8" />
+        </g>
+      );
+    }
   }
 }

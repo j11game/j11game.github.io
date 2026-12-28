@@ -16,7 +16,9 @@ export type ArcadeGameId =
   | 'snake'
   | 'minesweeper'
   | 'xo'
-  | 'uno';
+  | 'uno'
+  | 'crowd_rush'
+  | 'oracle_runes';
 
 export type RetroTheme = 'botanical' | 'alabaster' | 'obsidian' | 'terracotta';
 export type Language = 'en' | 'ar';
@@ -52,6 +54,34 @@ export const ARCADE_GAMES: GameMetadata[] = [
     descriptionEn: 'Isometric 3D block stacker with live directional lighting, slicing physics, and perfect combo glow.',
     controlsInfoAr: 'المس الشاشة أو اضغط المسافة لإسقاط الطبقة في مكانها.',
     controlsInfoEn: 'Tap anywhere or press Space to drop each sliding slab.',
+  },
+  {
+    id: 'crowd_rush',
+    titleAr: 'هجوم الجيش ×2',
+    titleEn: 'Squad Rush ×2',
+    category: 'arcade',
+    categoryAr: 'أكشن ومهارة',
+    categoryEn: 'Arcade',
+    iconGlyph: '×2',
+    isNew: true,
+    descriptionAr: 'اركض واضرب جيشك عبر بوابات ×2 و+10، أطلق النار على بوابات السالب، طوّر الرشاش واهزم الوحش العملاق!',
+    descriptionEn: 'Run through ×2 and +10 math gates, shoot negative gates green, upgrade your blaster, and crush the giant boss!',
+    controlsInfoAr: 'اسحب يميناً ويساراً بالإصبع أو الماوس أو بالأسهم ◄ ►.',
+    controlsInfoEn: 'Drag left/right with touch or mouse, or use arrow keys.',
+  },
+  {
+    id: 'oracle_runes',
+    titleAr: 'معبد الرموز الغامضة',
+    titleEn: 'Oracle of Runes',
+    category: 'puzzle',
+    categoryAr: 'ألغاز وذكاء',
+    categoryEn: 'Puzzles',
+    iconGlyph: '⛨',
+    isNew: true,
+    descriptionAr: 'اللعبة الكلاسيكية النادرة! احمل كتل الرخام البنفسجي لبناء السلالم، اضغط المفتاح لفتح البوابات الزرقاء والوصول للباب عبر 8 مراحل. الحل يُفتح بعد 10 محاولات.',
+    descriptionEn: 'Classic 1996 Soleau chamber puzzle! Lift and stack violet marble blocks, flip rune switches to toggle blue gates, and reach the golden doorway across 8 chambers.',
+    controlsInfoAr: 'الأسهم ◄ ► للمشي والتسلّق، والمسافة / ↑ لرفع أو وضع الرخامة.',
+    controlsInfoEn: 'Arrows ◄ ► to walk & climb, Space / ↑ to lift or drop marble blocks.',
   },
   {
     id: 'game2048',

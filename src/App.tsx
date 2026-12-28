@@ -10,8 +10,9 @@ import { ArcadeLobby } from './components/ArcadeLobby';
 import { BluetoothConnector } from './components/BluetoothConnector';
 import { OfflineShareModal } from './components/OfflineShareModal';
 import { soundFx } from './utils/audio';
-import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, Pause, RotateCcw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, Pause, RotateCcw, RefreshCw } from 'lucide-react';
 import { translations } from './utils/i18n';
+import { checkForLightweightUpdate, applyPendingUpdate } from './utils/autoUpdate';
 
 const GameDemoCanvas = lazy(() => import('./components/GameDemoCanvas').then((m) => ({ default: m.GameDemoCanvas })));
 
@@ -34,6 +35,8 @@ const CheckersGame = lazy(() => import('./games/CheckersGame').then((m) => ({ de
 const Connect4Game = lazy(() => import('./games/Connect4Game').then((m) => ({ default: m.Connect4Game })));
 const TicTacToeGame = lazy(() => import('./games/TicTacToeGame').then((m) => ({ default: m.TicTacToeGame })));
 const UnoGame = lazy(() => import('./games/UnoGame').then((m) => ({ default: m.UnoGame })));
+const CrowdRushGame = lazy(() => import('./games/CrowdRushGame').then((m) => ({ default: m.CrowdRushGame })));
+const OracleRunesGame = lazy(() => import('./games/OracleRunesGame').then((m) => ({ default: m.OracleRunesGame })));
 
 const THEME_META_COLORS: Record<RetroTheme, string> = {
   botanical: '#0f1d1a',
@@ -69,8 +72,10 @@ export default function App() {
   const [demoPaused, setDemoPaused] = useState<boolean>(false);
   const [demoReset, setDemoReset] = useState<number>(0);
   const [showP2PModal, setShowP2PModal] = useState<boolean>(false);
+  const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
   const [showOfflineModal, setShowOfflineModal] = useState<boolean>(false);
   const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [pendingUpdateVersion, setPendingUpdateVersion] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
   const t = translations[lang];
@@ -91,8 +96,42 @@ export default function App() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   }, [lang]);
 
+  useEffect(() => {
+    const hash = window.location.hash || '';
+    if (hash.startsWith('#pp=')) {
+      try {
+        const code = decodeURIComponent(hash.slice(4)).trim();
+        if (code) {
+          setPendingInviteCode(code);
+          setShowP2PModal(true);
+        }
+      } catch {
+        // ignore malformed hash
+      }
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, []);
+
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
+  // Ultra-lightweight (~35-byte) version check, throttled to once every 30 min when online
+  useEffect(() => {
+    let active = true;
+    const run = async () => {
+      const res = await checkForLightweightUpdate(false);
+      if (active && res.hasUpdate && res.version) {
+        setPendingUpdateVersion(res.version);
+      }
+    };
+    const timer = window.setTimeout(run, 2500);
+    window.addEventListener('online', run);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('online', run);
+    };
   }, []);
 
   const showToast = (msg: string) => {
@@ -162,6 +201,27 @@ export default function App() {
         >
           <Save className="w-3.5 h-3.5" />
           <span>{saveToast}</span>
+        </div>
+      )}
+
+      {pendingUpdateVersion && (
+        <div
+          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl border text-xs font-bold shadow-2xl"
+          style={{
+            backgroundColor: 'var(--arcade-surface)',
+            borderColor: 'var(--arcade-primary)',
+            color: 'var(--arcade-text)',
+          }}
+        >
+          <span>{ar ? 'تتوفر ألعاب وتحديثات جديدة' : 'New games & update available'}</span>
+          <button
+            type="button"
+            onClick={() => applyPendingUpdate(pendingUpdateVersion)}
+            className="arcade-btn-primary px-3 py-1 rounded-xl flex items-center gap-1.5 text-xs font-black whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>{ar ? 'تحديث الآن' : 'Update'}</span>
+          </button>
         </div>
       )}
 
@@ -237,6 +297,8 @@ export default function App() {
                 {activeGame === 'memory' && <MemoryGame lang={lang} />}
                 {activeGame === 'snake' && <SnakeGame lang={lang} />}
                 {activeGame === 'minesweeper' && <MinesweeperGame lang={lang} />}
+                {activeGame === 'crowd_rush' && <CrowdRushGame lang={lang} />}
+                {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
               </Suspense>
             </div>
           </div>
@@ -245,8 +307,11 @@ export default function App() {
 
       <BluetoothConnector
         lang={lang}
+        theme={theme}
         isOpen={showP2PModal}
         onClose={() => setShowP2PModal(false)}
+        initialCode={pendingInviteCode}
+        onConsumeInitialCode={() => setPendingInviteCode(null)}
       />
 
       <OfflineShareModal
@@ -278,6 +343,8 @@ export default function App() {
           memory: ['👆 2×', '★=★'],
           xo: ['👆 ✕◯', '3×3→6×6'],
           uno: ['👆 +2/+4', '2–4P'],
+          crowd_rush: ['👆 ↔', '×2', '⚡', '👹'],
+          oracle_runes: ['◄ ►', '↑ ⛨', '🔑'],
         };
         const closeDemo = () => {
           setShowControlsModal(false);
