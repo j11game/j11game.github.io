@@ -1,4 +1,4 @@
-export type MoveAction = 'L' | 'R' | 'G';
+export type MoveAction = 'L' | 'R' | 'G' | 'F' | 'FL' | 'FR' | 'GL' | 'GR';
 
 export interface OracleLevel {
   id: string; // 'A' .. 'H'
@@ -306,6 +306,18 @@ export function applyPlayerGravity(
   return y;
 }
 
+export function canLiftAt(board: StaticBoard, state: SimState, targetX: number): boolean {
+  if (state.carrying) return false;
+  if (Math.abs(targetX - state.px) !== 1) return false;
+  const mSet = new Set(state.marbles);
+  const frontIdx = pack(targetX, state.py);
+  return (
+    mSet.has(frontIdx) &&
+    !isSolid(board, mSet, state.gateOpen, targetX, state.py - 1) &&
+    !isSolid(board, mSet, state.gateOpen, state.px, state.py - 1)
+  );
+}
+
 export interface StepResult {
   state: SimState;
   changed: boolean;
@@ -315,6 +327,7 @@ export interface StepResult {
   dropped: boolean;
   climbed: boolean;
   fell: boolean;
+  turned: boolean;
 }
 
 export function stepSimulation(board: StaticBoard, state: SimState, action: MoveAction): StepResult {
@@ -326,10 +339,17 @@ export function stepSimulation(board: StaticBoard, state: SimState, action: Move
   let dropped = false;
   let climbed = false;
   let fell = false;
+  let turned = false;
 
   const startPos = pack(px, py);
 
-  if (action === 'L' || action === 'R') {
+  if (action === 'F' || action === 'FL' || action === 'FR') {
+    const targetDir: -1 | 1 = action === 'F' ? (dir === 1 ? -1 : 1) : action === 'FL' ? -1 : 1;
+    if (targetDir !== dir) {
+      dir = targetDir;
+      turned = true;
+    }
+  } else if (action === 'L' || action === 'R') {
     const newDir: -1 | 1 = action === 'L' ? -1 : 1;
     dir = newDir;
     const mSet = new Set(marbles);
@@ -360,7 +380,14 @@ export function stepSimulation(board: StaticBoard, state: SimState, action: Move
       if (afterY > py) fell = true;
       py = afterY;
     }
-  } else if (action === 'G') {
+  } else if (action === 'G' || action === 'GL' || action === 'GR') {
+    if (action === 'GL' && dir !== -1) {
+      dir = -1;
+      turned = true;
+    } else if (action === 'GR' && dir !== 1) {
+      dir = 1;
+      turned = true;
+    }
     const mSet = new Set(marbles);
     if (!carrying) {
       const fx = px + dir;
@@ -375,7 +402,7 @@ export function stepSimulation(board: StaticBoard, state: SimState, action: Move
         marbles = Array.from(mSet).sort((a, b) => a - b);
         carrying = true;
         pickedUp = true;
-      } else if (board.switches.has(pack(px, py))) {
+      } else if (action === 'G' && board.switches.has(pack(px, py))) {
         gateOpen = !gateOpen;
         toggledSwitch = true;
         marbles = applyMarbleGravity(board, marbles, gateOpen);
@@ -410,6 +437,7 @@ export function stepSimulation(board: StaticBoard, state: SimState, action: Move
     dropped,
     climbed,
     fell,
+    turned,
   };
 }
 
