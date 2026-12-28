@@ -8,7 +8,7 @@ import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade
 import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
-import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, Pause, RotateCcw, RefreshCw } from 'lucide-react';
+import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2 } from 'lucide-react';
 import { translations } from './utils/i18n';
 import { checkForLightweightUpdate, applyPendingUpdate, canAutoApplyUpdate } from './utils/autoUpdate';
 import { initGlobalRankSync } from './utils/globalRank';
@@ -23,7 +23,6 @@ const OfflineShareModal = lazy(() =>
 const GlobalLeaderboardModal = lazy(() =>
   import('./components/GlobalLeaderboardModal').then((m) => ({ default: m.GlobalLeaderboardModal }))
 );
-const GameDemoCanvas = lazy(() => import('./components/GameDemoCanvas').then((m) => ({ default: m.GameDemoCanvas })));
 
 // Code-split every game into its own tiny chunk so the lobby loads instantaneously offline
 const SolitaireGame = lazy(() => import('./games/SolitaireGame').then((m) => ({ default: m.SolitaireGame })));
@@ -81,8 +80,6 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(soundFx.enabled);
   const [showControlsModal, setShowControlsModal] = useState<boolean>(false);
   const [previewGameId, setPreviewGameId] = useState<ArcadeGameId | null>(null);
-  const [demoPaused, setDemoPaused] = useState<boolean>(false);
-  const [demoReset, setDemoReset] = useState<number>(0);
   const [showP2PModal, setShowP2PModal] = useState<boolean>(false);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
   const [showOfflineModal, setShowOfflineModal] = useState<boolean>(false);
@@ -296,8 +293,6 @@ export default function App() {
           <ArcadeLobby
             onSelectGame={handleSelectGame}
             onPreviewGame={(id) => {
-              setDemoPaused(false);
-              setDemoReset((n) => n + 1);
               setPreviewGameId(id);
             }}
             onOpenP2P={() => setShowP2PModal(true)}
@@ -413,124 +408,134 @@ export default function App() {
       )}
 
       {(showControlsModal || previewGameId) && (() => {
-        const demoGame = ARCADE_GAMES.find((g) => g.id === (previewGameId || activeGame));
-        if (!demoGame) return null;
+        const guideGame = ARCADE_GAMES.find((g) => g.id === (previewGameId || activeGame));
+        if (!guideGame) return null;
         const gestures: Record<ArcadeGameId, string[]> = {
           ludo: ['🎲', '👆', '2–4P'],
-          tank_duel: ['↺ ▲ ↻', '🔥', '2P'],
-          battleship: ['👆 🎯', '⚓', '2P'],
-          stack: ['👆', '⎵'],
+          tank_duel: ['WASD / ◄▲▼►', 'Space / Enter', '2P'],
+          battleship: ['👆 3D', 'R ↻', '8×8 / 10×10'],
+          stack: ['👆', 'Space'],
           game2048: ['👆 ↔↕', '◄▲▼►'],
           air_hockey: ['👆 ↔↕', '2P'],
           breakout: ['👆 ↔', '◄ ►'],
-          sudoku: ['👆 #', '✎'],
+          sudoku: ['👆 1–9', '✎'],
           flow: ['👆 ⤳', '●—●'],
           checkers: ['👆 ↗', '2P'],
           connect4: ['👆 ↓', '●●●●'],
           chess: ['👆 ♞', '2P'],
           solitaire: ['👆 ♠♥', 'A→K'],
           hearts: ['👆 ♥', '4P'],
-          tetris: ['◄ ►', '↻', '↓'],
-          plane_shooter: ['👆 ↔↕', '⎵'],
-          snake: ['◄▲▼►', '●'],
+          tetris: ['◄ ►', '↑ ↻', 'Space ↓'],
+          plane_shooter: ['👆 ↔↕', 'Space', 'B 💣'],
+          snake: ['◄▲▼►', '👆'],
           minesweeper: ['👆', '⚑'],
           memory: ['👆 2×', '★=★'],
           xo: ['👆 ✕◯', '3×3→6×6'],
           uno: ['👆 +2/+4', '2–4P'],
-          crowd_rush: ['👆 ↔', '×2', '⚡', '👹'],
-          oracle_runes: ['◄ ►', '↑ ⛨', '🔑'],
+          crowd_rush: ['👆 ↔', '◄ ►'],
+          oracle_runes: ['◄ ►', '↑ / ↓', '👆×2'],
         };
-        const closeDemo = () => {
+        const closeGuide = () => {
           setShowControlsModal(false);
           setPreviewGameId(null);
         };
         return (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
-            onClick={closeDemo}
+            onClick={closeGuide}
+            dir={ar ? 'rtl' : 'ltr'}
           >
             <div
-              className="arcade-mother-board rounded-3xl p-4 sm:p-5 max-w-md w-full space-y-3"
-              dir="ltr"
+              className="arcade-mother-board rounded-3xl p-4 sm:p-5 max-w-md w-full space-y-3.5 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
+              {/* Header */}
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2.5 min-w-0">
                   <span
-                    className="w-8 h-8 rounded-xl flex items-center justify-center text-base font-black shrink-0"
+                    className="w-9 h-9 rounded-xl flex items-center justify-center text-lg font-black shrink-0"
                     style={{
                       backgroundColor: 'var(--arcade-surface-alt)',
                       color: 'var(--arcade-primary)',
                       border: '1px solid var(--arcade-border-strong)',
                     }}
                   >
-                    {demoGame.iconGlyph}
+                    {guideGame.iconGlyph}
                   </span>
-                  <h3 className="text-sm font-extrabold truncate opacity-90">
-                    {ar ? demoGame.titleAr : demoGame.titleEn}
-                  </h3>
+                  <div className="min-w-0">
+                    <h3 className="text-sm sm:text-base font-black truncate">
+                      {ar ? guideGame.titleAr : guideGame.titleEn}
+                    </h3>
+                    <span className="text-[11px] arcade-muted font-bold">
+                      {ar ? guideGame.categoryAr : guideGame.categoryEn}
+                    </span>
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setDemoPaused((p) => !p)}
-                    className="arcade-btn w-9 h-9 rounded-xl flex items-center justify-center"
-                    aria-label={demoPaused ? 'Play demo' : 'Pause demo'}
-                  >
-                    {demoPaused ? <Play className="w-4 h-4 fill-current" /> : <Pause className="w-4 h-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDemoPaused(false);
-                      setDemoReset((n) => n + 1);
-                    }}
-                    className="arcade-btn w-9 h-9 rounded-xl flex items-center justify-center"
-                    aria-label="Replay demo"
-                  >
-                    <RotateCcw className="w-4 h-4" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={closeGuide}
+                  className="arcade-btn w-8 h-8 rounded-xl flex items-center justify-center shrink-0 cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
 
-              <Suspense
-                fallback={
-                  <div className="w-full aspect-[16/10] rounded-xl arcade-well flex items-center justify-center text-sm arcade-muted">
-                    ⋯
-                  </div>
-                }
+              {/* Real Game Overview */}
+              <div
+                className="arcade-well rounded-2xl p-3 text-xs leading-relaxed"
+                style={{ color: 'var(--arcade-text)' }}
               >
-                <GameDemoCanvas
-                  gameId={demoGame.id}
-                  paused={demoPaused}
-                  resetSignal={demoReset}
-                />
-              </Suspense>
+                {ar ? guideGame.descriptionAr : guideGame.descriptionEn}
+              </div>
 
-              {/* Universal visual gesture badges — zero language needed */}
-              <div className="flex items-center justify-center gap-2 flex-wrap">
-                {gestures[demoGame.id].map((g, i) => (
-                  <span
-                    key={i}
-                    className="arcade-well px-3.5 py-1.5 rounded-xl text-sm font-extrabold tracking-wide font-num"
-                    style={{ color: 'var(--arcade-primary)' }}
-                  >
-                    {g}
-                  </span>
-                ))}
+              {/* Exact Controls Section */}
+              <div
+                className="rounded-2xl p-3 border space-y-2"
+                style={{
+                  backgroundColor: 'var(--arcade-surface-alt)',
+                  borderColor: 'var(--arcade-border-strong)',
+                }}
+              >
+                <div className="flex items-center gap-1.5 text-xs font-black arcade-accent">
+                  <Gamepad2 className="w-4 h-4" />
+                  <span>{ar ? 'طريقة التحكم' : 'How to Control'}</span>
+                </div>
+                <p className="text-xs leading-relaxed opacity-95">
+                  {ar ? guideGame.controlsInfoAr : guideGame.controlsInfoEn}
+                </p>
+                <div className="flex items-center gap-1.5 flex-wrap pt-1" dir="ltr">
+                  {gestures[guideGame.id].map((g, i) => (
+                    <span
+                      key={i}
+                      className="arcade-well px-2.5 py-1 rounded-lg text-[11px] font-extrabold tracking-wide font-num"
+                      style={{ color: 'var(--arcade-primary)' }}
+                    >
+                      {g}
+                    </span>
+                  ))}
+                </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => {
                   const target = previewGameId;
-                  closeDemo();
+                  closeGuide();
                   if (target) handleSelectGame(target);
                 }}
-                className="arcade-btn-primary w-full py-3 rounded-2xl flex items-center justify-center gap-2 text-base font-black active:scale-95 transition-transform"
-                aria-label="Play"
+                className="arcade-btn-primary w-full py-3 rounded-2xl flex items-center justify-center gap-2 text-sm font-black active:scale-95 transition-transform cursor-pointer"
               >
-                <Play className="w-5 h-5 fill-current" />
+                <Play className="w-4 h-4 fill-current" />
+                <span>
+                  {previewGameId
+                    ? ar
+                      ? 'العب الآن'
+                      : 'Play Now'
+                    : ar
+                      ? 'متابعة اللعب'
+                      : 'Resume Game'}
+                </span>
               </button>
             </div>
           </div>
