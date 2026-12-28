@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { RotateCcw, Pencil, Lightbulb, Eraser, Trophy } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 
 type Difficulty = 'easy' | 'medium' | 'hard';
@@ -145,7 +146,7 @@ export const SudokuGame: React.FC<Props> = ({ lang }) => {
 
       const won = values.every((v, i) => v === prev.solution[i]);
       if (won) {
-        soundFx.playVictory();
+        // VictoryOverlay plays kalimba chime on mount
         recordGameStats('sudoku', Math.max(100, 1000 - prev.elapsed - mistakes * 50), true);
       }
       return { ...prev, values, notes, mistakes, isWon: won };
@@ -174,7 +175,7 @@ export const SudokuGame: React.FC<Props> = ({ lang }) => {
       const notes = prev.notes.map((n, i) => (i === target ? [] : n));
       const won = values.every((v, i) => v === prev.solution[i]);
       if (won) {
-        soundFx.playVictory();
+        // VictoryOverlay plays kalimba chime on mount
         recordGameStats('sudoku', Math.max(50, 800 - prev.elapsed), true);
       }
       return { ...prev, values, notes, isWon: won };
@@ -311,18 +312,14 @@ export const SudokuGame: React.FC<Props> = ({ lang }) => {
       </div>
 
       {state.isWon && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
-            <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-extrabold">{ar ? 'حل متكامل!' : 'Puzzle Solved!'}</h3>
-            <p className="text-xs arcade-muted font-num">
-              {formatTime(state.elapsed)} · {ar ? `أخطاء: ${state.mistakes}` : `Mistakes: ${state.mistakes}`}
-            </p>
-            <button type="button" onClick={() => reset()} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
-              {ar ? 'لغز جديد' : 'New Puzzle'}
-            </button>
-          </div>
-        </div>
+        <VictoryOverlay
+          gameId="sudoku"
+          headline={ar ? 'حل مثالي! ⊞' : 'SOLVED! ⊞'}
+          score={formatTime(state.elapsed)}
+          subline={ar ? `أخطاء: ${state.mistakes}` : `Mistakes: ${state.mistakes}`}
+          onReplay={() => reset()}
+          replayLabel={ar ? 'لغز جديد' : 'New Puzzle'}
+        />
       )}
     </div>
   );

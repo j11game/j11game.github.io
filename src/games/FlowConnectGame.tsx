@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { RotateCcw, Trophy, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 
 interface Pos {
@@ -197,7 +198,7 @@ export const FlowConnectGame: React.FC<Props> = ({ lang }) => {
     if (activePair === null) return;
     setActivePair(null);
     if (checkWin(save.paths)) {
-      soundFx.playVictory();
+      // VictoryOverlay plays liquid synth arpeggio on mount
       recordGameStats('flow', (save.levelIdx + 1) * 100, true);
       setIsWon(true);
       setSave((prev) => ({
@@ -316,15 +317,13 @@ export const FlowConnectGame: React.FC<Props> = ({ lang }) => {
       </p>
 
       {isWon && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
-            <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-extrabold">{ar ? 'اتصال مثالي!' : 'All Flows Connected!'}</h3>
-            <button type="button" onClick={() => goLevel(save.levelIdx + 1)} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
-              {ar ? 'المرحلة التالية' : 'Next Level'}
-            </button>
-          </div>
-        </div>
+        <VictoryOverlay
+          gameId="flow"
+          headline={ar ? 'اتصال مثالي! ∿' : 'PERFECT FLOW! ∿'}
+          score={`L${save.levelIdx + 1}`}
+          onReplay={() => goLevel(save.levelIdx + 1)}
+          replayLabel={ar ? 'المرحلة التالية' : 'Next Level'}
+        />
       )}
     </div>
   );

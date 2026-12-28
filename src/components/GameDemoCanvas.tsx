@@ -837,5 +837,90 @@ function renderDemo(
       });
       break;
     }
+
+    case 'xo': {
+      const bx = 94, by = 24, cs = 44;
+      const phase = t % 4.0;
+      const moves: { r: number; c: number; m: 'X' | 'O'; at: number }[] = [
+        { r: 0, c: 0, m: 'X', at: 0.2 },
+        { r: 0, c: 1, m: 'O', at: 0.8 },
+        { r: 1, c: 1, m: 'X', at: 1.4 },
+        { r: 2, c: 1, m: 'O', at: 2.0 },
+        { r: 2, c: 2, m: 'X', at: 2.6 },
+      ];
+      for (let r = 0; r < 3; r++) {
+        for (let c = 0; c < 3; c++) {
+          const isWin = phase > 2.75 && r === c;
+          roundRect(ctx, bx + c * cs + 3, by + r * cs + 3, cs - 6, cs - 6, 8);
+          ctx.fillStyle = isWin ? 'rgba(56,189,248,0.2)' : p.surfaceAlt;
+          ctx.fill();
+          ctx.strokeStyle = isWin ? p.primary : 'rgba(255,255,255,0.14)';
+          ctx.lineWidth = isWin ? 2 : 1;
+          ctx.stroke();
+        }
+      }
+      moves.forEach((mv) => {
+        if (phase < mv.at) return;
+        const cx = bx + mv.c * cs + cs / 2;
+        const cy = by + mv.r * cs + cs / 2;
+        ctx.font = '900 24px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = mv.m === 'X' ? p.primary : '#38bdf8';
+        ctx.fillText(mv.m === 'X' ? '✕' : '◯', cx, cy + 1);
+      });
+      if (phase > 2.7) {
+        ctx.strokeStyle = p.primary;
+        ctx.lineWidth = 4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx + 18, by + 18);
+        ctx.lineTo(bx + cs * 3 - 18, by + cs * 3 - 18);
+        ctx.stroke();
+        drawTapRing(ctx, bx + 2.5 * cs, by + 2.5 * cs, (phase - 2.7) / 0.8, p.primary);
+      }
+      break;
+    }
+
+    case 'uno': {
+      const phase = t % 4.0;
+      const drawUno = (x: number, y: number, col: string, lbl: string) => {
+        roundRect(ctx, x - 24, y - 34, 48, 68, 8);
+        ctx.fillStyle = col;
+        ctx.fill();
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-0.24);
+        ctx.fillStyle = 'rgba(255,255,255,0.94)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 17, 24, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = col === '#eab308' ? '#854d0e' : col;
+        ctx.font = '900 20px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(lbl, x, y + 1);
+      };
+      // Center top red 7
+      drawUno(160, 74, '#dc2626', '7');
+      // Flying matching blue 7 drops on top
+      const hop = Math.min(1, Math.max(0, (phase - 0.6) / 0.85));
+      if (phase > 0.2) {
+        drawUno(90 + hop * 70, 148 - Math.sin(hop * Math.PI) * 24 - hop * 74, '#2563eb', '7');
+      }
+      // Next blue +2 slides in
+      const hop2 = Math.min(1, Math.max(0, (phase - 2.1) / 0.85));
+      if (phase > 1.7) {
+        drawUno(232 - hop2 * 72, 148 - Math.sin(hop2 * Math.PI) * 24 - hop2 * 74, '#2563eb', '+2');
+      }
+      if (phase > 3.0) {
+        drawTapRing(ctx, 160, 74, (phase - 3.0) / 0.8, '#2563eb');
+      }
+      break;
+    }
   }
 }

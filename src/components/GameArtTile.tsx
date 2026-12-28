@@ -749,5 +749,79 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
         </g>
       );
     }
+
+    case 'xo': {
+      const cells: [number, number, '' | 'X' | 'O', boolean][] = [
+        [0, 0, 'X', true], [1, 0, 'O', false], [2, 0, '', false],
+        [0, 1, 'O', false], [1, 1, 'X', true], [2, 1, '', false],
+        [0, 2, '', false], [1, 2, 'O', false], [2, 2, 'X', true],
+      ];
+      return (
+        <g>
+          <rect x="14" y="14" width="92" height="92" rx="12" fill="rgba(0,0,0,0.36)" stroke="var(--arcade-border-strong)" strokeWidth="1.5" />
+          {cells.map(([c, r, m, win], i) => {
+            const x = 21 + c * 27;
+            const y = 21 + r * 27;
+            return (
+              <g key={i}>
+                <rect
+                  x={x}
+                  y={y}
+                  width="24"
+                  height="24"
+                  rx="6"
+                  fill={win ? 'rgba(56,189,248,0.22)' : 'var(--arcade-surface-alt)'}
+                  stroke={win ? 'var(--arcade-primary)' : 'rgba(255,255,255,0.12)'}
+                  strokeWidth={win ? '1.6' : '1'}
+                />
+                {m === 'X' && (
+                  <g stroke="var(--arcade-primary)" strokeWidth="3.2" strokeLinecap="round">
+                    <line x1={x + 6} y1={y + 6} x2={x + 18} y2={y + 18} />
+                    <line x1={x + 18} y1={y + 6} x2={x + 6} y2={y + 18} />
+                  </g>
+                )}
+                {m === 'O' && (
+                  <circle cx={x + 12} cy={y + 12} r="6.5" fill="none" stroke="var(--arcade-cool)" strokeWidth="3" />
+                )}
+              </g>
+            );
+          })}
+          {/* Glowing winning diagonal */}
+          <line x1="29" y1="29" x2="91" y2="91" stroke="var(--arcade-primary)" strokeWidth="3" strokeLinecap="round" opacity="0.55" />
+        </g>
+      );
+    }
+
+    case 'uno': {
+      const fan: [number, number, number, string, string][] = [
+        [24, 34, -18, '#ef4444', '7'],
+        [44, 24, -6, '#2563eb', '+2'],
+        [62, 26, 8, '#16a34a', '⇄'],
+        [74, 38, 22, '#eab308', '✦'],
+      ];
+      return (
+        <g>
+          <circle cx="60" cy="60" r="46" fill="rgba(239,68,68,0.18)" />
+          {fan.map(([x, y, rot, col, sym], i) => (
+            <g key={i} transform={`translate(${x} ${y}) rotate(${rot})`}>
+              <rect x="-2" y="3" width="38" height="54" rx="7" fill="rgba(0,0,0,0.38)" />
+              <rect x="0" y="0" width="38" height="54" rx="7" fill={col} stroke="#fff" strokeWidth="2.2" />
+              <ellipse cx="19" cy="27" rx="14" ry="20" fill="rgba(255,255,255,0.94)" transform="rotate(-14 19 27)" />
+              <text
+                x="19"
+                y="33"
+                textAnchor="middle"
+                fontSize={sym.length > 1 ? '14' : '20'}
+                fontWeight="900"
+                fill={col === '#eab308' ? '#854d0e' : col}
+                fontFamily="system-ui, sans-serif"
+              >
+                {sym}
+              </text>
+            </g>
+          ))}
+        </g>
+      );
+    }
   }
 }

@@ -4,6 +4,7 @@ import { saveGameState, loadGameState, recordGameStats } from '../utils/storage'
 import { RotateCcw, Play, Trophy, Undo2 } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { CardRenderer, SuitIcon, type CardSuit, type SolitaireCard } from '../components/CardRenderer';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 
 export type { CardSuit, SolitaireCard };
 
@@ -110,7 +111,7 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
     if (!gameState.isWon) {
       const total = gameState.foundations.reduce((sum, pile) => sum + pile.length, 0);
       if (total === 52) {
-        soundFx.playVictory();
+        // VictoryOverlay plays sparkling harpsichord fanfare on mount
         recordGameStats('solitaire', gameState.score + 500, true);
         setGameState((prev) => ({ ...prev, isWon: true }));
       }
@@ -600,26 +601,16 @@ export const SolitaireGame: React.FC<SolitaireProps> = ({ lang }) => {
           : 'Tap a card to auto-send to a Foundation (A→K), or select it and tap a target column (alternating color, descending rank).'}
       </div>
 
-      {/* Victory Modal */}
+      {/* Victory Celebration */}
       {gameState.isWon && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="arcade-mother-board rounded-lg p-6 max-w-sm w-full text-center shadow-2xl">
-            <Trophy className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-bold mb-2">{ar ? 'مبروك! فوز مستحق' : 'Victory!'}</h3>
-            <div className="arcade-panel rounded p-2.5 text-xs flex justify-around tabular-nums mb-4">
-              <span>{ar ? 'النقاط:' : 'Score:'} <strong>{gameState.score}</strong></span>
-              <span>{ar ? 'الحركات:' : 'Moves:'} <strong>{gameState.moves}</strong></span>
-              <span>{formatTime(gameState.elapsedSeconds)}</span>
-            </div>
-            <button
-              type="button"
-              onClick={handleNewGame}
-              className="arcade-btn-primary w-full py-2.5 rounded text-sm"
-            >
-              {ar ? 'لعبة جديدة' : 'New Game'}
-            </button>
-          </div>
-        </div>
+        <VictoryOverlay
+          gameId="solitaire"
+          headline={ar ? 'مبروك! ♠♥♦♣' : 'VICTORY! ♠♥♦♣'}
+          score={gameState.score}
+          subline={`${gameState.moves} ↻ · ${formatTime(gameState.elapsedSeconds)}`}
+          onReplay={handleNewGame}
+          replayLabel={ar ? 'لعبة جديدة' : 'Play Again'}
+        />
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade
 import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { BluetoothConnector } from './components/BluetoothConnector';
+import { OfflineShareModal } from './components/OfflineShareModal';
 import { soundFx } from './utils/audio';
 import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, Pause, RotateCcw } from 'lucide-react';
 import { translations } from './utils/i18n';
@@ -31,6 +32,8 @@ const FlowConnectGame = lazy(() => import('./games/FlowConnectGame').then((m) =>
 const AirHockeyGame = lazy(() => import('./games/AirHockeyGame').then((m) => ({ default: m.AirHockeyGame })));
 const CheckersGame = lazy(() => import('./games/CheckersGame').then((m) => ({ default: m.CheckersGame })));
 const Connect4Game = lazy(() => import('./games/Connect4Game').then((m) => ({ default: m.Connect4Game })));
+const TicTacToeGame = lazy(() => import('./games/TicTacToeGame').then((m) => ({ default: m.TicTacToeGame })));
+const UnoGame = lazy(() => import('./games/UnoGame').then((m) => ({ default: m.UnoGame })));
 
 const THEME_META_COLORS: Record<RetroTheme, string> = {
   botanical: '#0f1d1a',
@@ -66,6 +69,7 @@ export default function App() {
   const [demoPaused, setDemoPaused] = useState<boolean>(false);
   const [demoReset, setDemoReset] = useState<number>(0);
   const [showP2PModal, setShowP2PModal] = useState<boolean>(false);
+  const [showOfflineModal, setShowOfflineModal] = useState<boolean>(false);
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
@@ -142,6 +146,7 @@ export default function App() {
         lang={lang}
         onToggleLang={handleToggleLang}
         onOpenP2P={() => setShowP2PModal(true)}
+        onOpenOfflineShare={() => setShowOfflineModal(true)}
         activeGameTitle={ar ? currentGameMeta?.titleAr : currentGameMeta?.titleEn}
         onBackToLobby={handleBackToLobby}
       />
@@ -170,6 +175,7 @@ export default function App() {
               setPreviewGameId(id);
             }}
             onOpenP2P={() => setShowP2PModal(true)}
+            onOpenOfflineShare={() => setShowOfflineModal(true)}
             lang={lang}
           />
         ) : (
@@ -221,9 +227,11 @@ export default function App() {
                 {activeGame === 'flow' && <FlowConnectGame lang={lang} />}
                 {activeGame === 'checkers' && <CheckersGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
                 {activeGame === 'connect4' && <Connect4Game lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+                {activeGame === 'xo' && <TicTacToeGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
                 {activeGame === 'solitaire' && <SolitaireGame lang={lang} />}
                 {activeGame === 'chess' && <ChessGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
                 {activeGame === 'hearts' && <HeartsGame lang={lang} />}
+                {activeGame === 'uno' && <UnoGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
                 {activeGame === 'tetris' && <TetrisGame lang={lang} />}
                 {activeGame === 'plane_shooter' && <PlaneShooterGame lang={lang} />}
                 {activeGame === 'memory' && <MemoryGame lang={lang} />}
@@ -239,6 +247,13 @@ export default function App() {
         lang={lang}
         isOpen={showP2PModal}
         onClose={() => setShowP2PModal(false)}
+      />
+
+      <OfflineShareModal
+        isOpen={showOfflineModal}
+        onClose={() => setShowOfflineModal(false)}
+        theme={theme}
+        lang={lang}
       />
 
       {(showControlsModal || previewGameId) && (() => {
@@ -261,6 +276,8 @@ export default function App() {
           snake: ['◄▲▼►', '●'],
           minesweeper: ['👆', '⚑'],
           memory: ['👆 2×', '★=★'],
+          xo: ['👆 ✕◯', '3×3→6×6'],
+          uno: ['👆 +2/+4', '2–4P'],
         };
         const closeDemo = () => {
           setShowControlsModal(false);

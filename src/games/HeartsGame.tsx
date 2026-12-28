@@ -4,6 +4,7 @@ import { saveGameState, loadGameState, recordGameStats } from '../utils/storage'
 import { Play, Trophy, User, Monitor } from 'lucide-react';
 import { CardRenderer, VALUE_LABELS, SUIT_NAMES, type CardSuit, type SolitaireCard } from '../components/CardRenderer';
 import type { Language } from '../types/arcade';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 
 interface HeartsTrickCard {
   playerIndex: number;
@@ -219,7 +220,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
           if (isGameOver) {
             const minScore = Math.min(...nextTotalScores);
             winnerIdx = nextTotalScores.indexOf(minScore);
-            soundFx.playVictory();
+            // VictoryOverlay plays warm waltz fanfare when player wins
             recordGameStats('hearts', Math.max(0, 50 - nextTotalScores[0]), winnerIdx === 0);
           }
 
@@ -506,19 +507,25 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
         </div>
       )}
 
-      {/* Game Over Modal */}
-      {state.isGameOver && (
+      {/* Game Over / Victory Celebration */}
+      {state.isGameOver && state.winnerIndex === 0 && (
+        <VictoryOverlay
+          gameId="hearts"
+          headline={ar ? 'مبروك! ♥' : 'YOU WIN! ♥'}
+          score={state.totalScores[0]}
+          subline={names.map((n, i) => `${n}: ${state.totalScores[i]}`).join(' · ')}
+          onReplay={handleRestartFullGame}
+          replayLabel={ar ? 'لعبة جديدة' : 'Play Again'}
+        />
+      )}
+      {state.isGameOver && state.winnerIndex !== 0 && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 text-center">
-          <div className="arcade-mother-board rounded-lg p-6 max-w-sm w-full shadow-2xl">
+          <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full shadow-2xl">
             <Trophy className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--arcade-warn)' }} />
             <h3 className="text-xl font-bold mb-3">
-              {state.winnerIndex === 0
-                ? ar ? 'مبروك! أنت الفائز' : 'You Won!'
-                : ar
-                ? `الفائز: ${names[state.winnerIndex ?? 0]}`
-                : `Winner: ${names[state.winnerIndex ?? 0]}`}
+              {ar ? `الفائز: ${names[state.winnerIndex ?? 0]}` : `Winner: ${names[state.winnerIndex ?? 0]}`}
             </h3>
-            <div className="arcade-panel rounded p-2.5 text-xs space-y-1.5 mb-4 tabular-nums">
+            <div className="arcade-panel rounded-xl p-2.5 text-xs space-y-1.5 mb-4 tabular-nums">
               {names.map((name, i) => (
                 <div key={i} className="flex items-center justify-between">
                   <span className="font-bold">{name}</span>
@@ -529,7 +536,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
             <button
               type="button"
               onClick={handleRestartFullGame}
-              className="arcade-btn-primary w-full py-2.5 rounded text-sm"
+              className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm"
             >
               {ar ? 'لعبة جديدة' : 'New Game'}
             </button>

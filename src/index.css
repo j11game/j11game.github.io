@@ -287,3 +287,20 @@ body.theme-terracotta {
   background: var(--arcade-border-strong);
   border-radius: 999px;
 }
+
+/* Joyful GPU-composited Victory Celebrations */
+@keyframes victory-pop {
+  0% { transform: scale(0.55) translateY(20px); opacity: 0; }
+  70% { transform: scale(1.06) translateY(-4px); opacity: 1; }
+  100% { transform: scale(1) translateY(0); opacity: 1; }
+}
+
+@keyframes victory-bounce {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-7px) scale(1.08); }
+}
+
+@keyframes victory-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}

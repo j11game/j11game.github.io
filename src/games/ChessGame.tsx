@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager, P2PStatus } from '../utils/bluetooth';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Play, Users, Monitor, Trophy, Palette, Link2 } from 'lucide-react';
 import { Language } from '../types/arcade';
 
@@ -390,7 +391,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
     if (target) soundFx.playCapture();
     else soundFx.playMove();
     if (checkmate) {
-      soundFx.playVictory();
+      // VictoryOverlay plays royal brass fanfare on mount
       recordGameStats('chess', prev.difficulty === 'hard' ? 300 : prev.difficulty === 'medium' ? 200 : 100, piece.color === 'w');
     } else if (check) {
       soundFx.playCheck();
@@ -773,21 +774,22 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         </div>
       )}
 
-      {/* Checkmate / Draw Modal */}
-      {(state.isCheckmate || state.isDraw) && (
+      {/* Checkmate Celebration / Draw Modal */}
+      {state.isCheckmate && (
+        <VictoryOverlay
+          gameId="chess"
+          headline={ar ? `كش مات! ♛` : `CHECKMATE! ♛`}
+          subline={ar ? `فاز ${state.turn === 'w' ? 'الأسود' : 'الأبيض'}` : `${state.turn === 'w' ? 'Black' : 'White'} Wins`}
+          onReplay={() => resetGame(true)}
+          replayLabel={ar ? 'مباراة جديدة' : 'New Game'}
+        />
+      )}
+      {state.isDraw && !state.isCheckmate && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 text-center">
-          <div className="arcade-mother-board rounded-lg p-6 max-w-sm w-full shadow-2xl space-y-3">
+          <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full shadow-2xl space-y-3">
             <Trophy className="w-12 h-12 mx-auto arcade-accent" />
-            <h3 className="text-xl font-bold">
-              {state.isCheckmate
-                ? ar
-                  ? `كش مات! فاز ${state.turn === 'w' ? 'الأسود' : 'الأبيض'}`
-                  : `Checkmate! ${state.turn === 'w' ? 'Black' : 'White'} wins`
-                : ar
-                ? 'تعادل!'
-                : 'Stalemate / Draw!'}
-            </h3>
-            <button onClick={() => resetGame(true)} className="arcade-btn-primary w-full py-2 rounded text-sm">
+            <h3 className="text-xl font-bold">{ar ? 'تعادل!' : 'Stalemate / Draw!'}</h3>
+            <button onClick={() => resetGame(true)} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
               {ar ? 'مباراة جديدة' : 'New Game'}
             </button>
           </div>

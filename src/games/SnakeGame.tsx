@@ -4,6 +4,7 @@ import { saveGameState, loadGameState, recordGameStats } from '../utils/storage'
 import { Play, Pause, RotateCcw, Trophy } from 'lucide-react';
 import { VirtualGamepad } from '../components/VirtualGamepad';
 import { Language } from '../types/arcade';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 
 interface Point {
   x: number;
@@ -407,15 +408,25 @@ export const SnakeGame: React.FC<SnakeProps> = ({ lang }) => {
         labelB={ar ? 'إعادة' : 'Reset'}
       />
 
-      {/* Game Over Modal */}
-      {state.isGameOver && (
+      {/* Game Over / Record Celebration */}
+      {state.isGameOver && state.score >= state.highScore && state.score > 0 && (
+        <VictoryOverlay
+          gameId="snake"
+          headline={ar ? 'رقم قياسي! ●' : 'NEW RECORD! ●'}
+          score={state.score}
+          subline={`🏆 ${state.highScore} · ${state.snake.length} ●`}
+          onReplay={resetGame}
+          replayLabel={ar ? 'العب مجدداً' : 'Play Again'}
+        />
+      )}
+      {state.isGameOver && (state.score < state.highScore || state.score === 0) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 text-center">
-          <div className="arcade-mother-board rounded-lg p-6 max-w-sm w-full shadow-2xl">
+          <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full shadow-2xl">
             <Trophy className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--arcade-warn)' }} />
             <h3 className="text-xl font-bold mb-2">
               {ar ? 'انتهت اللعبة' : 'Game Over'}
             </h3>
-            <div className="arcade-panel rounded p-3 text-xs flex justify-around tabular-nums mb-4">
+            <div className="arcade-panel rounded-xl p-3 text-xs flex justify-around tabular-nums mb-4">
               <span>{ar ? 'النقاط:' : 'Score:'} <strong className="arcade-accent">{state.score}</strong></span>
               <span>{ar ? 'الطول:' : 'Length:'} <strong>{state.snake.length}</strong></span>
               <span>{ar ? 'الأعلى:' : 'Best:'} <strong>{state.highScore}</strong></span>
@@ -423,7 +434,7 @@ export const SnakeGame: React.FC<SnakeProps> = ({ lang }) => {
             <button
               type="button"
               onClick={resetGame}
-              className="arcade-btn-primary w-full py-2.5 rounded text-sm"
+              className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm"
             >
               {ar ? 'العب مجدداً' : 'Play Again'}
             </button>

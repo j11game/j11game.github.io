@@ -1,28 +1,37 @@
 import React from 'react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { Wifi, WifiOff } from 'lucide-react';
+import { Plane, Check } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { translations } from '../utils/i18n';
+import { soundFx } from '../utils/audio';
 
 interface OfflineBadgeProps {
   lang: Language;
+  onClick?: () => void;
 }
 
-export const OfflineBadge: React.FC<OfflineBadgeProps> = ({ lang }) => {
+export const OfflineBadge: React.FC<OfflineBadgeProps> = ({ lang, onClick }) => {
   const isOnline = useOnlineStatus();
   const t = translations[lang];
+  const ar = lang === 'ar';
 
   return (
-    <div
-      className="flex items-center gap-1 text-[11px] font-mono px-2 py-1 rounded border whitespace-nowrap"
+    <button
+      type="button"
+      onClick={() => {
+        soundFx.playBeep(560, 0.04, 'triangle');
+        onClick?.();
+      }}
+      title={ar ? 'جاهز بدون إنترنت — مشاركة الملف' : 'Offline ready — share pack'}
+      aria-label={ar ? 'مشاركة بدون إنترنت' : 'Offline share'}
+      className="arcade-btn h-8 px-2.5 rounded-xl flex items-center gap-1.5 text-[11px] font-bold whitespace-nowrap"
       style={{
-        borderColor: isOnline ? 'var(--arcade-border)' : 'var(--arcade-warn)',
-        color: isOnline ? 'var(--arcade-primary)' : 'var(--arcade-warn)',
-        backgroundColor: 'var(--arcade-surface-alt)',
+        color: isOnline ? 'var(--arcade-cool)' : 'var(--arcade-warn)',
       }}
     >
-      {isOnline ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+      <Plane className="w-3.5 h-3.5" />
       <span className="hidden lg:inline">{isOnline ? t.offlineReady : t.offlineMode}</span>
-    </div>
+      {isOnline && <Check className="w-3 h-3 opacity-80 hidden lg:inline" />}
+    </button>
   );
 };

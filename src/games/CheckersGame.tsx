@@ -4,6 +4,7 @@ import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 
 type CheckerPiece = { player: 1 | 2; king: boolean } | null;
 type Mode = 'cpu' | 'local' | 'p2p';
@@ -133,7 +134,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
       const nextLegal = getAllLegalMoves(next, nextTurn);
       const winner: 1 | 2 | null = nextLegal.length === 0 ? prev.turn : null;
       if (winner) {
-        soundFx.playVictory();
+        // VictoryOverlay plays marching brass fanfare on mount
         recordGameStats('checkers', winner === 1 ? 200 : 50, winner === 1);
       }
 
@@ -331,13 +332,19 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       </div>
 
-      {state.winner && (
+      {state.winner && (state.winner === 1 || state.mode !== 'cpu') && (
+        <VictoryOverlay
+          gameId="checkers"
+          headline={state.winner === 1 ? (ar ? 'فاز اللاعب 1! ★' : 'PLAYER 1 WINS! ★') : (ar ? 'فاز اللاعب 2! ★' : 'PLAYER 2 WINS! ★')}
+          onReplay={() => reset()}
+          replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
+        />
+      )}
+      {state.winner === 2 && state.mode === 'cpu' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-extrabold">
-              {state.winner === 1 ? (ar ? 'فاز اللاعب 1!' : 'Player 1 Wins!') : state.mode === 'cpu' ? (ar ? 'فاز الكمبيوتر' : 'Computer Wins') : ar ? 'فاز اللاعب 2!' : 'Player 2 Wins!'}
-            </h3>
+            <h3 className="text-xl font-extrabold">{ar ? 'فاز الكمبيوتر' : 'Computer Wins'}</h3>
             <button type="button" onClick={() => reset()} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
               {ar ? 'مباراة جديدة' : 'Play Again'}
             </button>

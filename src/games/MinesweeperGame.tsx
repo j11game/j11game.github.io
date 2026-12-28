@@ -3,6 +3,7 @@ import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { RotateCcw, Trophy, Flag, Bomb, Smile, Frown } from 'lucide-react';
 import { Language } from '../types/arcade';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 
 interface Cell {
   r: number;
@@ -187,7 +188,7 @@ export const MinesweeperGame: React.FC<MinesweeperProps> = ({ lang }) => {
 
       const won = unrevealedNonMines === 0;
       if (won) {
-        soundFx.playVictory();
+        // VictoryOverlay plays relief brass fanfare on mount
         recordGameStats('minesweeper', Math.max(50, 500 - state.elapsedSeconds), true);
       }
 
@@ -370,26 +371,15 @@ export const MinesweeperGame: React.FC<MinesweeperProps> = ({ lang }) => {
           : 'Tap to reveal · Right-click or toggle Flag Mode to mark mines on touch screens.'}
       </div>
 
-      {/* Victory Modal */}
+      {/* Victory Celebration */}
       {state.isWon && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 text-center">
-          <div className="arcade-mother-board rounded-lg p-6 max-w-sm w-full shadow-2xl">
-            <Trophy className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-bold mb-2">
-              {ar ? 'تم تطهير الحقل بنجاح!' : 'Minefield Cleared!'}
-            </h3>
-            <p className="text-xs arcade-muted mb-4 tabular-nums">
-              {ar ? `الوقت: ${state.elapsedSeconds} ثانية` : `Time: ${state.elapsedSeconds}s`}
-            </p>
-            <button
-              type="button"
-              onClick={() => resetGame()}
-              className="arcade-btn-primary w-full py-2.5 rounded text-sm"
-            >
-              {ar ? 'جولة جديدة' : 'Play Again'}
-            </button>
-          </div>
-        </div>
+        <VictoryOverlay
+          gameId="minesweeper"
+          headline={ar ? 'تم التطهير! ⚑' : 'CLEARED! ⚑'}
+          score={`${state.elapsedSeconds}s`}
+          onReplay={() => resetGame()}
+          replayLabel={ar ? 'جولة جديدة' : 'Play Again'}
+        />
       )}
 
       {/* Defeat Modal */}

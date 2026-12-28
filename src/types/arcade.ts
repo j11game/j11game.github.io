@@ -14,7 +14,9 @@ export type ArcadeGameId =
   | 'plane_shooter'
   | 'memory'
   | 'snake'
-  | 'minesweeper';
+  | 'minesweeper'
+  | 'xo'
+  | 'uno';
 
 export type RetroTheme = 'botanical' | 'alabaster' | 'obsidian' | 'terracotta';
 export type Language = 'en' | 'ar';
@@ -152,6 +154,21 @@ export const ARCADE_GAMES: GameMetadata[] = [
     controlsInfoEn: 'Tap any column to drop a disc and connect four in a row.',
   },
   {
+    id: 'xo',
+    titleAr: 'إكس أو (XO)',
+    titleEn: 'Tic-Tac-Toe',
+    category: 'strategy',
+    categoryAr: 'طاولة واستراتيجية',
+    categoryEn: 'Strategy',
+    iconGlyph: '✕',
+    isNew: true,
+    supportsP2P: true,
+    descriptionAr: 'إكس أو مطوّرة بأحجام 3×3 حتى 6×6، و3 مستويات صعوبة ضد الكمبيوتر أو لاعبين.',
+    descriptionEn: 'Upgraded XO from classic 3×3 up to 6×6 grids with Easy, Medium, Hard AI and 2P.',
+    controlsInfoAr: 'اختر حجم اللوحة والمستوى ثم انقر مربعك لتكوين الصف المطلوب.',
+    controlsInfoEn: 'Pick board size and difficulty, then tap squares to align your line.',
+  },
+  {
     id: 'chess',
     titleAr: 'الشطرنج',
     titleEn: 'Chess',
@@ -190,6 +207,21 @@ export const ARCADE_GAMES: GameMetadata[] = [
     descriptionEn: 'Classic 4-player trick-taking Hearts against 3 computer opponents with upright crisp cards.',
     controlsInfoAr: 'انقر على ورقة متاحة من يدك للعب خلال دورك.',
     controlsInfoEn: 'Tap a highlighted card in your hand during your turn.',
+  },
+  {
+    id: 'uno',
+    titleAr: 'أونو (UNO)',
+    titleEn: 'UNO',
+    category: 'cards',
+    categoryAr: 'ألعاب الورق',
+    categoryEn: 'Cards',
+    iconGlyph: 'U',
+    isNew: true,
+    supportsP2P: true,
+    descriptionAr: 'أونو لـ 2 أو 3 أو 4 لاعبين مع إعدادات الشروط المختلف عليها وربط بلوتوث أوفلاين.',
+    descriptionEn: 'UNO for 2, 3, or 4 players with customizable house rules and offline Bluetooth/P2P sync.',
+    controlsInfoAr: 'العب ورقة بنفس اللون أو الرقم، واضغط UNO عند بقاء ورقة واحدة.',
+    controlsInfoEn: 'Play matching color or number, and tap UNO with one card left.',
   },
   {
     id: 'tetris',

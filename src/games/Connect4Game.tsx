@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RotateCcw, Monitor, Users, Bluetooth, Trophy } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 
 const ROWS = 6;
 const COLS = 7;
@@ -18,6 +19,14 @@ interface C4State {
   winLine: [number, number][];
   mode: Mode;
   level: Level;
+}
+
+interface FallingDisc {
+  col: number;
+  targetRow: number;
+  player: 1 | 2;
+  progress: number; // 0 -> 1 with bounce
+  id: number;
 }
 
 function emptyBoard(): Cell[][] {
@@ -86,7 +95,6 @@ function pickCpuColumn(board: Cell[][], level: Level): number {
   if (valid.length === 0) return -1;
   if (level === 'easy') return valid[Math.floor(Math.random() * valid.length)];
 
-  // Immediate win or block check
   for (const c of valid) {
     const r = findDropRow(board, c);
     const nb = board.map((row) => [...row]);
@@ -128,6 +136,16 @@ function pickCpuColumn(board: Cell[][], level: Level): number {
   return bestCol;
 }
 
+// Smooth ease-out bounce curve for crisp 3D falling disc physics
+function bounceEase(t: number): number {
+  const n1 = 7.5625;
+  const d1 = 2.75;
+  if (t < 1 / d1) return n1 * t * t;
+  if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75;
+  if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375;
+  return n1 * (t -= 2.625 / d1) * t + 0.984375;
+}
+
 interface Props {
   lang: Language;
   onOpenP2P?: () => void;
@@ -141,24 +159,33 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
     return { board: emptyBoard(), turn: 1, winner: null, winLine: [], mode: 'cpu', level: 'medium' };
   });
 
+  const [hoverCol, setHoverCol] = useState<number>(3);
+  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 7, ry: 0 });
+  const [falling, setFalling] = useState<FallingDisc | null>(null);
+  const dropSeq = useRef(0);
+  const rafRef = useRef(0);
+
   useEffect(() => {
     saveGameState('connect4', state);
   }, [state]);
 
-  const dropDisc = useCallback((col: number, fromRemote = false) => {
+  useEffect(() => () => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+  }, []);
+
+  const commitDrop = useCallback((col: number, player: 1 | 2, fromRemote = false) => {
     setState((prev) => {
       if (prev.winner) return prev;
       const r = findDropRow(prev.board, col);
       if (r === -1) return prev;
       const next = prev.board.map((row) => [...row]);
-      next[r][col] = prev.turn;
+      next[r][col] = player;
       soundFx.playDrop();
 
-      const line = checkWin(next, prev.turn);
+      const line = checkWin(next, player);
       let winner: C4State['winner'] = null;
       if (line) {
-        winner = prev.turn;
-        soundFx.playVictory();
+        winner = player;
         recordGameStats('connect4', winner === 1 ? 150 : 40, winner === 1);
       } else if (next.every((row) => row.every((cell) => cell !== 0))) {
         winner = 'draw';
@@ -167,42 +194,113 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
       if (prev.mode === 'p2p' && !fromRemote) {
         btManager.send({ game: 'connect4', type: 'DROP', payload: col });
       }
-      return { ...prev, board: next, turn: prev.turn === 1 ? 2 : 1, winner, winLine: line || [] };
+      return { ...prev, board: next, turn: player === 1 ? 2 : 1, winner, winLine: line || [] };
     });
   }, []);
+
+  const dropDisc = useCallback(
+    (col: number, fromRemote = false) => {
+      if (state.winner || falling) return;
+      const r = findDropRow(state.board, col);
+      if (r === -1) return;
+      const player = state.turn;
+      setHoverCol(col);
+
+      // Pure-code gravity bounce animation before locking disc into socket
+      const startTime = performance.now();
+      const duration = 260 + r * 48;
+      const id = ++dropSeq.current;
+      soundFx.playBeep(player === 1 ? 460 : 380, 0.03, 'triangle');
+
+      const step = (now: number) => {
+        const t = Math.min(1, (now - startTime) / duration);
+        setFalling({ col, targetRow: r, player, progress: t, id });
+        if (t < 1) {
+          rafRef.current = requestAnimationFrame(step);
+        } else {
+          setFalling(null);
+          commitDrop(col, player, fromRemote);
+        }
+      };
+      rafRef.current = requestAnimationFrame(step);
+    },
+    [state.board, state.turn, state.winner, falling, commitDrop]
+  );
 
   useEffect(() => {
     return btManager.onMessage((msg) => {
       if (msg.game !== 'connect4') return;
       if (msg.type === 'DROP' && typeof msg.payload === 'number') dropDisc(msg.payload, true);
-      if (msg.type === 'RESET') setState((p) => ({ ...p, board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
+      if (msg.type === 'RESET') {
+        if (rafRef.current) cancelAnimationFrame(rafRef.current);
+        setFalling(null);
+        setState((p) => ({ ...p, board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
+      }
     });
   }, [dropDisc]);
 
   useEffect(() => {
-    if (state.mode !== 'cpu' || state.turn !== 2 || state.winner) return;
+    if (state.mode !== 'cpu' || state.turn !== 2 || state.winner || falling) return;
     const t = window.setTimeout(() => {
       const col = pickCpuColumn(state.board, state.level);
       if (col !== -1) dropDisc(col);
-    }, 420);
+    }, 340);
     return () => window.clearTimeout(t);
-  }, [state.mode, state.turn, state.winner, state.board, state.level, dropDisc]);
+  }, [state.mode, state.turn, state.winner, state.board, state.level, falling, dropDisc]);
 
   const reset = (nextMode: Mode = state.mode) => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    setFalling(null);
     soundFx.playBeep(500, 0.06, 'triangle');
     setState((p) => ({ ...p, mode: nextMode, board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
     if (nextMode === 'p2p') btManager.send({ game: 'connect4', type: 'RESET' });
   };
 
+  // Interactive subtle 3D parallax tilt
+  const handleStageMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const nx = (e.clientX - rect.left) / rect.width - 0.5;
+    const ny = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({ rx: 7 - ny * 10, ry: nx * 12 });
+  };
+
+  const discStyle = (player: 1 | 2, isWin = false): React.CSSProperties => ({
+    background:
+      player === 1
+        ? 'radial-gradient(circle at 30% 24%, #ffe4e6 0%, #fb7185 18%, #e11d48 54%, #881337 100%)'
+        : 'radial-gradient(circle at 30% 24%, #fefce8 0%, #fde047 22%, #eab308 58%, #854d0e 100%)',
+    boxShadow: isWin
+      ? '0 0 0 3px #ffffff, 0 0 24px rgba(254,240,138,0.95), inset 0 -4px 8px rgba(0,0,0,0.35), inset 0 4px 6px rgba(255,255,255,0.65)'
+      : 'inset 0 -5px 9px rgba(0,0,0,0.38), inset 0 3px 6px rgba(255,255,255,0.58), 0 4px 8px rgba(0,0,0,0.45)',
+    border: player === 1 ? '2px solid rgba(255,205,212,0.5)' : '2px solid rgba(254,249,195,0.55)',
+  });
+
+  // Compute SVG winning line coords inside 7×6 grid space
+  const winLineCoords = (() => {
+    if (state.winLine.length < 4) return null;
+    const [r0, c0] = state.winLine[0];
+    const [r1, c1] = state.winLine[state.winLine.length - 1];
+    return {
+      x1: ((c0 + 0.5) / COLS) * 100,
+      y1: ((r0 + 0.5) / ROWS) * 100,
+      x2: ((c1 + 0.5) / COLS) * 100,
+      y2: ((r1 + 0.5) / ROWS) * 100,
+    };
+  })();
+
+  const isPlayerTurn = !state.winner && !(state.mode === 'cpu' && state.turn === 2) && !falling;
+
   return (
-    <div className="flex flex-col items-center gap-3 w-full max-w-md mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
-      <div className="arcade-panel w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl text-xs">
+    <div className="flex flex-col items-center gap-3 w-full max-w-lg mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
+      {/* Top sculpted control bar */}
+      <div className="arcade-panel w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl text-xs">
         <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => reset('cpu')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${state.mode === 'cpu' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
+          <button type="button" onClick={() => reset('cpu')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold ${state.mode === 'cpu' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
             <Monitor className="w-3.5 h-3.5" />
             <span>{ar ? 'كمبيوتر' : 'CPU'}</span>
           </button>
-          <button type="button" onClick={() => reset('local')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${state.mode === 'local' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
+          <button type="button" onClick={() => reset('local')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold ${state.mode === 'local' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
             <Users className="w-3.5 h-3.5" />
             <span>{ar ? 'لاعبان' : '2P'}</span>
           </button>
@@ -212,7 +310,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
               reset('p2p');
               if (onOpenP2P && !btManager.status.connected) onOpenP2P();
             }}
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${state.mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold ${state.mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}
           >
             <Bluetooth className="w-3.5 h-3.5" />
             <span>P2P</span>
@@ -225,85 +323,261 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
               {lv === 'easy' ? (ar ? 'سهل' : 'E') : lv === 'medium' ? (ar ? 'وسط' : 'M') : ar ? 'صعب' : 'H'}
             </button>
           ))}
-          <button type="button" onClick={() => reset()} className="arcade-btn p-1.5 rounded-lg">
+          <button type="button" onClick={() => reset()} className="arcade-btn p-1.5 rounded-lg" aria-label="Reset">
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
         </div>
       </div>
 
-      <div className="text-xs font-bold flex items-center gap-2">
-        <span
-          className="w-3.5 h-3.5 rounded-full inline-block"
-          style={{
-            background: state.turn === 1
-              ? 'radial-gradient(circle at 30% 30%, #fda4af, #e11d48)'
-              : 'radial-gradient(circle at 30% 30%, #fef08a, #d97706)',
-          }}
-        />
+      {/* Active turn badge */}
+      <div className="text-xs font-extrabold flex items-center gap-2">
+        <span className="w-4 h-4 rounded-full inline-block" style={discStyle(state.turn)} />
         <span>
-          {state.turn === 1 ? (ar ? 'دورك' : 'Player 1 Turn') : state.mode === 'cpu' ? (ar ? 'دور الكمبيوتر...' : 'Computer Turn...') : ar ? 'دور اللاعب 2' : 'Player 2 Turn'}
+          {state.turn === 1
+            ? ar ? 'دورك (الأحمر)' : 'Player 1 (Ruby)'
+            : state.mode === 'cpu'
+              ? ar ? 'دور الكمبيوتر...' : 'Computer...'
+              : ar ? 'دور اللاعب 2 (الذهبي)' : 'Player 2 (Gold)'}
         </span>
       </div>
 
-      {/* Sculpted 3D Slotted Frame */}
+      {/* Sculpted 3D Perspective Stage */}
       <div
-        className="p-3 rounded-2xl w-full max-w-[380px] border"
-        style={{
-          background: 'linear-gradient(165deg, #2563eb 0%, #1d4ed8 55%, #1e3a8a 100%)',
-          borderColor: 'rgba(255,255,255,0.22)',
-          boxShadow: '0 20px 36px -14px rgba(0,0,0,0.65), inset 0 2px 0 rgba(255,255,255,0.28)',
-        }}
+        className="w-full flex flex-col items-center pt-1 pb-4"
+        style={{ perspective: '980px' }}
+        onPointerMove={handleStageMove}
+        onPointerLeave={() => setTilt({ rx: 7, ry: 0 })}
         dir="ltr"
       >
-        <div className="grid grid-cols-7 gap-2">
-          {Array.from({ length: COLS }).map((_, c) => (
-            <button
-              key={c}
-              type="button"
-              disabled={Boolean(state.winner) || (state.mode === 'cpu' && state.turn === 2) || findDropRow(state.board, c) === -1}
-              onClick={() => dropDisc(c)}
-              className="flex flex-col gap-2 cursor-pointer group disabled:cursor-not-allowed"
-            >
-              {Array.from({ length: ROWS }).map((__, r) => {
-                const cell = state.board[r][c];
-                const isWin = state.winLine.some(([wr, wc]) => wr === r && wc === c);
-                return (
+        <div
+          className="relative w-full max-w-[392px] transition-transform duration-200 ease-out"
+          style={{
+            transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
+            transformStyle: 'preserve-3d',
+          }}
+        >
+          {/* Floating 3D Preview Disc Row directly above the slots */}
+          <div className="grid grid-cols-7 gap-1.5 px-3.5 mb-2 h-10 sm:h-11 items-end">
+            {Array.from({ length: COLS }).map((_, c) => {
+              const show = isPlayerTurn && hoverCol === c && findDropRow(state.board, c) !== -1;
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  onMouseEnter={() => setHoverCol(c)}
+                  onClick={() => dropDisc(c)}
+                  disabled={!isPlayerTurn || findDropRow(state.board, c) === -1}
+                  className="flex items-center justify-center h-full cursor-pointer disabled:cursor-default"
+                  aria-label={`Column ${c + 1}`}
+                >
                   <div
-                    key={r}
-                    className="aspect-square rounded-full transition-transform duration-150 group-hover:brightness-110"
-                    style={
-                      cell === 0
-                        ? {
-                            backgroundColor: 'var(--arcade-bg)',
-                            boxShadow: 'inset 0 4px 8px rgba(0,0,0,0.58), 0 1px 0 rgba(255,255,255,0.18)',
-                          }
-                        : {
-                            background: cell === 1
-                              ? 'radial-gradient(circle at 32% 28%, #fecdd3 0%, #f43f5e 45%, #9f1239 100%)'
-                              : 'radial-gradient(circle at 32% 28%, #fef9c3 0%, #facc15 48%, #a16207 100%)',
-                            boxShadow: isWin
-                              ? '0 0 0 3px #ffffff, 0 0 18px rgba(255,255,255,0.9), inset 0 2px 3px rgba(255,255,255,0.55)'
-                              : 'inset 0 3px 4px rgba(255,255,255,0.45), 0 2px 6px rgba(0,0,0,0.45)',
-                          }
-                    }
+                    className={`w-[82%] aspect-square rounded-full transition-all duration-150 ${
+                      show ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 -translate-y-2 scale-75'
+                    }`}
+                    style={{
+                      ...discStyle(state.turn),
+                      filter: 'drop-shadow(0 8px 10px rgba(0,0,0,0.45))',
+                    }}
                   />
-                );
-              })}
-            </button>
-          ))}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* 3D Extruded Cabinet Frame */}
+          <div className="relative" style={{ transformStyle: 'preserve-3d' }}>
+            {/* Back extrusion shadow wall */}
+            <div
+              className="absolute inset-0 rounded-3xl pointer-events-none"
+              style={{
+                background: 'linear-gradient(180deg, #0b1c4d 0%, #071233 100%)',
+                transform: 'translate3d(0px, 12px, -18px)',
+                boxShadow: '0 28px 46px -14px rgba(0,0,0,0.8)',
+              }}
+            />
+
+            {/* Side beveled rim thickness */}
+            <div
+              className="absolute -inset-x-[3px] top-1 -bottom-2.5 rounded-3xl pointer-events-none"
+              style={{
+                background: 'linear-gradient(180deg, #1e3a8a 0%, #0f2159 100%)',
+                border: '1px solid rgba(147,197,253,0.22)',
+              }}
+            />
+
+            {/* Front glossy sculpted cabinet face */}
+            <div
+              className="relative rounded-3xl p-3 sm:p-3.5 overflow-hidden border"
+              style={{
+                background:
+                  'linear-gradient(162deg, #3b82f6 0%, #2563eb 28%, #1d4ed8 65%, #172554 100%)',
+                borderColor: 'rgba(219,234,254,0.38)',
+                boxShadow:
+                  'inset 0 3px 1px rgba(255,255,255,0.42), inset 0 -6px 14px rgba(7,18,51,0.7), 0 12px 24px -8px rgba(0,0,0,0.55)',
+              }}
+            >
+              {/* Diagonal glossy lacquer sheen across the cabinet */}
+              <div
+                className="absolute inset-0 pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(118deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.03) 34%, transparent 35%, transparent 66%, rgba(255,255,255,0.06) 100%)',
+                }}
+              />
+
+              {/* Inner grid with live falling 3D disc + recessed sockets */}
+              <div className="relative">
+                {/* Animated falling disc layer */}
+                {falling && (() => {
+                  const eased = bounceEase(falling.progress);
+                  const topPct = -16 + eased * (falling.targetRow * (100 / ROWS) + 16);
+                  const leftPct = (falling.col / COLS) * 100;
+                  return (
+                    <div
+                      className="absolute z-10 pointer-events-none flex items-center justify-center"
+                      style={{
+                        width: `${100 / COLS}%`,
+                        height: `${100 / ROWS}%`,
+                        left: `${leftPct}%`,
+                        top: `${topPct}%`,
+                      }}
+                    >
+                      <div
+                        className="w-[84%] aspect-square rounded-full"
+                        style={discStyle(falling.player)}
+                      />
+                    </div>
+                  );
+                })()}
+
+                {/* 7×6 Socket Matrix */}
+                <div className="relative z-20 grid grid-cols-7 gap-1.5 sm:gap-2">
+                  {Array.from({ length: ROWS }).map((_, r) =>
+                    Array.from({ length: COLS }).map((__, c) => {
+                      const cell = state.board[r][c];
+                      const isWin = state.winLine.some(([wr, wc]) => wr === r && wc === c);
+                      const colFull = findDropRow(state.board, c) === -1;
+                      const isHovered = isPlayerTurn && hoverCol === c && !colFull;
+                      return (
+                        <button
+                          key={`${r}-${c}`}
+                          type="button"
+                          onMouseEnter={() => setHoverCol(c)}
+                          onClick={() => dropDisc(c)}
+                          disabled={!isPlayerTurn || colFull}
+                          aria-label={`Row ${r + 1} Col ${c + 1}`}
+                          className="relative aspect-square rounded-full cursor-pointer disabled:cursor-default transition-transform duration-150"
+                          style={{
+                            padding: '2px',
+                            background: isHovered
+                              ? 'radial-gradient(circle at 50% 0%, rgba(191,219,254,0.45), rgba(15,23,42,0.55))'
+                              : 'linear-gradient(180deg, rgba(15,23,42,0.65) 0%, rgba(191,219,254,0.22) 100%)',
+                          }}
+                        >
+                          <div
+                            className="w-full h-full rounded-full relative overflow-hidden transition-transform duration-200"
+                            style={
+                              cell === 0
+                                ? {
+                                    background:
+                                      'radial-gradient(circle at 50% 62%, rgba(255,255,255,0.06) 0%, var(--arcade-bg) 68%, #020617 100%)',
+                                    boxShadow:
+                                      'inset 0 6px 12px rgba(0,0,0,0.85), inset 0 -2px 3px rgba(255,255,255,0.1)',
+                                  }
+                                : {
+                                    ...discStyle(cell, isWin),
+                                    transform: isWin ? 'scale(1.06)' : undefined,
+                                  }
+                            }
+                          >
+                            {/* Glossy inner dome rim highlight on filled discs */}
+                            {cell !== 0 && (
+                              <span
+                                className="absolute inset-[16%] rounded-full pointer-events-none"
+                                style={{
+                                  border: '2px solid rgba(255,255,255,0.25)',
+                                  boxShadow: 'inset 0 3px 6px rgba(0,0,0,0.22)',
+                                }}
+                              />
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Winning 4-in-a-row laser glow connector */}
+                {winLineCoords && (
+                  <svg
+                    viewBox="0 0 100 100"
+                    preserveAspectRatio="none"
+                    className="absolute inset-0 w-full h-full z-30 pointer-events-none"
+                  >
+                    <line
+                      x1={winLineCoords.x1}
+                      y1={winLineCoords.y1}
+                      x2={winLineCoords.x2}
+                      y2={winLineCoords.y2}
+                      stroke="#ffffff"
+                      strokeWidth="3.5"
+                      strokeLinecap="round"
+                      opacity="0.88"
+                    />
+                  </svg>
+                )}
+              </div>
+            </div>
+
+            {/* Twin sculpted 3D stand feet beneath the frame */}
+            <div className="flex items-start justify-between px-4 -mt-1 pointer-events-none">
+              <div
+                className="w-10 h-5 rounded-b-xl"
+                style={{
+                  background: 'linear-gradient(180deg, #1e3a8a 0%, #0a173d 100%)',
+                  boxShadow: '0 8px 16px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.25)',
+                  transform: 'skewX(-12deg)',
+                }}
+              />
+              <div
+                className="w-10 h-5 rounded-b-xl"
+                style={{
+                  background: 'linear-gradient(180deg, #1e3a8a 0%, #0a173d 100%)',
+                  boxShadow: '0 8px 16px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.25)',
+                  transform: 'skewX(12deg)',
+                }}
+              />
+            </div>
+
+            {/* Grounded ambient table shadow */}
+            <div
+              className="mx-auto mt-1 h-3.5 w-[86%] rounded-full pointer-events-none"
+              style={{
+                background: 'radial-gradient(ellipse at center, rgba(0,0,0,0.6) 0%, transparent 72%)',
+              }}
+            />
+          </div>
         </div>
       </div>
 
-      {state.winner && (
+      {state.winner && state.winner !== 'draw' && (state.winner === 1 || state.mode !== 'cpu') && (
+        <VictoryOverlay
+          gameId="connect4"
+          headline={
+            state.winner === 1
+              ? ar ? 'فاز اللاعب 1! ●●●●' : 'PLAYER 1 WINS! ●●●●'
+              : ar ? 'فاز اللاعب 2! ●●●●' : 'PLAYER 2 WINS! ●●●●'
+          }
+          onReplay={() => reset()}
+          replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
+        />
+      )}
+      {(state.winner === 'draw' || (state.winner === 2 && state.mode === 'cpu')) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
             <h3 className="text-xl font-extrabold">
-              {state.winner === 'draw'
-                ? ar ? 'تعادل!' : 'Draw!'
-                : state.winner === 1
-                ? ar ? 'فاز اللاعب 1!' : 'Player 1 Wins!'
-                : state.mode === 'cpu' ? (ar ? 'فاز الكمبيوتر' : 'Computer Wins') : ar ? 'فاز اللاعب 2!' : 'Player 2 Wins!'}
+              {state.winner === 'draw' ? (ar ? 'تعادل!' : 'Draw!') : (ar ? 'فاز الكمبيوتر' : 'Computer Wins')}
             </h3>
             <button type="button" onClick={() => reset()} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
               {ar ? 'مباراة جديدة' : 'Play Again'}

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { RotateCcw, Monitor, Users, Trophy } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 import { recordGameStats } from '../utils/storage';
 
 type Mode = 'cpu' | '2p';
@@ -201,7 +202,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
           if (inGoalX) {
             g.botScore += 1;
             g.flash = 0.6;
-            soundFx.playVictory();
+            soundFx.playMatch();
             setScores({ top: g.topScore, bottom: g.botScore });
             if (g.botScore >= WIN_SCORE) {
               g.winner = 'bottom';
@@ -385,12 +386,18 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
           className="w-full h-full block cursor-none"
         />
 
-        {winner && (
+        {winner && (winner === 'bottom' || mode !== 'cpu') && (
+          <VictoryOverlay
+            gameId="air_hockey"
+            headline={winner === 'bottom' ? (ar ? 'فزت بالمباراة! ◎' : 'VICTORY! ◎') : (ar ? 'فاز اللاعب 2! ◎' : 'PLAYER 2 WINS! ◎')}
+            onReplay={() => resetMatch()}
+            replayLabel={ar ? 'مباراة جديدة' : 'Rematch'}
+          />
+        )}
+        {winner === 'top' && mode === 'cpu' && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 backdrop-blur-sm text-white p-6 text-center space-y-4">
             <Trophy className="w-12 h-12 text-amber-300" />
-            <h3 className="text-xl font-extrabold">
-              {winner === 'bottom' ? (ar ? 'فزت بالمباراة!' : 'You Win!') : mode === 'cpu' ? (ar ? 'فاز الكمبيوتر' : 'Computer Wins') : ar ? 'فاز اللاعب العلوي' : 'Player 2 Wins'}
-            </h3>
+            <h3 className="text-xl font-extrabold">{ar ? 'فاز الكمبيوتر' : 'Computer Wins'}</h3>
             <button type="button" onClick={() => resetMatch()} className="arcade-btn-primary px-6 py-2.5 rounded-xl text-sm">
               {ar ? 'مباراة جديدة' : 'Rematch'}
             </button>

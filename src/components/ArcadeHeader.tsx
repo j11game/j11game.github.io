@@ -15,6 +15,7 @@ interface ArcadeHeaderProps {
   lang: Language;
   onToggleLang: () => void;
   onOpenP2P: () => void;
+  onOpenOfflineShare: () => void;
   activeGameTitle?: string;
   onBackToLobby?: () => void;
 }
@@ -34,6 +35,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
   lang,
   onToggleLang,
   onOpenP2P,
+  onOpenOfflineShare,
   activeGameTitle,
   onBackToLobby,
 }) => {
@@ -92,7 +94,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
 
         <div className="flex items-center gap-1.5 text-xs shrink-0">
           <div className="hidden sm:block">
-            <OfflineBadge lang={lang} />
+            <OfflineBadge lang={lang} onClick={onOpenOfflineShare} />
           </div>
 
           <button

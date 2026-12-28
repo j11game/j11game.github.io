@@ -16,13 +16,17 @@ import {
   Crown,
   Spade,
   Bookmark,
+  Plane,
+  Share2,
 } from 'lucide-react';
 import { GameArtTile } from './GameArtTile';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 interface ArcadeLobbyProps {
   onSelectGame: (gameId: ArcadeGameId) => void;
   onPreviewGame: (gameId: ArcadeGameId) => void;
   onOpenP2P: () => void;
+  onOpenOfflineShare: () => void;
   lang: Language;
 }
 
@@ -38,8 +42,10 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
   onSelectGame,
   onPreviewGame,
   onOpenP2P,
+  onOpenOfflineShare,
   lang,
 }) => {
+  const isOnline = useOnlineStatus();
   const [stats, setStats] = useState(getArcadeStats());
   const [activeCategory, setActiveCategory] = useState<GameCategory>('all');
   const [savedGames, setSavedGames] = useState<Record<string, boolean>>({});
@@ -159,6 +165,27 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playBeep(560, 0.04, 'triangle');
+                onOpenOfflineShare();
+              }}
+              className="arcade-btn px-2.5 py-1 rounded-xl flex items-center gap-1.5 text-[11px] font-bold active:scale-95 transition-transform"
+              style={{
+                borderColor: isOnline ? 'var(--arcade-border-strong)' : 'var(--arcade-warn)',
+                color: isOnline ? 'var(--arcade-cool)' : 'var(--arcade-warn)',
+              }}
+              title={ar ? 'جاهز بدون إنترنت · مشاركة الملف' : 'Offline ready · Share file'}
+              aria-label={ar ? 'جاهز بدون إنترنت ومشاركة' : 'Offline ready and share'}
+            >
+              <Plane className="w-3.5 h-3.5" />
+              <span className="tracking-tight">
+                {ar ? (isOnline ? 'أوفلاين ✓' : 'طيران') : 'OFFLINE'}
+              </span>
+              <Share2 className="w-3 h-3 opacity-80" />
+            </button>
+
             {confirmClear && (
               <button
                 type="button"
@@ -349,8 +376,8 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
         })}
       </div>
 
-      {/* Quick-Launch ALL 16 Games Mini-Dock — fits cleanly on 1 screen, NO scroll! */}
-      <div className="grid grid-cols-4 sm:grid-cols-8 gap-2 sm:gap-2.5">
+      {/* Quick-Launch ALL Games Mini-Dock — fits cleanly on 1 screen, NO scroll! */}
+      <div className="grid grid-cols-4 sm:grid-cols-9 gap-2 sm:gap-2.5">
         {filteredGames.map((game, idx) => {
           const isActive = idx === safeIdx;
           const isSaved = savedGames[game.id];

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { RotateCcw, Play, Trophy } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 import { loadGameState, saveGameState, recordGameStats } from '../utils/storage';
 
 interface Slab {
@@ -426,7 +427,17 @@ export const StackTowerGame: React.FC<Props> = ({ lang }) => {
           </div>
         )}
 
-        {phase === 'over' && (
+        {phase === 'over' && score >= best && score > 0 && (
+          <VictoryOverlay
+            gameId="stack"
+            headline={ar ? 'رقم قياسي! ◇' : 'NEW RECORD! ◇'}
+            score={score}
+            subline={`🏆 ${best}`}
+            onReplay={() => resetWorld(true)}
+            replayLabel={ar ? 'بناء جديد' : 'Stack Again'}
+          />
+        )}
+        {phase === 'over' && (score < best || score === 0) && (
           <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 backdrop-blur-sm text-white p-6 text-center space-y-4">
             <Trophy className="w-12 h-12 text-amber-300" />
             <div className="space-y-1">

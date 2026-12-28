@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { RotateCcw, Undo2, Trophy } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { VictoryOverlay } from '../components/VictoryOverlay';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 
 interface Game2048State {
@@ -151,7 +152,7 @@ export const Game2048: React.FC<Props> = ({ lang }) => {
       const hit2048 = !prev.isWon && nextBoard.some((r) => r.includes(2048));
       const over = !hasMoves(nextBoard);
       if (hit2048) {
-        soundFx.playVictory();
+        // VictoryOverlay plays golden fanfare on mount
         recordGameStats('game2048', nextScore, true);
       } else if (res.gained > 0) {
         soundFx.playMatch();
@@ -280,31 +281,32 @@ export const Game2048: React.FC<Props> = ({ lang }) => {
         {ar ? 'اسحب بإصبعك في أي اتجاه على اللوحة أو استخدم أسهم لوحة المفاتيح لدمج الأرقام.' : 'Swipe anywhere on the tray or use Arrow / WASD keys to merge matching tiles.'}
       </p>
 
-      {(state.isGameOver || (state.isWon && !state.keepPlaying)) && (
+      {state.isWon && !state.keepPlaying && !state.isGameOver && (
+        <VictoryOverlay
+          gameId="game2048"
+          headline="2048! ★"
+          score={state.score}
+          subline={`🏆 ${state.best}`}
+          onReplay={reset}
+          replayLabel={ar ? 'لعبة جديدة' : 'Play Again'}
+          secondaryAction={{
+            label: ar ? 'تابع اللعب ↻' : 'Keep Playing',
+            onClick: () => setState((p) => ({ ...p, keepPlaying: true })),
+          }}
+        />
+      )}
+      {state.isGameOver && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-extrabold">
-              {state.isWon && !state.keepPlaying ? (ar ? 'وصلت إلى 2048!' : 'You Reached 2048!') : ar ? 'انتهت الحركات' : 'No Moves Left'}
-            </h3>
+            <h3 className="text-xl font-extrabold">{ar ? 'انتهت الحركات' : 'No Moves Left'}</h3>
             <div className="arcade-well rounded-xl p-3 font-num text-sm flex justify-around">
               <span>{ar ? 'النقاط:' : 'Score:'} <strong className="arcade-accent">{state.score}</strong></span>
               <span>{ar ? 'الأعلى:' : 'Best:'} <strong>{state.best}</strong></span>
             </div>
-            <div className="flex gap-2">
-              {state.isWon && !state.isGameOver && (
-                <button
-                  type="button"
-                  onClick={() => setState((p) => ({ ...p, keepPlaying: true }))}
-                  className="arcade-btn flex-1 py-2.5 rounded-xl text-sm font-bold"
-                >
-                  {ar ? 'تابع اللعب' : 'Keep Playing'}
-                </button>
-              )}
-              <button type="button" onClick={reset} className="arcade-btn-primary flex-1 py-2.5 rounded-xl text-sm">
-                {ar ? 'لعبة جديدة' : 'Play Again'}
-              </button>
-            </div>
+            <button type="button" onClick={reset} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
+              {ar ? 'لعبة جديدة' : 'Play Again'}
+            </button>
           </div>
         </div>
       )}
