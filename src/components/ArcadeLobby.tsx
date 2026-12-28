@@ -331,9 +331,9 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
                   soundFx.playBeep(480, 0.04, 'triangle');
                   onPreviewGame(featured.id);
                 }}
-                className="arcade-btn w-11 h-11 rounded-2xl flex items-center justify-center"
-                title={ar ? 'ديمو' : 'Demo'}
-                aria-label="Live demo"
+                className="arcade-btn w-11 h-11 rounded-2xl flex items-center justify-center cursor-pointer"
+                title={ar ? 'كيف تلعب والتحكم' : 'How to Play & Controls'}
+                aria-label={ar ? 'كيف تلعب والتحكم' : 'How to Play & Controls'}
               >
                 <HelpCircle className="w-5 h-5" style={{ color: 'var(--arcade-warn)' }} />
               </button>

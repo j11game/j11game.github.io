@@ -126,8 +126,8 @@ export const ARCADE_GAMES: GameMetadata[] = [
     isNew: true,
     descriptionAr: 'اللعبة الكلاسيكية النادرة كاملة بـ 26 مرحلة (A–Z)! احمل كتل الرخام لبناء السلالم واضغط المفتاح قبل انتهاء عداد الـ 5 دقائق. الحل يُفتح بعد 10 محاولات.',
     descriptionEn: 'Classic 1996 Soleau puzzle with all 26 chambers (A–Z)! Lift violet marble blocks, flip rune switches, and beat the 5-minute chamber timer. Solution unlocks after 10 attempts.',
-    controlsInfoAr: 'انقر على الحجرة المضيئة لرفعها، أو على اللاعب لتدوير وجهه، والأسهم ◄ ► للمشي والتسلّق.',
-    controlsInfoEn: 'Tap a glowing stone to lift it, tap the character (or ⇄) to turn in place, and ◄ ► to walk & climb.',
+    controlsInfoAr: 'بالماوس/اللمس: انقر الحجرة المضيئة ↑ لرفعها، وعند حملها انقر المربع المضيء ↓ (أو مرتين أمام اللاعب) لوضعها. بالكيبورد: ◄ ► لتوجيه الوجه والمشي، ↑ أو ↓ للرفع والوضع.',
+    controlsInfoEn: 'Mouse/Touch: tap a glowing ↑ stone to lift, and tap the glowing ↓ target (or double-tap in front) to drop. Keyboard: ◄ ► to turn & walk, ↑ or ↓ to lift/drop.',
   },
   {
     id: 'game2048',
