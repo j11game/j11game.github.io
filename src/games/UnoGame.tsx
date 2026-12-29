@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   RotateCcw,
-  Bluetooth,
+  Wifi,
   SlidersHorizontal,
   Users,
   X,
@@ -13,6 +13,7 @@ import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
+import { useResult } from '../hooks/useResult';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { useWinReveal } from '../hooks/useWinReveal';
 
@@ -477,6 +478,12 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     });
   }, [isHost]);
 
+  // Every player gets their own result on their own phone, and more opponents are worth more
+  useResult(state.winner !== null, () => {
+    const won = state.winner === mySeat;
+    recordGameStats('uno', won ? (state.hands.length - 1) * 100 : 0, won);
+  });
+
   const handlePlay = useCallback(
     (cardId: number, chosenColor?: UnoColor) => {
       if (state.winner !== null || state.currentTurn !== mySeat) return;
@@ -501,11 +508,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         btManager.send({ game: 'uno', type: 'PLAY', payload: { cardId, color: chosenColor } });
         return;
       }
-      setState((prev) => {
-        const next = applyPlayLogic(prev, mySeat, cardId, chosenColor);
-        if (next.winner === mySeat) recordGameStats('uno', 200, true);
-        return next;
-      });
+      setState((prev) => applyPlayLogic(prev, mySeat, cardId, chosenColor));
     },
     [state, mySeat, isHost, p2pConnected]
   );
@@ -673,9 +676,9 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
             className={`px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1 ${
               p2pConnected ? 'arcade-btn-primary' : 'arcade-btn'
             }`}
-            title={ar ? 'ربط بلوتوث / أوفلاين' : 'Bluetooth / Offline P2P'}
+            title={ar ? 'ربط أوفلاين' : 'Offline link'}
           >
-            <Bluetooth className="w-3.5 h-3.5" />
+            <Wifi className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">{p2pConnected ? (ar ? 'متصل' : 'Linked') : ar ? 'بلوتوث' : 'P2P'}</span>
           </button>
           <button

@@ -69,7 +69,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
                 soundFx.playBeep(480, 0.04, 'triangle');
                 onBackToLobby();
               }}
-              className="arcade-btn w-8 h-8 rounded-xl flex items-center justify-center"
+              className="arcade-btn w-9 h-9 rounded-xl flex items-center justify-center"
               aria-label={t.menu}
               title={t.menu}
             >
@@ -108,7 +108,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
               soundFx.playBeep(580, 0.04, 'triangle');
               onOpenLeaderboard();
             }}
-            className="arcade-btn relative h-8 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-black whitespace-nowrap cursor-pointer"
+            className="arcade-btn relative h-9 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-black whitespace-nowrap cursor-pointer"
             style={{ color: 'var(--arcade-warn)' }}
             title={ar ? 'أبطال الكوكب — الترتيب العالمي' : 'Global Planet Leaderboard'}
             aria-label={ar ? 'الترتيب العالمي' : 'Global Leaderboard'}
@@ -123,7 +123,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
               </span>
             ) : (
               <span
-                className="px-1.5 py-0.5 rounded-lg text-[10px] font-black animate-pulse"
+                className="hidden sm:inline px-1.5 py-0.5 rounded-lg text-[10px] font-black animate-pulse"
                 style={{ backgroundColor: 'var(--arcade-warn)', color: '#140f05' }}
               >
                 {ar ? '✏️ اسمك' : '✏️ Name'}
@@ -143,7 +143,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
               soundFx.playBeep(560, 0.04, 'triangle');
               onOpenP2P();
             }}
-            className={`h-8 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-bold whitespace-nowrap ${
+            className={`h-9 px-2.5 rounded-xl flex items-center gap-1 text-[11px] font-bold whitespace-nowrap ${
               p2p.connected ? 'arcade-btn-primary' : 'arcade-btn'
             }`}
             title={t.p2pLink}
@@ -153,9 +153,22 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
             <span className="hidden md:inline">{p2p.connected ? p2p.peerLabel : '2P'}</span>
           </button>
 
+          {/* On phones one button steps through the themes, the four circles would not fit */}
+          <button
+            type="button"
+            onClick={() => {
+              soundFx.playBeep(520, 0.03, 'triangle');
+              onThemeChange(THEMES[(THEMES.findIndex((x) => x.id === currentTheme) + 1) % THEMES.length].id);
+            }}
+            className="arcade-btn sm:hidden w-9 h-9 rounded-xl flex items-center justify-center"
+            aria-label={t.themeLabel}
+          >
+            <span className="w-4 h-4 rounded-full border border-white/25" style={{ background: THEMES.find((x) => x.id === currentTheme)?.swatch }} />
+          </button>
+
           {/* Material Theme Swatches (pure visual circles) */}
           <div
-            className="arcade-well flex items-center gap-1 rounded-xl p-1"
+            className="arcade-well hidden sm:flex items-center gap-1 rounded-xl p-1"
             aria-label={t.themeLabel}
           >
             {THEMES.map((th) => {
@@ -195,7 +208,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
               soundFx.playBeep(480, 0.03, 'triangle');
               onToggleLang();
             }}
-            className="arcade-btn h-8 px-2 rounded-xl flex items-center gap-1 text-[11px] font-bold"
+            className="arcade-btn w-9 h-9 rounded-xl flex items-center justify-center"
             title="EN / عربي"
             aria-label="Toggle Language"
           >
@@ -205,7 +218,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
           <button
             type="button"
             onClick={onToggleSound}
-            className="arcade-btn w-8 h-8 rounded-xl flex items-center justify-center"
+            className="arcade-btn w-9 h-9 rounded-xl flex items-center justify-center"
             title={ar ? 'الصوت' : 'Sound'}
             aria-label="Toggle Sound"
           >

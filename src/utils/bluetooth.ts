@@ -1,11 +1,10 @@
 /**
- * Zero-Server Offline Wi-Fi Hotspot / LAN P2P Manager
- * - Compact WebRTC DataChannel codes (shrinks ~1,500 chars → ~220 chars for giant fast QR codes)
- * - BroadcastChannel instant sync for 2 tabs on the same device
- * - Optional Web Bluetooth device pairing
+ * Direct link between two phones on one Wi-Fi or hotspot. No server, no internet.
+ * - The WebRTC handshake is squeezed into about 130 characters, small enough for a QR code or a tone
+ * - BroadcastChannel links two tabs of the same browser
  */
 
-export type ConnectionMode = 'none' | 'tabs' | 'webrtc' | 'bluetooth';
+export type ConnectionMode = 'none' | 'tabs' | 'webrtc';
 export type PlayerRole = 'host' | 'guest' | null;
 
 export interface P2PMessage {
@@ -71,8 +70,41 @@ class OfflineP2PManager {
     peerLabel: '',
   };
 
+  private wake: { release(): Promise<void> } | null = null;
+  private knock = 0;
+
+  /** A phone that falls asleep drops the link, so the screen stays on while linking and playing. */
+  private async keepAwake(on: boolean) {
+    try {
+      if (on && !this.wake) this.wake = await (navigator as any).wakeLock?.request('screen');
+      if (!on) {
+        await this.wake?.release();
+        this.wake = null;
+      }
+    } catch {
+      this.wake = null;
+    }
+  }
+
+  /**
+   * The guest answers first and then waits for the host to scan. Browsers give up after some
+   * seconds, so the guest keeps knocking on the host's address until the door opens.
+   */
+  private keepKnocking(pc: RTCPeerConnection, sdp: string) {
+    const lines = sdp.split('\r\n').filter((l) => l.startsWith('a=candidate:')).map((l) => l.slice(2));
+    clearInterval(this.knock);
+    this.knock = window.setInterval(() => {
+      if (this.pc !== pc || this.status.connected || pc.signalingState === 'closed') {
+        clearInterval(this.knock);
+        return;
+      }
+      for (const candidate of lines) pc.addIceCandidate({ candidate, sdpMid: '0', sdpMLineIndex: 0 }).catch(() => {});
+    }, 3000);
+  }
+
   private updateStatus(partial: Partial<P2PStatus>) {
     this.status = { ...this.status, ...partial };
+    void this.keepAwake(this.status.mode === 'webrtc');
     this.statusListeners.forEach((fn) => fn(this.status));
   }
 
@@ -158,6 +190,7 @@ class OfflineP2PManager {
     await pc.setLocalDescription(answer);
     await this.waitForIceGathering(pc);
 
+    this.keepKnocking(pc, offer.sdp || '');
     this.updateStatus({ mode: 'webrtc', connected: false, role: 'guest', peerLabel: 'Show QR to Host' });
     return this.encodeSDP(pc.localDescription!);
   }
@@ -450,6 +483,7 @@ class OfflineP2PManager {
     const answer = await pc.createAnswer();
     await pc.setLocalDescription(answer);
     await this.waitForIceGathering(pc);
+    this.keepKnocking(pc, offer.sdp || '');
     this.updateStatus({ mode: 'webrtc', connected: false, role: 'guest', peerLabel: 'Replying by sound...' });
     return this.encodeBinarySDP(pc.localDescription!);
   }
@@ -644,32 +678,6 @@ class OfflineP2PManager {
       return p.type === 'offer';
     } catch {
       return false;
-    }
-  }
-
-  // Mode 3: Optional Web Bluetooth scan/pair
-  public async scanBluetoothDevice(): Promise<{ ok: boolean; name?: string; error?: string }> {
-    const nav = navigator as unknown as {
-      bluetooth?: {
-        requestDevice: (opts: unknown) => Promise<{ name?: string; id?: string }>;
-      };
-    };
-    if (!nav.bluetooth) {
-      return { ok: false, error: 'Web Bluetooth not supported in this browser' };
-    }
-    try {
-      const device = await nav.bluetooth.requestDevice({
-        acceptAllDevices: true,
-      });
-      this.updateStatus({
-        mode: 'bluetooth',
-        connected: true,
-        role: 'host',
-        peerLabel: device.name || 'Bluetooth Device',
-      });
-      return { ok: true, name: device.name || 'Bluetooth Device' };
-    } catch {
-      return { ok: false, error: 'Pairing cancelled' };
     }
   }
 

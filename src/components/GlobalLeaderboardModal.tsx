@@ -16,6 +16,7 @@ import {
   OVERALL_TABLE_IDX,
   countryToFlag,
   gameIdToIndex,
+  rivalText,
 } from '../utils/leaderboardCodec';
 import {
   getMyGameGlobalRank,
@@ -375,9 +376,7 @@ export const GlobalLeaderboardModal: React.FC<GlobalLeaderboardModalProps> = ({
                   {myRankInfo.nextRival ? (
                     <div className="text-[11px] font-semibold">
                       🎯{' '}
-                      {ar
-                        ? `باقي ${myRankInfo.nextRival.scoreNeeded.toLocaleString()} نقطة لتجاوز ${myRankInfo.nextRival.name} (#${myRankInfo.nextRival.rank})`
-                        : `${myRankInfo.nextRival.scoreNeeded.toLocaleString()} pts to pass ${myRankInfo.nextRival.name} (#${myRankInfo.nextRival.rank})`}
+                      {rivalText(myRankInfo.nextRival, ar)}
                     </div>
                   ) : (
                     <div className="text-[11px] font-black text-amber-400">

@@ -3,6 +3,7 @@ import { Globe, Plane, RotateCcw, Trophy } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { requestExitToLobby } from '../utils/storage';
+import { rivalText } from '../utils/leaderboardCodec';
 import { getMyGameGlobalRank, openGlobalLeaderboard, useGlobalRank } from '../utils/globalRank';
 import { PlayerNameForm } from './PlayerNameForm';
 
@@ -573,9 +574,7 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
             ) : rankInfo?.nextRival ? (
               <div className="text-[10px] arcade-muted font-semibold">
                 🎯{' '}
-                {isAr
-                  ? `باقي ${rankInfo.nextRival.scoreNeeded.toLocaleString()} نقطة لتجاوز ${rankInfo.nextRival.name} (#${rankInfo.nextRival.rank})`
-                  : `${rankInfo.nextRival.scoreNeeded.toLocaleString()} pts to pass ${rankInfo.nextRival.name} (#${rankInfo.nextRival.rank})`}
+                {rivalText(rankInfo.nextRival, isAr)}
               </div>
             ) : !rankState.isOnline ? (
               <div className="text-[10px] text-amber-300/90 font-semibold">

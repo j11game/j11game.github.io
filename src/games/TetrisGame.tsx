@@ -5,6 +5,8 @@ import { Play, Pause, RotateCcw, Trophy } from 'lucide-react';
 import { VirtualGamepad } from '../components/VirtualGamepad';
 import { Language } from '../types/arcade';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { BOX, Sparks, hex, seeded, type Look, type Vec3 } from '../engine/stage';
+import { LevelPicker, useStage } from '../engine/useStage';
 
 export type TetrominoType = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
 
@@ -26,7 +28,50 @@ interface TetrisState {
   level: number;
   isGameOver: boolean;
   isPaused: boolean;
+  /** 0 = endless, otherwise the stage being played */
+  stage: number;
+  goal: number;
+  reached: number;
+  isWon: boolean;
 }
+
+const LAST = 300;
+export const BLOCKS = ['#000000', '#35d0f2', '#f7cf3d', '#b57bf5', '#59d977', '#f4606c', '#5b8df7', '#f79a3e', '#8d97a8'];
+const RGB = BLOCKS.map(hex);
+
+/** Every stage grows from its number: what is already on the board, how many lines, how fast. */
+function buildStage(n: number): { grid: number[][]; goal: number; speed: number } {
+  const r = seeded(n * 17 + 3);
+  const grid = createEmptyGrid();
+  const rows = Math.min(12, 1 + Math.floor(n / 14 + r() * 4));
+  const style = Math.floor(r() * 4);
+  let hole = Math.floor(r() * 10);
+  for (let i = 0; i < rows; i++) {
+    const row = grid[19 - i];
+    for (let c = 0; c < 10; c++) {
+      const d = Math.abs(c - 4.5);
+      const full =
+        style === 0 ? c !== hole
+        : style === 1 ? d > 0.6 + (i % 5) * 0.9
+        : style === 2 ? (c + i) % 4 !== hole % 4
+        : d < 4.6 - (i % 5) || r() < 0.2;
+      if (full) row[c] = 1 + Math.floor(r() * 7);
+    }
+    if (r() < 0.35) hole = Math.floor(r() * 10);
+    if (row.every(Boolean)) row[hole] = 0;
+  }
+  return { grid, goal: 4 + Math.min(21, Math.floor(n / 14)) + (rows > 8 ? 2 : 0), speed: 1 + Math.min(9, Math.floor(n / 32)) };
+}
+
+const LOOKS: Look[] = ([
+  ['#101c3c', '#31508a', [0.9, 1, 1.2]],
+  ['#2a1038', '#8a3a78', [1.2, 0.9, 1.1]],
+  ['#08261f', '#2f7a5f', [0.9, 1.2, 1]],
+  ['#2e1408', '#a5552a', [1.3, 1, 0.8]],
+  ['#0a0a12', '#3a3a58', [1, 1, 1.1]],
+] as [string, string, Vec3][]).map(([top, fog, light]) => ({
+  top: hex(top), fog: hex(fog), ground: hex('#20263a'), sun: [0.45, 0.75, 0.7], light, far: 130, stars: 1,
+}));
 
 const TETROMINOES: Record<TetrominoType, { shape: number[][]; colorId: number }> = {
   I: { shape: [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]], colorId: 1 },
@@ -40,8 +85,19 @@ const TETROMINOES: Record<TetrominoType, { shape: number[][]; colorId: number }>
 
 const PIECE_TYPES: TetrominoType[] = ['I', 'O', 'T', 'S', 'Z', 'J', 'L'];
 
+// All seven pieces come once in every seven: nobody loses because of bad luck.
+let bag: TetrominoType[] = [];
 function getRandomPieceType(): TetrominoType {
-  return PIECE_TYPES[Math.floor(Math.random() * PIECE_TYPES.length)];
+  if (!bag.length) bag = [...PIECE_TYPES];
+  return bag.splice(Math.floor(Math.random() * bag.length), 1)[0];
+}
+
+function freshGame(stage: number, reached: number, isPaused: boolean): TetrisState {
+  const s = stage ? buildStage(stage) : { grid: createEmptyGrid(), goal: 0, speed: 1 };
+  return {
+    grid: s.grid, currentPiece: spawnPiece(getRandomPieceType()), nextPieceType: getRandomPieceType(), heldPieceType: null,
+    canHold: true, score: 0, lines: 0, level: s.speed, isGameOver: false, isPaused, stage, goal: s.goal, reached, isWon: false,
+  };
 }
 
 function spawnPiece(type: TetrominoType): TetrisPiece {
@@ -95,21 +151,8 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
 
   const [state, setState] = useState<TetrisState>(() => {
     const saved = loadGameState<TetrisState>('tetris');
-    if (saved && saved.grid && saved.grid.length === 20) {
-      return { ...saved, isPaused: true };
-    }
-    return {
-      grid: createEmptyGrid(),
-      currentPiece: spawnPiece(getRandomPieceType()),
-      nextPieceType: getRandomPieceType(),
-      heldPieceType: null,
-      canHold: true,
-      score: 0,
-      lines: 0,
-      level: 1,
-      isGameOver: false,
-      isPaused: true,
-    };
+    if (saved?.grid?.length === 20 && saved.goal !== undefined && !saved.isGameOver && !saved.isWon) return { ...saved, isPaused: true };
+    return freshGame(saved?.stage ?? 1, saved?.reached || 1, true);
   });
 
   const stateRef = useRef(state);
@@ -119,8 +162,11 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
     saveGameState('tetris', state);
   }, [state]);
 
+  const sparks = useRef(new Sparks());
+  const feel = useRef({ x: 0, y: 0, shake: 0, lean: 0, id: '' });
+
   const lockPieceAndNext = useCallback(() => {
-    const { grid, currentPiece, nextPieceType, score, lines, level } = stateRef.current;
+    const { grid, currentPiece, nextPieceType, score, lines, level, stage, goal } = stateRef.current;
     if (!currentPiece) return;
 
     soundFx.playDrop();
@@ -149,29 +195,41 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
       remainingRows.unshift(Array(10).fill(0));
     }
 
-    if (clearedCount > 0) soundFx.playLineClear();
+    if (clearedCount > 0) {
+      soundFx.playLineClear();
+      feel.current.shake = clearedCount * 0.35;
+      newGrid.forEach((row, r) => {
+        if (row.every((v) => v !== 0)) row.forEach((v, c) => sparks.current.burst(c - 4.5, 19.5 - r, 0.5, clearedCount > 3 ? 6 : 4, 7, 0.38, RGB[v]));
+      });
+    }
 
     const linePoints = [0, 100, 300, 500, 800];
     const addedScore = (linePoints[clearedCount] || 0) * level;
     const totalLines = lines + clearedCount;
-    const newLevel = Math.floor(totalLines / 10) + 1;
+    const newLevel = stage ? level : Math.floor(totalLines / 10) + 1;
+    const isWon = stage > 0 && totalLines >= goal;
+    const bonus = isWon ? 200 + stage * 10 : 0;
 
     const nextCurrent = spawnPiece(nextPieceType);
     const brandNext = getRandomPieceType();
-    const isGameOver = checkCollision(remainingRows, nextCurrent);
+    const isGameOver = !isWon && checkCollision(remainingRows, nextCurrent);
 
     if (isGameOver) {
       soundFx.playGameOver();
       recordGameStats('tetris', score + addedScore, false);
     }
 
+    if (isWon) recordGameStats('tetris', score + addedScore + bonus, true);
+
     setState((prev) => ({
       ...prev,
+      isWon,
+      reached: isWon ? Math.min(LAST, Math.max(prev.reached, stage + 1)) : prev.reached,
       grid: remainingRows,
-      currentPiece: isGameOver ? null : nextCurrent,
+      currentPiece: isGameOver || isWon ? null : nextCurrent,
       nextPieceType: brandNext,
       canHold: true,
-      score: prev.score + addedScore,
+      score: prev.score + addedScore + bonus,
       lines: totalLines,
       level: newLevel,
       isGameOver,
@@ -192,7 +250,7 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
     }
   }, []);
 
-  const moveDown = useCallback((): boolean => {
+  const moveDown = useCallback((byHand = true): boolean => {
     const { grid, currentPiece, isPaused, isGameOver } = stateRef.current;
     if (isPaused || isGameOver || !currentPiece) return false;
     if (!checkCollision(grid, currentPiece, 0, 1)) {
@@ -201,7 +259,7 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
         currentPiece: prev.currentPiece
           ? { ...prev.currentPiece, y: prev.currentPiece.y + 1 }
           : null,
-        score: prev.score + 1,
+        score: prev.score + (byHand ? 1 : 0),
       }));
       return true;
     }
@@ -227,6 +285,7 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
       currentPiece: droppedPiece,
       score: prev.score + dropDist * 2,
     }));
+    feel.current.shake = Math.min(0.3, dropDist * 0.03);
     lockPieceAndNext();
   }, [lockPieceAndNext]);
 
@@ -318,47 +377,104 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
   useEffect(() => {
     if (state.isPaused || state.isGameOver) return;
     const speed = Math.max(120, 780 - (state.level - 1) * 65);
-    const timer = window.setInterval(moveDown, speed);
+    const timer = window.setInterval(() => moveDown(false), speed);
     return () => window.clearInterval(timer);
   }, [state.isPaused, state.isGameOver, state.level, moveDown]);
 
-  const resetGame = () => {
+  useEffect(() => {
+    const hide = () => document.hidden && setState((p) => (p.isGameOver || p.isWon ? p : { ...p, isPaused: true }));
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
+
+  const play = (stage: number, paused = false) => {
     soundFx.playBeep(440, 0.1);
-    setState({
-      grid: createEmptyGrid(),
-      currentPiece: spawnPiece(getRandomPieceType()),
-      nextPieceType: getRandomPieceType(),
-      heldPieceType: null,
-      canHold: true,
-      score: 0,
-      lines: 0,
-      level: 1,
-      isGameOver: false,
-      isPaused: false,
-    });
+    setState((p) => freshGame(stage, p.reached, paused));
+  };
+  const resetGame = () => play(state.stage);
+
+  const { ref, ok } = useStage((g, dt) => {
+    const s = stateRef.current, f = feel.current, p = s.currentPiece;
+    f.shake *= Math.exp(-7 * dt);
+    const look = LOOKS[(s.stage ? Math.floor((s.stage - 1) / 10) : s.level - 1) % LOOKS.length];
+    f.lean += (((p ? p.x - 3.5 : 0) * 0.55) - f.lean) * Math.min(1, dt * 3);
+    const q = () => (Math.random() - 0.5) * f.shake;
+    g.begin([f.lean + Math.sin(g.time * 0.4) * 1.4 + q(), 12.4 + q(), 36], [0, 10 + q() * 0.5, 0], 0.4, look);
+    // The well
+    const rim = look.fog;
+    g.add(BOX, 0, 10, -0.85, 10.2, 20.2, 0.5, look.top);
+    for (const x of [-5.3, 5.3]) g.add(BOX, x, 9.9, 0, 0.5, 20.6, 1.6, rim, 0.12);
+    g.add(BOX, 0, -0.35, 0, 11.1, 0.6, 1.6, rim, 0.12);
+    for (let c = 1; c < 10; c++) g.add(BOX, c - 5, 10, -0.58, 0.03, 20, 0.02, rim, 0.05);
+    const cube = (c: number, r: number, id: number, glow = 0) => g.add(BOX, c - 4.5, 19.5 - r, 0, 0.97, 0.97, 0.97, RGB[id], glow);
+    s.grid.forEach((row, r) => row.forEach((v, c) => v && cube(c, r, v, s.isGameOver ? 0 : 0.03)));
+    if (p) {
+      const color = TETROMINOES[p.type].colorId;
+      let drop = 0;
+      while (!checkCollision(s.grid, p, 0, drop + 1)) drop++;
+      const id = p.type + s.lines + s.nextPieceType + s.heldPieceType;
+      if (f.id !== id) {
+        f.id = id;
+        f.x = p.x;
+        f.y = p.y - 1;
+      }
+      const k = Math.min(1, dt * 24);
+      f.x += (p.x - f.x) * k;
+      f.y += (p.y - f.y) * k;
+      p.shape.forEach((row, r) => row.forEach((v, c) => {
+        if (!v) return;
+        if (drop > 0) g.add(BOX, p.x + c - 4.5, 19.5 - p.y - drop - r, -0.4, 0.86, 0.86, 0.1, RGB[color], 0.1);
+        cube(f.x + c, f.y + r, color, 0.1);
+        g.glow(f.x + c - 4.5, 19.5 - f.y - r, 0.3, 1.1, RGB[color], 0.13);
+      }));
+    }
+    sparks.current.draw(g, dt, 16);
+    g.end(0.13);
+  });
+
+  if (import.meta.env.VITE_TEST) (window as any).__tetris = { buildStage, TETROMINOES, checkCollision, stateRef, setState, play };
+
+  // Fingers on the board: drag to move, tap to turn, flick down to drop
+  const touch = useRef<{ x: number; y: number; x0: number; y0: number; t: number; moved: boolean } | null>(null);
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    touch.current = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const t = touch.current;
+    if (!t) return;
+    const cell = e.currentTarget.clientWidth / 15;
+    const dx = Math.trunc((e.clientX - t.x) / cell), dy = Math.trunc((e.clientY - t.y) / cell);
+    if (dx) {
+      moveHorizontal(Math.sign(dx));
+      t.x += Math.sign(dx) * cell;
+      t.moved = true;
+    } else if (dy > 0 && performance.now() - t.t > 180) {
+      moveDown();
+      t.y += cell;
+      t.moved = true;
+    }
+  };
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const t = touch.current;
+    touch.current = null;
+    if (!t || state.isPaused) return;
+    const dy = e.clientY - t.y0, ms = performance.now() - t.t;
+    if (dy > 60 && ms < 260 && Math.abs(e.clientX - t.x0) < dy) hardDrop();
+    else if (!t.moved && Math.hypot(e.clientX - t.x0, dy) < 12) rotate();
   };
 
-  const getGhostY = () => {
-    if (!state.currentPiece) return 0;
-    let dist = 0;
-    while (!checkCollision(state.grid, state.currentPiece, 0, dist + 1)) dist++;
-    return state.currentPiece.y + dist;
+  const renderMiniPiece = (type: TetrominoType) => {
+    const { shape, colorId } = TETROMINOES[type];
+    const rows = shape.filter((r) => r.some(Boolean));
+    return (
+      <div className="grid gap-0.5 h-6 content-center" style={{ gridTemplateColumns: `repeat(${shape[0].length}, 9px)` }}>
+        {rows.flatMap((row, r) =>
+          row.map((v, c) => <span key={`${r}-${c}`} className="h-[9px] rounded-[2px]" style={{ background: v ? BLOCKS[colorId] : 'none' }} />)
+        )}
+      </div>
+    );
   };
-  const ghostY = getGhostY();
-
-  const renderMiniPiece = (type: TetrominoType, color: string) => (
-    <div className="grid grid-cols-4 gap-0.5">
-      {TETROMINOES[type].shape.map((row, r) =>
-        row.map((cell, c) => (
-          <span
-            key={`${r}-${c}`}
-            className="w-3 h-3 rounded-[1px]"
-            style={{ backgroundColor: cell ? color : 'transparent' }}
-          />
-        ))
-      )}
-    </div>
-  );
 
   return (
     <div className="flex flex-col gap-3 font-mono text-sm max-w-xl mx-auto w-full select-none" dir={ar ? 'rtl' : 'ltr'}>
@@ -385,140 +501,60 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
 
         <div className="flex items-center gap-3 tabular-nums">
           <span><span className="arcade-muted">{ar ? 'النقاط:' : 'Score:'} </span><strong className="arcade-accent">{state.score}</strong></span>
-          <span><span className="arcade-muted">{ar ? 'الأسطر:' : 'Lines:'} </span><strong>{state.lines}</strong></span>
-          <span><span className="arcade-muted">{ar ? 'مستوى:' : 'Lv:'} </span><strong>{state.level}</strong></span>
+          <span><span className="arcade-muted">{ar ? 'الأسطر:' : 'Lines:'} </span><strong dir="ltr">{state.lines}{state.stage ? ` / ${state.goal}` : ''}</strong></span>
+          <span><span className="arcade-muted">{state.stage ? (ar ? 'مرحلة:' : 'Stage:') : ar ? 'سرعة:' : 'Speed:'} </span><strong>{state.stage || state.level}</strong></span>
         </div>
       </div>
 
-      {/* Playfield + Side Boxes */}
-      <div className="flex items-start justify-center gap-2.5 sm:gap-3" dir="ltr">
-        {/* Hold Box */}
-        <div className="arcade-panel w-16 sm:w-20 flex flex-col items-center p-2 rounded">
-          <span className="text-[10px] arcade-muted font-bold mb-1.5">{ar ? 'حفظ' : 'HOLD'}</span>
-          <div
-            className="w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center rounded border border-dashed"
-            style={{ borderColor: 'var(--arcade-border)', backgroundColor: 'var(--arcade-bg)' }}
-          >
-            {state.heldPieceType ? (
-              renderMiniPiece(state.heldPieceType, 'var(--arcade-warn)')
-            ) : (
-              <span className="text-xs arcade-muted">—</span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={holdPiece}
-            disabled={!state.canHold || state.isPaused}
-            className="arcade-btn mt-2 w-full py-1 rounded text-[10px]"
-          >
-            {ar ? 'تبديل' : 'Swap'}
-          </button>
-        </div>
-
-        {/* 10x20 Grid */}
-        <div
-          className="relative rounded-lg border-2 p-1 shadow-2xl"
-          style={{
-            backgroundColor: 'var(--arcade-surface)',
-            borderColor: 'var(--arcade-border)',
-          }}
+      <div
+        className="relative w-full max-w-[400px] mx-auto rounded-3xl overflow-hidden touch-none bg-black"
+        style={{ aspectRatio: '14 / 21', boxShadow: 'var(--shadow-elevated)' }}
+        dir="ltr"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={() => (touch.current = null)}
+      >
+        <canvas ref={ref} className="absolute inset-0 w-full h-full block" />
+        {!ok && <p className="absolute inset-0 flex items-center justify-center p-8 text-center text-white">{ar ? 'هالمتصفح ما بيدعم الرسم الثلاثي الأبعاد. جرب Chrome.' : 'This browser cannot draw 3D. Try Chrome.'}</p>}
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={holdPiece}
+          disabled={!state.canHold || state.isPaused}
+          aria-label={ar ? 'احتفاظ' : 'Hold'}
+          className="absolute top-2 left-2 w-14 h-16 rounded-xl bg-black/45 border border-white/20 text-white flex flex-col items-center justify-center gap-1 disabled:opacity-50 cursor-pointer"
         >
-          <div
-            className="grid gap-[1px] w-[200px] sm:w-[240px] h-[400px] sm:h-[480px]"
-            style={{
-              gridTemplateColumns: 'repeat(10, minmax(0, 1fr))',
-              gridTemplateRows: 'repeat(20, minmax(0, 1fr))',
-              backgroundColor: 'var(--arcade-bg)',
-            }}
-          >
-            {state.grid.map((row, r) =>
-              row.map((cell, c) => {
-                let isCurrent = false;
-                if (state.currentPiece) {
-                  const pr = r - state.currentPiece.y;
-                  const pc = c - state.currentPiece.x;
-                  if (
-                    pr >= 0 &&
-                    pr < state.currentPiece.shape.length &&
-                    pc >= 0 &&
-                    pc < state.currentPiece.shape[pr].length &&
-                    state.currentPiece.shape[pr][pc] !== 0
-                  ) {
-                    isCurrent = true;
-                  }
-                }
+          <span className="text-[10px] font-bold">{ar ? 'احتفظ' : 'HOLD'}</span>
+          {state.heldPieceType ? renderMiniPiece(state.heldPieceType) : <span className="h-6">+</span>}
+        </button>
+        <div className="absolute top-2 right-2 w-14 h-16 rounded-xl bg-black/45 border border-white/20 text-white flex flex-col items-center justify-center gap-1 pointer-events-none">
+          <span className="text-[10px] font-bold">{ar ? 'الجاي' : 'NEXT'}</span>
+          {renderMiniPiece(state.nextPieceType)}
+        </div>
 
-                let isGhost = false;
-                if (state.currentPiece && !isCurrent) {
-                  const gr = r - ghostY;
-                  const gc = c - state.currentPiece.x;
-                  if (
-                    gr >= 0 &&
-                    gr < state.currentPiece.shape.length &&
-                    gc >= 0 &&
-                    gc < state.currentPiece.shape[gr].length &&
-                    state.currentPiece.shape[gr][gc] !== 0
-                  ) {
-                    isGhost = true;
-                  }
-                }
-
-                const style: React.CSSProperties = isCurrent
-                  ? {
-                      backgroundColor: 'var(--arcade-primary)',
-                      border: '1px solid var(--arcade-accent)',
-                    }
-                  : isGhost
-                  ? {
-                      border: '1px dashed color-mix(in srgb, var(--arcade-primary) 45%, transparent)',
-                    }
-                  : cell !== 0
-                  ? {
-                      backgroundColor: 'color-mix(in srgb, var(--arcade-text) 78%, var(--arcade-border))',
-                      border: '1px solid var(--arcade-bg)',
-                    }
-                  : {
-                      border: '0.5px solid color-mix(in srgb, var(--arcade-border) 18%, transparent)',
-                    };
-
-                return <div key={`${r}-${c}`} className="w-full h-full rounded-[1px]" style={style} />;
-              })
-            )}
-          </div>
-
-          {state.isPaused && !state.isGameOver && (
-            <div className="absolute inset-0 bg-black/75 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center">
-              <span className="text-base font-bold arcade-accent mb-3">
-                {ar ? 'جاهز للعب' : 'Paused'}
-              </span>
-              <button
-                type="button"
-                onClick={() => setState((p) => ({ ...p, isPaused: false }))}
-                className="arcade-btn-primary px-5 py-2 rounded text-xs"
-              >
-                {ar ? 'ابدأ / استئناف' : 'Start / Resume'}
-              </button>
+        {state.isPaused && !state.isGameOver && !state.isWon && ok && (
+          <div className="absolute inset-0 flex flex-col items-center justify-end gap-3 p-6 text-white text-center" style={{ background: 'linear-gradient(transparent, #000d 70%)' }} dir={ar ? 'rtl' : 'ltr'} onPointerDown={(e) => e.stopPropagation()}>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-black/50 text-sm font-bold w-full max-w-[260px]">
+              <button type="button" onClick={() => !state.stage && play(state.reached, true)} className={`py-2 rounded-xl cursor-pointer ${state.stage ? 'arcade-btn-primary' : ''}`}>{ar ? 'مراحل' : 'Stages'}</button>
+              <button type="button" onClick={() => state.stage && play(0, true)} className={`py-2 rounded-xl cursor-pointer ${state.stage ? '' : 'arcade-btn-primary'}`}>{ar ? 'بلا نهاية' : 'Endless'}</button>
             </div>
-          )}
-        </div>
-
-        {/* Next Box */}
-        <div className="arcade-panel w-16 sm:w-20 flex flex-col items-center p-2 rounded">
-          <span className="text-[10px] arcade-muted font-bold mb-1.5">{ar ? 'التالي' : 'NEXT'}</span>
-          <div
-            className="w-12 h-12 sm:w-14 sm:h-14 flex items-center justify-center rounded border border-dashed"
-            style={{ borderColor: 'var(--arcade-border)', backgroundColor: 'var(--arcade-bg)' }}
-          >
-            {renderMiniPiece(state.nextPieceType, 'var(--arcade-accent)')}
+            {state.stage > 0 && (
+              <LevelPicker level={state.stage} reached={state.reached} last={LAST} onPick={(n) => play(n, true)} label={ar ? `امسح ${state.goal} أسطر` : `Clear ${state.goal} lines`} />
+            )}
+            <button type="button" onClick={() => setState((p) => ({ ...p, isPaused: false }))} className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer">
+              <Play className="w-5 h-5" />
+              {ar ? 'يلا نلعب' : 'Play'}
+            </button>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Controls hint */}
       <div className="arcade-panel rounded px-3 py-2 text-[11px] arcade-muted text-center">
         {ar
-          ? 'الكيبورد: ◄ ► تحريك · ▲ تدوير · ▼ نزول · مسافة إسقاط فوري · C احتفاظ · P إيقاف.'
-          : 'Keys: ◄ ► Move · ▲ Rotate · ▼ Soft Drop · Space Hard Drop · C Hold · P Pause.'}
+          ? 'اسحب لتحرك، اكبس لتدوّر، اسحب بسرعة لتحت لتنزل.'
+          : 'Drag to move, tap to turn, flick down to drop.'}
       </div>
 
       <VirtualGamepad
@@ -535,6 +571,15 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
         labelB={ar ? 'تدوير' : 'Rotate'}
       />
 
+      {state.isWon && (
+        <VictoryOverlay
+          gameId="tetris"
+          headline={ar ? `خلصت المرحلة ${state.stage}!` : `STAGE ${state.stage} CLEAR!`}
+          score={state.score}
+          onReplay={() => play(Math.min(LAST, state.stage + 1))}
+          replayLabel={ar ? 'المرحلة الجاية' : 'Next stage'}
+        />
+      )}
       {state.isGameOver && state.score >= 200 && (
         <VictoryOverlay
           gameId="tetris"

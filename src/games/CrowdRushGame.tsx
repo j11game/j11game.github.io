@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Play, RotateCcw, Trophy, Zap, Shield, Skull } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { sharp } from '../engine/sharp';
 import { recordGameStats, loadGameState, saveGameState, requestExitToLobby } from '../utils/storage';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 
@@ -449,7 +450,7 @@ export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = sharp(canvas, LOGICAL_W, LOGICAL_H);
     if (!ctx) return;
 
     let last = performance.now();

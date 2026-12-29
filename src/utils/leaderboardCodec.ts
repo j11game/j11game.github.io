@@ -45,55 +45,56 @@ export const TOTAL_TABLES = GAME_COUNT + 1; // 24
 /** Reference mastery score per game for fair cross-game Overall Planet Points (0..1000/game) */
 export const GAME_MASTER_SCALE: readonly number[] = [
   50,     // stack
-  4096,   // game2048
-  300,    // connect4
+  20000,  // game2048 (about what reaching 2048 gives)
+  300,    // connect4 (hard computer)
   300,    // checkers
   1000,   // air_hockey
   3000,   // breakout
-  1000,   // sudoku
+  900,    // sudoku
   1000,   // flow
   300,    // chess
   1500,   // solitaire
-  50,     // hearts
+  45,     // hearts
   10000,  // tetris
-  5000,   // plane_shooter
-  2000,   // memory
-  50,     // snake
-  500,    // minesweeper
-  200,    // xo
-  400,    // uno
-  5000,   // crowd_rush
-  1000,   // oracle_runes
-  250,    // ludo
-  1000,   // battleship
-  1000,   // tank_duel
+  12000,  // plane_shooter
+  1000,   // memory
+  600,    // snake
+  450,    // minesweeper
+  300,    // xo
+  300,    // uno
+  15000,  // crowd_rush
+  800,    // oracle_runes
+  450,    // ludo
+  450,    // battleship
+  900,    // tank_duel
 ];
 
 /** Realistic anti-cheat upper bounds per game */
+/** The most a game can really give. Anything above is not a real score. */
 export const GAME_MAX_SCORE: readonly number[] = [
-  5000,    // stack
+  2000,    // stack
   500000,  // game2048
-  5000,    // connect4
-  5000,    // checkers
-  50000,   // air_hockey
-  500000,  // breakout
-  5000,    // sudoku
-  50000,   // flow
-  5000,    // chess
-  50000,   // solitaire
-  5000,    // hearts
+  300,     // connect4
+  300,     // checkers
+  1000,    // air_hockey
+  200000,  // breakout
+  1000,    // sudoku
+  5000,    // flow
+  300,     // chess
+  5000,    // solitaire
+  50,      // hearts
   1000000, // tetris
   1000000, // plane_shooter
-  50000,   // memory
-  5000,    // snake
-  5000,    // minesweeper
-  5000,    // xo
-  5000,    // uno
+  1300,    // memory
+  12000,   // snake
+  500,     // minesweeper
+  300,     // xo
+  300,     // uno
   1000000, // crowd_rush
-  5000,    // oracle_runes
-  5000,    // ludo
-  10000,   // battleship
-  50000,   // tank_duel
+  1000,    // oracle_runes
+  1000,    // ludo
+  1500,    // battleship
+  900,     // tank_duel
 ];
 
 export function gameIdToIndex(gameId: string): number {
@@ -110,7 +111,8 @@ export function computeGameMasteryPoints(gameIdx: number, bestScore: number, win
   const w = Math.max(0, Math.floor(wins));
   if (s === 0 && w === 0) return 0;
   const scale = GAME_MASTER_SCALE[gameIdx] || 1000;
-  const scorePart = Math.min(750, Math.round((Math.log2(s + 1) / Math.log2(scale + 1)) * 750));
+  // Square root: an easy win is worth clearly less than a hard one, and the first steps still count
+  const scorePart = Math.min(750, Math.round(Math.sqrt(s / scale) * 750));
   const winPart = Math.min(250, w * 25);
   return Math.min(1000, scorePart + winPart);
 }
@@ -405,6 +407,8 @@ export interface EstimatedRankInfo {
     name: string;
     country: string;
     scoreNeeded: number;
+    /** Same score: this many more wins decide it. */
+    winsNeeded?: number;
   };
   justPassed?: {
     name: string;
@@ -420,7 +424,8 @@ export function estimateGlobalRank(
   snap: LeaderboardSnapshot | null,
   tableIdx: number,
   myScore: number,
-  myId32: number
+  myId32: number,
+  myWins = 0
 ): EstimatedRankInfo | null {
   if (!snap || tableIdx < 0 || tableIdx >= snap.tables.length) return null;
   const table = snap.tables[tableIdx];
@@ -451,7 +456,10 @@ export function estimateGlobalRank(
   }
 
   // Check if myScore lands inside the Top-N exact zone
-  const insertPos = others.findIndex((e) => score >= e.score);
+  // Same order as the server: score, then wins, then who got there first.
+  const insertPos = others.findIndex((e, i) =>
+    score !== e.score ? score > e.score : myWins !== e.wins ? myWins > e.wins : alreadyIncluded && i >= existingIdx
+  );
   const fitsTop =
     insertPos !== -1 ||
     others.length < 50 ||
@@ -476,6 +484,7 @@ export function estimateGlobalRank(
               name: snap.players[prevRival.playerIdx].name,
               country: snap.players[prevRival.playerIdx].country,
               scoreNeeded: Math.max(1, prevRival.score - score + 1),
+              winsNeeded: prevRival.score === score ? Math.max(1, prevRival.wins - myWins + 1) : undefined,
             }
           : undefined,
       justPassed:
@@ -526,6 +535,13 @@ export function estimateGlobalRank(
           }
         : undefined,
   };
+}
+
+/** "12 points to pass Sami (#3)" */
+export function rivalText(r: NonNullable<EstimatedRankInfo['nextRival']>, ar: boolean): string {
+  const n = (r.winsNeeded || r.scoreNeeded).toLocaleString();
+  if (ar) return `باقي ${n} ${r.winsNeeded ? 'فوز' : 'نقطة'} لتجاوز ${r.name} (#${r.rank})`;
+  return `${n} ${r.winsNeeded ? 'wins' : 'pts'} to pass ${r.name} (#${r.rank})`;
 }
 
 /** Converts a 2-letter ISO country code ("KW", "SA") into its flag emoji (🇰🇼, 🇸🇦) */

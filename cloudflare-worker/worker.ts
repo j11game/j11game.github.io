@@ -27,6 +27,28 @@ export interface Env {
 }
 
 const SNAPSHOT_KEY = 'global_v1';
+/** Set by every accepted change; the snapshot is rebuilt from it at most once per REBUILD_EVERY seconds. */
+const DIRTY_KEY = 'dirty_v1';
+/** Raise the number when the points formula changes: everyone is then recounted once with the new one. */
+const FORMULA_KEY = 'formula';
+const FORMULA = '2';
+const REBUILD_EVERY = 15;
+/** No match in the app ends faster than this many seconds. */
+const FASTEST_WIN = 4;
+
+/** Rough brake against scripts, per data centre. A whole plane or school behind one address still fits. */
+const hits = new Map<string, number>();
+let hitsWindow = 0;
+function tooMany(ip: string): boolean {
+  const minute = Math.floor(Date.now() / 60_000);
+  if (minute !== hitsWindow) {
+    hitsWindow = minute;
+    hits.clear();
+  }
+  const n = (hits.get(ip) || 0) + 1;
+  hits.set(ip, n);
+  return n > 90;
+}
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
@@ -235,18 +257,50 @@ async function rebuildSnapshot(db: D1Database): Promise<{
   return { bytes, b64, etag, totalUniquePlayers, generatedAt };
 }
 
+/** Recounts everybody's overall points after a change of formula, so old and new players compare fairly. */
+async function recountAll(db: D1Database): Promise<void> {
+  const rows = (await db.prepare('SELECT player_id, game_idx, best_score, wins FROM scores').all<{
+    player_id: string; game_idx: number; best_score: number; wins: number;
+  }>()).results;
+  const byPlayer = new Map<string, Array<{ gameIdx: number; bestScore: number; wins: number }>>();
+  for (const r of rows) {
+    const list = byPlayer.get(r.player_id) || [];
+    list.push({ gameIdx: Number(r.game_idx), bestScore: Number(r.best_score), wins: Number(r.wins) });
+    byPlayer.set(r.player_id, list);
+  }
+  const updates = [...byPlayer].map(([id, list]) => {
+    const o = computeOverallPlanetScore(list);
+    return db.prepare('UPDATE players SET overall_score = ?, overall_wins = ?, overall_bucket = ? WHERE id = ?').bind(o.score, o.wins, scoreToBucket(o.score), id);
+  });
+  for (let i = 0; i < updates.length; i += 80) await db.batch(updates.slice(i, i + 80));
+  await setMeta(db, FORMULA_KEY, FORMULA, Math.floor(Date.now() / 1000)).run();
+}
+
+const setMeta = (db: D1Database, key: string, etag: string, at: number) =>
+  db.prepare(
+    `INSERT INTO snapshot_meta (key, etag, updated_at, payload_b64) VALUES (?, ?, ?, '')
+     ON CONFLICT(key) DO UPDATE SET etag = excluded.etag, updated_at = excluded.updated_at`
+  ).bind(key, etag, at);
+
 async function getCachedOrBuildSnapshot(db: D1Database): Promise<{
   bytes: Uint8Array;
   b64: string;
   etag: string;
   generatedAt: number;
 }> {
-  const row = await db
-    .prepare('SELECT etag, updated_at, payload_b64 FROM snapshot_meta WHERE key = ?')
-    .bind(SNAPSHOT_KEY)
-    .first<{ etag: string; updated_at: number; payload_b64: string }>();
+  const rows = (
+    await db
+      .prepare('SELECT key, etag, updated_at, payload_b64 FROM snapshot_meta')
+      .all<{ key: string; etag: string; updated_at: number; payload_b64: string }>()
+  ).results;
+  const meta = (key: string) => rows.find((r) => r.key === key);
+  const row = meta(SNAPSHOT_KEY);
+  const recount = meta(FORMULA_KEY)?.etag !== FORMULA;
+  if (recount) await recountAll(db);
+  const age = Math.floor(Date.now() / 1000) - Number(row?.updated_at || 0);
+  const stale = Number(meta(DIRTY_KEY)?.updated_at || 0) >= Number(row?.updated_at || 0) && age >= REBUILD_EVERY;
 
-  if (row && row.payload_b64) {
+  if (row && row.payload_b64 && !stale && !recount) {
     return {
       bytes: base64ToUint8(row.payload_b64),
       b64: row.payload_b64,
@@ -317,7 +371,7 @@ export default {
         headers: {
           ...CORS_HEADERS,
           'Content-Type': 'application/octet-stream',
-          'Cache-Control': 'public, max-age=15, stale-while-revalidate=120',
+          'Cache-Control': 'public, max-age=30, stale-while-revalidate=120',
           ETag: `"${snap.etag}"`,
           'X-Snapshot-Bytes': String(snap.bytes.length),
           'X-Generated-At': String(snap.generatedAt),
@@ -329,9 +383,13 @@ export default {
 
     // 3. Offline-First Sync Endpoint (1 round trip: upsert scores + return fresh snapshot)
     if (request.method === 'POST' && path === '/sync') {
+      if (tooMany(request.headers.get('CF-Connecting-IP') || '')) return jsonResponse({ ok: false, error: 'slow_down' }, 429);
       let body: SyncPayload;
       try {
-        body = (await request.json()) as SyncPayload;
+        const text = await request.text();
+        if (text.length > 4000) return jsonResponse({ ok: false, error: 'too_big' }, 413);
+        body = JSON.parse(text) as SyncPayload;
+        if (!body || typeof body !== 'object') throw new Error();
       } catch {
         return jsonResponse({ ok: false, error: 'invalid_json' }, 400);
       }
@@ -378,16 +436,28 @@ export default {
       // Validate & upsert submitted game scores (monotonically preserving MAX scores!)
       const rawScores = Array.isArray(body.scores) ? body.scores.slice(0, GAME_COUNT) : [];
       const upsertStmts: D1PreparedStatement[] = [];
+      const known = new Map(
+        existing && rawScores.length
+          ? (
+              await env.DB.prepare('SELECT game_idx, wins, updated_at FROM scores WHERE player_id = ?')
+                .bind(pid)
+                .all<{ game_idx: number; wins: number; updated_at: number }>()
+            ).results.map((r) => [Number(r.game_idx), r] as const)
+          : []
+      );
 
       for (const tuple of rawScores) {
         if (!Array.isArray(tuple) || tuple.length < 2) continue;
         const gameIdx = Math.floor(Number(tuple[0]));
-        if (gameIdx < 0 || gameIdx >= GAME_COUNT) continue;
+        if (!(gameIdx >= 0 && gameIdx < GAME_COUNT)) continue;
 
         const maxAllowed = GAME_MAX_SCORE[gameIdx] ?? 100000;
         const bestScore = Math.max(0, Math.min(maxAllowed, Math.floor(Number(tuple[1]) || 0)));
-        const wins = Math.max(0, Math.min(50000, Math.floor(Number(tuple[2]) || 0)));
         const plays = Math.max(0, Math.min(200000, Math.floor(Number(tuple[3]) || 0)));
+        // Nobody wins more matches than they played, or faster than a match can be played
+        const before = known.get(gameIdx);
+        const possible = before ? Number(before.wins) + 3 + Math.floor((now - Number(before.updated_at)) / FASTEST_WIN) : 5000;
+        const wins = Math.max(0, Math.min(plays, possible, Math.floor(Number(tuple[2]) || 0)));
         if (bestScore === 0 && wins === 0) continue;
 
         const bucket = scoreToBucket(bestScore);
@@ -430,18 +500,10 @@ export default {
           .run();
       }
 
-      // Rebuild micro-binary snapshot if anything changed, otherwise serve cached snapshot
-      let snap: { bytes: Uint8Array; b64: string; etag: string; generatedAt: number };
-      if (upsertStmts.length > 0 || profileChanged) {
-        const rebuilt = await rebuildSnapshot(env.DB);
-        snap = rebuilt;
-        // Purge Edge Cache so GET /lb.bin serves the fresh snapshot immediately
-        const cache = caches.default;
-        const cacheKey = new Request(new URL('/lb.bin', url.origin).toString(), { method: 'GET' });
-        ctx.waitUntil(cache.delete(cacheKey));
-      } else {
-        snap = await getCachedOrBuildSnapshot(env.DB);
-      }
+      // Many phones landing together share one rebuild. Each player already sees their own new rank
+      // on their phone, counted from the snapshot they hold.
+      if (upsertStmts.length > 0 || profileChanged) await setMeta(env.DB, DIRTY_KEY, '', now).run();
+      const snap = await getCachedOrBuildSnapshot(env.DB);
 
       const clientEtag = typeof body.etag === 'string' ? body.etag.replace(/^W\/|"/g, '') : '';
       const changed = clientEtag !== snap.etag;

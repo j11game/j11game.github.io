@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { RotateCcw, Play, Trophy } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { sharp } from '../engine/sharp';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { loadGameState, saveGameState, recordGameStats } from '../utils/storage';
 
@@ -286,7 +287,7 @@ export const StackTowerGame: React.FC<Props> = ({ lang }) => {
     const render = (now: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const ctx = canvas.getContext('2d');
+      const ctx = sharp(canvas, 380, 506);
       if (!ctx) return;
 
       const e = engineRef.current;
@@ -323,8 +324,8 @@ export const StackTowerGame: React.FC<Props> = ({ lang }) => {
       e.ripples = e.ripples.filter((r) => r.life > 0);
 
       // Atmospheric background gradient synced smoothly to tower hue
-      const W = canvas.width;
-      const H = canvas.height;
+      const W = 380;
+      const H = 506;
       const bg = ctx.createLinearGradient(0, 0, 0, H);
       bg.addColorStop(0, hslShade(e.hue - 25, 38, 18));
       bg.addColorStop(0.55, hslShade(e.hue + 10, 32, 13));

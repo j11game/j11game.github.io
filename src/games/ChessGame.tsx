@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { soundFx } from '../utils/audio';
-import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
+import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
+import { chessMove } from '../engine/chessAi';
 import { btManager, P2PStatus } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import {
@@ -38,6 +39,8 @@ export interface ChessPiece {
   type: PieceType;
   color: PieceColor;
   hasMoved?: boolean;
+  /** This pawn has just moved two squares and may be taken in passing. */
+  ep?: boolean;
 }
 
 export type BoardSquare = ChessPiece | null;
@@ -53,18 +56,11 @@ interface ChessState {
   isCheckmate: boolean;
   isDraw: boolean;
   resignedWinner?: PieceColor | null;
+  /** Positions since the last capture or pawn move, for repetition and the 50-move rule. */
+  past?: string[];
   gameMode: ChessMode;
   difficulty: Difficulty;
 }
-
-const PIECE_VALUES: Record<PieceType, number> = {
-  p: 100,
-  n: 320,
-  b: 330,
-  r: 500,
-  q: 900,
-  k: 20000,
-};
 
 const PALETTE_STORAGE_KEY = 'pocketplay_chess_palette_v2';
 
@@ -121,7 +117,9 @@ export function getValidMoves(
       for (const dc of [-1, 1]) {
         const tr = r + dir;
         const tc = c + dc;
-        if (inBounds(tr, tc) && board[tr][tc]?.color === oppColor) moves.push([tr, tc]);
+        if (!inBounds(tr, tc)) continue;
+        const beside = board[r][tc];
+        if (board[tr][tc]?.color === oppColor || (!board[tr][tc] && beside?.ep && beside.color === oppColor)) moves.push([tr, tc]);
       }
       break;
     }
@@ -189,16 +187,21 @@ export function getValidMoves(
       ]) {
         addMove(r + dr, c + dc);
       }
+      // Castling: king and rook untouched, the way free, no square on the way attacked
+      if (checkKingSafety && !piece.hasMoved && c === 4 && r === (color === 'w' ? 7 : 0) && !isKingInCheck(board, color)) {
+        for (const [rook, step] of [[7, 1], [0, -1]]) {
+          const rk = board[r][rook];
+          if (!rk || rk.type !== 'r' || rk.color !== color || rk.hasMoved) continue;
+          let free = true;
+          for (let x = c + step; x !== rook; x += step) if (board[r][x]) free = false;
+          if (free && !isKingInCheck(applySimpleMove(board, [r, c], [r, c + step]), color)) moves.push([r, c + 2 * step]);
+        }
+      }
       break;
   }
 
   if (!checkKingSafety) return moves;
-  return moves.filter(([tr, tc]) => {
-    const temp = cloneBoard(board);
-    temp[tr][tc] = temp[r][c];
-    temp[r][c] = null;
-    return !isKingInCheck(temp, color);
-  });
+  return moves.filter(([tr, tc]) => !isKingInCheck(applySimpleMove(board, [r, c], [tr, tc]), color));
 }
 
 export function findKing(board: BoardSquare[][], color: PieceColor): [number, number] | null {
@@ -248,16 +251,27 @@ export function collectAllMoves(
 export function applySimpleMove(
   board: BoardSquare[][],
   from: [number, number],
-  to: [number, number]
+  to: [number, number],
+  promo: PieceType = 'q'
 ): BoardSquare[][] {
   const next = cloneBoard(board);
   const p = next[from[0]][from[1]];
   if (!p) return next;
-  next[to[0]][to[1]] = { ...p, hasMoved: true };
-  next[from[0]][from[1]] = null;
-  if (p.type === 'p' && ((p.color === 'w' && to[0] === 0) || (p.color === 'b' && to[0] === 7))) {
-    next[to[0]][to[1]]!.type = 'q';
+  for (const row of next) for (const sq of row) if (sq?.ep) delete sq.ep;
+  const moved: ChessPiece = { ...p, hasMoved: true };
+  delete moved.ep;
+  if (p.type === 'p') {
+    if (from[1] !== to[1] && !next[to[0]][to[1]]) next[from[0]][to[1]] = null;
+    if (Math.abs(from[0] - to[0]) === 2) moved.ep = true;
+    if (to[0] === 0 || to[0] === 7) moved.type = promo;
   }
+  if (p.type === 'k' && Math.abs(from[1] - to[1]) === 2) {
+    const [rf, rt] = to[1] > from[1] ? [7, 5] : [0, 3];
+    next[to[0]][rt] = { ...next[to[0]][rf]!, hasMoved: true };
+    next[to[0]][rf] = null;
+  }
+  next[to[0]][to[1]] = moved;
+  next[from[0]][from[1]] = null;
   return next;
 }
 
@@ -267,90 +281,6 @@ export const CHESS_MOVE_OPS: ChessMoveOps = {
   isKingInCheck,
   findKing,
 };
-
-function evaluateBoard(board: BoardSquare[][]): number {
-  let score = 0;
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const p = board[r][c];
-      if (!p) continue;
-      let val = PIECE_VALUES[p.type];
-      const centerDist = Math.abs(3.5 - r) + Math.abs(3.5 - c);
-      if (p.type !== 'k') val += Math.round((7 - centerDist) * 5);
-      if (p.type === 'p') val += p.color === 'b' ? r * 12 : (7 - r) * 12;
-      score += p.color === 'b' ? val : -val;
-    }
-  }
-  return score;
-}
-
-function minimax(board: BoardSquare[][], depth: number, alpha: number, beta: number, maximizing: boolean): number {
-  const color: PieceColor = maximizing ? 'b' : 'w';
-  const moves = collectAllMoves(board, color);
-  if (moves.length === 0) {
-    if (isKingInCheck(board, color)) return maximizing ? -99999 - depth : 99999 + depth;
-    return 0;
-  }
-  if (depth === 0) return evaluateBoard(board);
-
-  moves.sort((a, b) => (board[b.to[0]][b.to[1]] ? 1 : 0) - (board[a.to[0]][a.to[1]] ? 1 : 0));
-
-  if (maximizing) {
-    let best = -Infinity;
-    for (const m of moves) {
-      const val = minimax(applySimpleMove(board, m.from, m.to), depth - 1, alpha, beta, false);
-      best = Math.max(best, val);
-      alpha = Math.max(alpha, val);
-      if (beta <= alpha) break;
-    }
-    return best;
-  } else {
-    let best = Infinity;
-    for (const m of moves) {
-      const val = minimax(applySimpleMove(board, m.from, m.to), depth - 1, alpha, beta, true);
-      best = Math.min(best, val);
-      beta = Math.min(beta, val);
-      if (beta <= alpha) break;
-    }
-    return best;
-  }
-}
-
-function pickComputerMove(
-  board: BoardSquare[][],
-  difficulty: Difficulty
-): { from: [number, number]; to: [number, number] } | null {
-  const moves = collectAllMoves(board, 'b');
-  if (moves.length === 0) return null;
-
-  if (difficulty === 'easy') {
-    const captures = moves.filter((m) => board[m.to[0]][m.to[1]]);
-    if (captures.length > 0 && Math.random() < 0.35) {
-      return captures[Math.floor(Math.random() * captures.length)];
-    }
-    return moves[Math.floor(Math.random() * moves.length)];
-  }
-
-  if (difficulty === 'medium') {
-    const scored = moves.map((m) => ({
-      ...m,
-      score: evaluateBoard(applySimpleMove(board, m.from, m.to)) + (Math.random() * 25 - 12),
-    }));
-    scored.sort((a, b) => b.score - a.score);
-    return scored[0];
-  }
-
-  let bestScore = -Infinity;
-  let bestMove = moves[0];
-  for (const m of moves) {
-    const val = minimax(applySimpleMove(board, m.from, m.to), 1, -Infinity, Infinity, false);
-    if (val > bestScore) {
-      bestScore = val;
-      bestMove = m;
-    }
-  }
-  return bestMove;
-}
 
 /** Lightens/darkens a hex color cleanly for custom color picker 3D shading */
 function shiftHex(hex: string, factor: number): string {
@@ -365,6 +295,9 @@ function shiftHex(hex: string, factor: number): string {
       : Math.max(0, Math.round(c * (1 + factor)));
   return `#${[adjust(r), adjust(g), adjust(b)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
+
+const myColorIn = (mode: ChessMode): PieceColor =>
+  mode === 'p2p' && btManager.status.role === 'guest' ? 'b' : 'w';
 
 interface ChessProps {
   lang: Language;
@@ -388,6 +321,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         isCheckmate: !!saved.isCheckmate,
         isDraw: !!saved.isDraw,
         resignedWinner: saved.resignedWinner || null,
+        past: saved.past || [],
         gameMode: saved.gameMode || 'computer',
         difficulty: saved.difficulty || 'medium',
       };
@@ -431,6 +365,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
 
   // Auto-Mate Endgame chase mode + 3D Capture Toss + Cinematic Checkmate Zoom Finale!
   const [autoMating, setAutoMating] = useState(false);
+  const [promotion, setPromotion] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
   const [tossEvents, setTossEvents] = useState<CaptureTossEvent[]>([]);
   const [finale, setFinale] = useState<CheckmateFinaleData | null>(null);
   const [kingShattered, setKingShattered] = useState(false);
@@ -441,6 +376,11 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
   const finaleTimerRef = useRef<number | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
+  const guestView = state.gameMode === 'p2p' && p2pStatus.connected && p2pStatus.role === 'guest';
+  const guestViewRef = useRef(guestView);
+  guestViewRef.current = guestView;
+  // Effects are drawn in screen squares, which are turned around for the guest.
+  const seen = (x: number) => (guestViewRef.current ? 7 - x : x);
   const paletteRef = useRef(palette);
   paletteRef.current = palette;
 
@@ -507,13 +447,13 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
       setKingShattered(false);
       setShowVictoryModal(false);
       setFinale({
-        kingR: kingPos[0],
-        kingC: kingPos[1],
+        kingR: seen(kingPos[0]),
+        kingC: seen(kingPos[1]),
         kingFill: losingColor === 'w' ? pal.pieceW : pal.pieceB,
         kingHighlight: losingColor === 'w' ? pal.pieceWLight : pal.pieceBLight,
         kingStroke: losingColor === 'w' ? pal.pieceWStroke : pal.pieceBStroke,
-        attackerR: attackerPos[0],
-        attackerC: attackerPos[1],
+        attackerR: seen(attackerPos[0]),
+        attackerC: seen(attackerPos[1]),
         attackerType: attackerPiece?.type || 'q',
         attackerFill: winnerColor === 'w' ? pal.pieceW : pal.pieceB,
         attackerHighlight: winnerColor === 'w' ? pal.pieceWLight : pal.pieceBLight,
@@ -530,19 +470,25 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
   );
 
   const applyMoveInternal = useCallback(
-    (fromR: number, fromC: number, toR: number, toC: number, broadcast: boolean) => {
+    (fromR: number, fromC: number, toR: number, toC: number, broadcast: boolean, promo: PieceType = 'q') => {
       const prev = stateRef.current;
       const piece = prev.board[fromR][fromC];
       if (!piece) return;
 
-      const target = prev.board[toR][toC];
-      const newBoard = applySimpleMove(prev.board, [fromR, fromC], [toR, toC]);
+      const target =
+        prev.board[toR][toC] || (piece.type === 'p' && fromC !== toC ? prev.board[fromR][toC] : null);
+      const newBoard = applySimpleMove(prev.board, [fromR, fromC], [toR, toC], promo);
       const nextTurn: PieceColor = prev.turn === 'w' ? 'b' : 'w';
       const check = isKingInCheck(newBoard, nextTurn);
       const hasMoves = collectAllMoves(newBoard, nextTurn).length > 0;
       const checkmate = check && !hasMoves;
       const eg = analyzeEndgame(newBoard);
-      const draw = (!check && !hasMoves) || eg.insufficientMaterial;
+      const h = hashBoard(newBoard, nextTurn);
+      const past = [...(target || piece.type === 'p' ? [] : prev.past || []), h];
+      const draw =
+        (!check && !hasMoves) ||
+        eg.insufficientMaterial ||
+        (!checkmate && (past.length > 100 || past.filter((x) => x === h).length >= 3));
 
       // 3D Capture Toss Physics + Rich Wood/Marble Sound FX (ZERO mosquito beeps!)
       if (target) {
@@ -555,9 +501,9 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           fill: target.color === 'w' ? pal.pieceW : pal.pieceB,
           highlight: target.color === 'w' ? pal.pieceWLight : pal.pieceBLight,
           stroke: target.color === 'w' ? pal.pieceWStroke : pal.pieceBStroke,
-          fromR: toR,
-          fromC: toC,
-          dirX: toC >= 4 ? 1 : -1,
+          fromR: seen(toR),
+          fromC: seen(toC),
+          dirX: seen(toC) >= 4 ? 1 : -1,
           startTime: performance.now(),
         };
         setTossEvents((curr) => [...curr.slice(-6), tossEv]);
@@ -570,11 +516,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
 
       if (checkmate) {
         setAutoMating(false);
-        recordGameStats(
-          'chess',
-          prev.difficulty === 'hard' ? 300 : prev.difficulty === 'medium' ? 200 : 100,
-          piece.color === 'w'
-        );
+        recordMatch('chess', prev.gameMode, prev.difficulty, piece.color === myColorIn(prev.gameMode));
         triggerCheckmateFinale(newBoard, nextTurn, [toR, toC]);
       } else if (draw) {
         setAutoMating(false);
@@ -601,13 +543,14 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         isCheck: check,
         isCheckmate: checkmate,
         isDraw: draw,
+        past,
       }));
 
       setSelectedSquare(null);
       setValidMoves([]);
 
       if (broadcast && prev.gameMode === 'p2p' && btManager.status.connected) {
-        btManager.send({ game: 'chess', type: 'MOVE', payload: { fromR, fromC, toR, toC } });
+        btManager.send({ game: 'chess', type: 'MOVE', payload: { fromR, fromC, toR, toC, promo } });
       }
     },
     [triggerCheckmateFinale]
@@ -618,11 +561,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
     const winner: PieceColor = endgame.winningAttacker || 'w';
     const loser: PieceColor = winner === 'w' ? 'b' : 'w';
     setAutoMating(false);
-    recordGameStats(
-      'chess',
-      state.difficulty === 'hard' ? 300 : state.difficulty === 'medium' ? 200 : 100,
-      winner === 'w'
-    );
+    recordMatch('chess', state.gameMode, state.difficulty, winner === myColorIn(state.gameMode));
     setState((curr) => ({
       ...curr,
       turn: loser,
@@ -644,14 +583,18 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
     return btManager.onMessage((msg) => {
       if (msg.game !== 'chess') return;
       if (msg.type === 'MOVE' && msg.payload) {
-        const { fromR, fromC, toR, toC } = msg.payload as {
+        const { fromR, fromC, toR, toC, promo } = msg.payload as {
+          promo?: PieceType;
           fromR: number;
           fromC: number;
           toR: number;
           toC: number;
         };
-        setState((p) => (p.gameMode === 'p2p' ? p : { ...p, gameMode: 'p2p' }));
-        applyMoveInternal(fromR, fromC, toR, toC, false);
+        const cur = stateRef.current;
+        // Only a legal move of the friend's own colour, and only on their turn
+        if (cur.turn === myColorIn('p2p') || cur.board[fromR]?.[fromC]?.color !== cur.turn) return;
+        if (!getValidMoves(cur.board, fromR, fromC).some(([r, c]) => r === toR && c === toC)) return;
+        applyMoveInternal(fromR, fromC, toR, toC, false, promo);
       } else if (msg.type === 'RESET') {
         setAutoMating(false);
         setFinale(null);
@@ -669,6 +612,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           isCheckmate: false,
           isDraw: false,
           resignedWinner: null,
+          past: [],
           gameMode: 'p2p',
         }));
         setSelectedSquare(null);
@@ -677,12 +621,22 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
     });
   }, [applyMoveInternal]);
 
+  useEffect(() => {
+    if (p2pStatus.connected && stateRef.current.gameMode !== 'p2p') {
+      setPromotion(null);
+      setState((p) => ({
+        ...p, board: initialBoard(), turn: 'w', history: [], capturedWhite: [], capturedBlack: [],
+        lastMove: null, isCheck: false, isCheckmate: false, isDraw: false, resignedWinner: null, past: [], gameMode: 'p2p',
+      }));
+    }
+  }, [p2pStatus.connected]);
+
   // Computer opponent turn (speeds up smoothly during cinematic Auto-Mate!)
   useEffect(() => {
     if (state.gameMode === 'computer' && state.turn === 'b' && !state.isCheckmate && !state.isDraw) {
       const delay = autoMating ? 190 : 380;
       const timer = window.setTimeout(() => {
-        const move = pickComputerMove(state.board, state.difficulty);
+        const move = chessMove(state.board, 'b', state.difficulty, autoMating ? 80 : 700);
         if (move) {
           applyMoveInternal(move.from[0], move.from[1], move.to[0], move.to[1], false);
         }
@@ -718,7 +672,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
       const move =
         state.turn === targetAttacker
           ? pickAutoMateMove(state.board, targetAttacker, autoMateVisitedRef.current, CHESS_MOVE_OPS)
-          : pickComputerMove(state.board, 'hard');
+          : chessMove(state.board, state.turn, 'hard', 80);
       if (move) {
         applyMoveInternal(move.from[0], move.from[1], move.to[0], move.to[1], false);
       } else {
@@ -730,16 +684,20 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
   }, [autoMating, state.turn, state.board, state.isCheckmate, state.isDraw, state.gameMode, endgame.winningAttacker, applyMoveInternal]);
 
   const handleSquareClick = (r: number, c: number) => {
-    if (state.isCheckmate || state.isDraw || autoMating) return;
+    if (state.isCheckmate || state.isDraw || autoMating || promotion) return;
     if (state.gameMode === 'computer' && state.turn === 'b') return;
     if (state.gameMode === 'p2p') {
       const myColor: PieceColor = p2pStatus.role === 'guest' ? 'b' : 'w';
-      if (p2pStatus.connected && state.turn !== myColor) return;
+      if (!p2pStatus.connected || state.turn !== myColor) return;
     }
 
     const clicked = state.board[r][c];
     if (selectedSquare) {
       if (validMoves.some(([tr, tc]) => tr === r && tc === c)) {
+        if (state.board[selectedSquare[0]][selectedSquare[1]]?.type === 'p' && (r === 0 || r === 7)) {
+          setPromotion({ from: selectedSquare, to: [r, c] });
+          return;
+        }
         applyMoveInternal(selectedSquare[0], selectedSquare[1], r, c, true);
         return;
       }
@@ -766,6 +724,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
     setFinale(null);
     setKingShattered(false);
     setShowVictoryModal(false);
+    setPromotion(null);
     autoMateVisitedRef.current.clear();
     if (finaleTimerRef.current !== null) window.clearTimeout(finaleTimerRef.current);
 
@@ -781,6 +740,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
       isCheckmate: false,
       isDraw: false,
       resignedWinner: null,
+      past: [],
     }));
     setSelectedSquare(null);
     setValidMoves([]);
@@ -804,6 +764,9 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         transform: 'scale(1)',
         transformOrigin: '50% 50%',
       };
+
+  // The guest plays black and sees the board from their own side.
+  const rows = guestView ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
   const canOfferAutoMate =
     !state.isCheckmate &&
@@ -1119,9 +1082,12 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
             className="relative w-[312px] sm:w-[448px] h-[312px] sm:h-[448px] rounded-lg overflow-hidden transition-transform duration-700 ease-out"
             style={zoomTransform}
           >
-            <div className="grid grid-cols-8 grid-rows-8 w-full h-full">
-              {state.board.map((row, r) =>
-                row.map((sq, c) => {
+            <div
+              className="grid grid-cols-8 grid-rows-8 w-full h-full"
+            >
+              {rows.map((r) =>
+                rows.map((c) => {
+                  const sq = state.board[r][c];
                   const isDark = (r + c) % 2 === 1;
                   const isSelected = selectedSquare && selectedSquare[0] === r && selectedSquare[1] === c;
                   const isValidMove = validMoves.some(([mr, mc]) => mr === r && mc === c);
@@ -1130,9 +1096,9 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                   const isKingInDanger =
                     state.isCheck && sq?.type === 'k' && sq.color === state.turn;
                   const isTrappedFinaleKing =
-                    finale && finale.kingR === r && finale.kingC === c;
+                    finale && finale.kingR === seen(r) && finale.kingC === seen(c);
                   const isFinaleAttacker =
-                    finale && finale.attackerR === r && finale.attackerC === c;
+                    finale && finale.attackerR === seen(r) && finale.attackerC === seen(c);
 
                   return (
                     <button
@@ -1166,7 +1132,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                         }}
                       />
 
-                      {c === 0 && (
+                      {seen(c) === 0 && (
                         <span
                           className="absolute top-0.5 left-1 text-[9px] font-black opacity-55 pointer-events-none"
                           style={{ color: isDark ? palette.light : palette.dark }}
@@ -1174,7 +1140,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                           {8 - r}
                         </span>
                       )}
-                      {r === 7 && (
+                      {seen(r) === 7 && (
                         <span
                           className="absolute bottom-0.5 right-1 text-[9px] font-black opacity-55 pointer-events-none"
                           style={{ color: isDark ? palette.light : palette.dark }}
@@ -1212,6 +1178,31 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                 })
               )}
             </div>
+
+            {promotion && (
+              <div className="absolute inset-0 z-30 flex items-center justify-center gap-2 bg-black/65">
+                {(['q', 'r', 'b', 'n'] as PieceType[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-label={t}
+                    onClick={() => {
+                      const { from, to } = promotion;
+                      setPromotion(null);
+                      applyMoveInternal(from[0], from[1], to[0], to[1], true, t);
+                    }}
+                    className="arcade-btn w-14 h-16 rounded-2xl p-1 cursor-pointer"
+                  >
+                    <ChessPiece3DSVG
+                      type={t}
+                      fill={state.turn === 'w' ? palette.pieceW : palette.pieceB}
+                      highlight={state.turn === 'w' ? palette.pieceWLight : palette.pieceBLight}
+                      stroke={state.turn === 'w' ? palette.pieceWStroke : palette.pieceBStroke}
+                    />
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* 60fps Canvas Capture-Toss + Checkmate Laser Lock & Crown Shatter FX */}
             <ChessFXCanvas
@@ -1264,7 +1255,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         <VictoryOverlay
           gameId="chess"
           headline={ar ? 'كش مات ملكي! ♛' : 'ROYAL CHECKMATE! ♛'}
-          score={state.difficulty === 'hard' ? 300 : state.difficulty === 'medium' ? 200 : 100}
+          score={state.gameMode === 'computer' ? { easy: 100, medium: 200, hard: 300 }[state.difficulty] : undefined}
           subline={
             state.resignedWinner
               ? ar

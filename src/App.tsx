@@ -9,9 +9,13 @@ import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
 import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2 } from 'lucide-react';
+import { btManager } from './utils/bluetooth';
+import { buildFlightFile, flightInvite } from './utils/flightFile';
 import { translations } from './utils/i18n';
-import { checkForLightweightUpdate, applyPendingUpdate, canAutoApplyUpdate } from './utils/autoUpdate';
+import { startUpdates, onUpdateReady, checkForUpdate, applyUpdate, isReplaced } from './utils/autoUpdate';
 import { initGlobalRankSync } from './utils/globalRank';
+
+if (import.meta.env.VITE_TEST) Object.assign(window, { __bt: btManager, __file: buildFlightFile });
 
 // Lazy-load heavy offline sharing, P2P & Global Leaderboard modals only when opened
 const BluetoothConnector = lazy(() =>
@@ -74,7 +78,7 @@ export default function App() {
 
   const [lang, setLang] = useState<Language>(() => {
     const saved = localStorage.getItem('retro_arcade_lang') as Language | null;
-    return saved === 'ar' || saved === 'en' ? saved : 'en';
+    return saved === 'ar' || saved === 'en' ? saved : navigator.language?.startsWith('ar') ? 'ar' : 'en';
   });
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(soundFx.enabled);
@@ -87,7 +91,7 @@ export default function App() {
   const [leaderboardGameId, setLeaderboardGameId] = useState<ArcadeGameId | null>(null);
   const backToLobbyRef = useRef<() => void>(() => {});
   const [saveToast, setSaveToast] = useState<string | null>(null);
-  const [pendingUpdateVersion, setPendingUpdateVersion] = useState<string | null>(null);
+  const [updateReady, setUpdateReady] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
 
   const t = translations[lang];
@@ -110,6 +114,11 @@ export default function App() {
 
   useEffect(() => {
     const hash = window.location.hash || '';
+    const packed = flightInvite();
+    if (packed) {
+      setPendingInviteCode(packed);
+      setShowP2PModal(true);
+    }
     if (hash.startsWith('#pp=')) {
       try {
         const code = decodeURIComponent(hash.slice(4)).trim();
@@ -128,53 +137,46 @@ export default function App() {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
   }, []);
 
-  // Strip one-time ?_u= cache-bust query param after an automatic zero-wipe update
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (url.searchParams.has('_u')) {
-      url.searchParams.delete('_u');
-      window.history.replaceState(null, '', url.pathname + (url.search || '') + (url.hash || ''));
-    }
-  }, []);
-
   // Keep a ref to activeGame so the auto-updater knows if the user is on the Lobby or mid-game
   const activeGameRef = useRef<ArcadeGameId | null>(activeGame);
   activeGameRef.current = activeGame;
 
-  // Instant ~26-byte version check on load, tab resume, and reconnect (NEVER touches localStorage/cookies!)
+  // A new version opens by itself only from an idle lobby, and only once it is stored in full.
+  const idleRef = useRef(false);
+  idleRef.current =
+    activeGame === null && !showP2PModal && !showOfflineModal && !showLeaderboardModal && !previewGameId;
   useEffect(() => {
-    let active = true;
-    const run = async () => {
-      if (document.visibilityState === 'hidden') return;
-      const res = await checkForLightweightUpdate(false);
-      if (!active || !res.hasUpdate || !res.version) return;
-
-      // Auto-update seamlessly if the user is on the Lobby and hasn't reloaded for this version yet
-      if (activeGameRef.current === null && canAutoApplyUpdate(res.version)) {
-        setSaveToast(
-          document.documentElement.lang === 'ar'
-            ? 'جاري تحديث الألعاب لأحدث إصدار (مراحلك محفوظة ✓)...'
-            : 'Updating to latest version (progress kept ✓)...'
-        );
-        window.setTimeout(() => {
-          applyPendingUpdate(res.version!);
-        }, 450);
-        return;
-      }
-
-      // If mid-game (or already auto-reloaded once), show a non-intrusive Update button
-      setPendingUpdateVersion(res.version);
+    const check = () => {
+      if (document.visibilityState === 'visible') void checkForUpdate();
     };
-    const timer = window.setTimeout(run, 600);
-    window.addEventListener('online', run);
-    document.addEventListener('visibilitychange', run);
+    const off = onUpdateReady(() => {
+      if (idleRef.current && !btManager.status.connected && !document.querySelector('input:focus')) applyUpdate();
+      else setUpdateReady(true);
+    });
+    void startUpdates().then(check);
+    window.addEventListener('online', check);
+    document.addEventListener('visibilitychange', check);
     return () => {
-      active = false;
-      window.clearTimeout(timer);
-      window.removeEventListener('online', run);
-      document.removeEventListener('visibilitychange', run);
+      off();
+      window.removeEventListener('online', check);
+      document.removeEventListener('visibilitychange', check);
     };
   }, []);
+
+  // Linked phones stay together: a two-phone game picked on one opens on the other.
+  useEffect(
+    () =>
+      btManager.onMessage((msg) => {
+        if (msg.game !== 'system' || msg.type !== 'OPEN') return;
+        const g = ARCADE_GAMES.find((x) => x.id === msg.payload && x.supportsP2P);
+        if (!g) return;
+        setShowP2PModal(false);
+        setPreviewGameId(null);
+        setActiveGame(g.id);
+        localStorage.setItem('retro_arcade_last_active_game', g.id);
+      }),
+    []
+  );
 
   // Initialize offline-first Global Planet Rank sync & listen for open-leaderboard requests (e.g. from VictoryOverlay)
   useEffect(() => {
@@ -207,8 +209,15 @@ export default function App() {
   };
 
   const handleSelectGame = (gameId: ArcadeGameId) => {
-    setActiveGame(gameId);
     localStorage.setItem('retro_arcade_last_active_game', gameId);
+    if (isReplaced()) {
+      window.location.reload();
+      return;
+    }
+    setActiveGame(gameId);
+    if (btManager.status.connected && ARCADE_GAMES.some((g) => g.id === gameId && g.supportsP2P)) {
+      btManager.send({ game: 'system', type: 'OPEN', payload: gameId });
+    }
   };
 
   const handleBackToLobby = () => {
@@ -272,7 +281,7 @@ export default function App() {
         </div>
       )}
 
-      {pendingUpdateVersion && (
+      {updateReady && (
         <div
           className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl border text-xs font-bold shadow-2xl"
           style={{
@@ -286,7 +295,7 @@ export default function App() {
           </span>
           <button
             type="button"
-            onClick={() => applyPendingUpdate(pendingUpdateVersion)}
+            onClick={applyUpdate}
             className="arcade-btn-primary px-3 py-1 rounded-xl flex items-center gap-1.5 text-xs font-black whitespace-nowrap shrink-0 cursor-pointer"
           >
             <RefreshCw className="w-3.5 h-3.5" />
@@ -396,9 +405,11 @@ export default function App() {
       {showOfflineModal && (
         <Suspense fallback={null}>
           <OfflineShareModal
-            isOpen={showOfflineModal}
             onClose={() => setShowOfflineModal(false)}
-            theme={theme}
+            onOpenP2P={() => {
+              setShowOfflineModal(false);
+              setShowP2PModal(true);
+            }}
             lang={lang}
           />
         </Suspense>
