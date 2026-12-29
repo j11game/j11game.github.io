@@ -393,7 +393,7 @@ export const StackTowerGame: React.FC<Props> = ({ lang }) => {
           <span>{ar ? 'إعادة' : 'Restart'}</span>
         </button>
         <div className="flex items-center gap-3 font-num">
-          <span><span className="arcade-muted">{ar ? 'الطابق:' : 'Floor:'}</span> <strong className="arcade-accent text-sm">{score}</strong></span>
+          <span><span className="arcade-muted">{ar ? 'الطابق:' : 'Floor:'}</span> <strong className="arcade-accent text-sm" data-score>{score}</strong></span>
           <span><span className="arcade-muted">{ar ? 'الأعلى:' : 'Best:'}</span> <strong className="text-sm">{best}</strong></span>
         </div>
       </div>
@@ -419,7 +419,7 @@ export const StackTowerGame: React.FC<Props> = ({ lang }) => {
         )}
 
         {phase === 'ready' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/30 backdrop-blur-[1px] text-white p-5 text-center">
+          <div data-start className="absolute inset-0 flex flex-col items-center justify-center bg-black/30 backdrop-blur-[1px] text-white p-5 text-center">
             <h3 className="text-2xl font-extrabold mb-1 drop-shadow">{ar ? 'برج التوازن 3D' : 'Stack 3D'}</h3>
             <p className="text-xs text-white/80 mb-5">{ar ? 'المس الشاشة لإيقاف كل طبقة في موقعها المثالي' : 'Tap anywhere to drop each layer directly on top'}</p>
             <span className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-white text-slate-900 font-bold text-sm shadow-xl">

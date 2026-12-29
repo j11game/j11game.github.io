@@ -563,7 +563,7 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
                 {phase === 'ready' && <p className="text-sm opacity-85">{ar ? 'حرّك الماوس أو اسحب إصبعك، والرشاش بيشتغل لحاله. لمّ الذهب لتشتغل حمّى الذهب!' : 'Move the mouse or drag your finger. The guns fire by themselves. Collect gold for a gold rush!'}</p>}
               </>
             )}
-            <button type="button" className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start())}>
+            <button type="button" data-start className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start())}>
               {phase === 'over' ? <RotateCcw className="w-5 h-5" /> : <Play className="w-5 h-5" />}
               {phase === 'pause' ? (ar ? 'كمّل' : 'Resume') : phase === 'over' ? (ar ? 'مرة ثانية' : 'Try again') : ar ? 'إقلاع' : 'Take off'}
             </button>

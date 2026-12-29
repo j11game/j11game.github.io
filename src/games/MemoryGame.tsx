@@ -240,6 +240,7 @@ export const MemoryGame: React.FC<MemoryProps> = ({ lang }) => {
 
   return (
     <div className="flex flex-col gap-3 text-sm max-w-xl mx-auto w-full select-none" dir={ar ? 'rtl' : 'ltr'}>
+      <i hidden data-score>{state.matchedPairs}</i>
       {/* Top Bar */}
       <div className="arcade-panel flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl text-xs">
         <div className="flex flex-wrap items-center gap-2">
