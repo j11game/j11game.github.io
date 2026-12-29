@@ -3,10 +3,10 @@ import { Bomb, Pause, Play, RotateCcw, Shield, Zap } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { loadGameState, recordGameStats, saveGameState } from '../utils/storage';
-import { VictoryOverlay } from '../components/VictoryOverlay';
 import { BALL, BOX, CONE, TUBE, Sparks, hex, seeded, type Stage, type Vec3 } from '../engine/stage';
-import { WORLDS, type World } from '../engine/worlds';
-import { LevelPicker, useStage } from '../engine/useStage';
+import { WORLDS, drawJet, drawPortal, drawValley, mixLook, type World } from '../engine/worlds';
+import { golden } from '../engine/seeded';
+import { LevelPicker, StageBanner, useStage } from '../engine/useStage';
 
 const LAST = 300;
 /** Half the width of the sky you can fly in: a computer screen gets a much wider one. */
@@ -32,7 +32,7 @@ interface Mission { world: World; seed: number; waves: Wave[]; boss: boolean }
 function buildMission(n: number): Mission {
   const r = seeded(n * 31 + 7), waves: Wave[] = [];
   const kinds = n < 3 ? 1 : n < 7 ? 2 : n < 13 ? 3 : n < 24 ? 4 : 5;
-  const count = 5 + Math.min(8, Math.floor(n / 14)) + Math.floor(r() * 2);
+  const count = Math.round((6 + r() * 2) * golden(n, 3)); // every stage a little longer than the one before
   for (let i = 0; i < count; i++) {
     const kind = Math.min(kinds - 1, Math.floor(r() * kinds + (r() < 0.25 ? 1 : 0)));
     const big = kind === 2 || kind === 4;
@@ -46,37 +46,24 @@ function buildMission(n: number): Mission {
       wait: Math.max(1.6, 3.4 - n * 0.008) + (big ? 1 : 0),
     });
   }
-  return { world: WORLDS[Math.floor((n - 1) / 10) % WORLDS.length], seed: r() * 900, waves, boss: n % 10 === 0 };
+  return { world: WORLDS[(n - 1) % WORLDS.length], seed: r() * 900, waves, boss: n % 5 === 0 };
 }
 
 interface Foe { k: number; path: number; slot: number; t: number; x: number; z: number; x0: number; dir: number; hp: number; max: number; cool: number; hit: number; roll: number }
 interface Shot { x: number; z: number; vx: number; vz: number; bad: boolean; big?: boolean }
 interface Drop { x: number; z: number; k: number; t: number }
-type Phase = 'ready' | 'play' | 'pause' | 'won' | 'over';
+type Phase = 'ready' | 'play' | 'pause' | 'over';
+interface Kit { score: number; shield: number; weapon: number; bombs: number }
 
-const newRun = (level: number, keep?: { score: number; shield: number; weapon: number; bombs: number }) => ({
+const newRun = (level: number, keep?: Kit) => ({
   // Later missions start better equipped, so a retry is never hopeless
-  level, m: buildMission(level), t: 0, run: 0, wave: 0, next: 1.2, boss: 0,
+  level, m: buildMission(level), t: 0, run: 0, wave: 0, next: 1.2, boss: 0, gate: 0,
   gold: 0, fever: 0, help: 0, words: [] as { text: string; x: number; z: number; t: number; c: string }[],
   x: 0, z: 0, tx: 0, tz: 0, roll: 0, safe: 1.5, cool: 0, shake: 0, flash: 0, end: 0,
   foes: [] as Foe[], shots: [] as Shot[], drops: [] as Drop[],
   score: keep?.score ?? 0, shield: Math.max(keep?.shield || 0, 3 + Math.floor(level / 100)), weapon: Math.max(keep?.weapon || 0, 1 + Math.min(3, Math.floor(level / 45))), bombs: Math.max(keep?.bombs || 0, 2 + Math.floor(level / 120)),
 });
 type Run = ReturnType<typeof newRun>;
-
-/** Aircraft are put together from the engine's boxes and cones. Nose towards -z. */
-function drawJet(g: Stage, main: Vec3, trim: Vec3, flame: number) {
-  g.add(BOX, 0, 0, 0.1, 0.62, 0.5, 2.6, main);
-  g.add(CONE, 0, 0, -1.85, 0.6, 1.4, 0.5, main, 0, -Math.PI / 2);
-  g.add(BALL, 0, 0.3, -0.55, 0.42, 0.42, 1.1, DARK);
-  for (const s of [-1, 1]) {
-    g.add(BOX, s * 1.05, -0.06, 0.45, 1.7, 0.1, 1.05, trim, 0, 0, s * -0.42);
-    g.add(BOX, s * 1.75, -0.02, 0.6, 0.12, 0.2, 1.3, main);
-    g.add(BOX, s * 0.45, 0.42, 1.15, 0.09, 0.75, 0.6, trim, 0, 0.35, 0, s * -0.35);
-    g.add(TUBE, s * 0.26, -0.04, 1.35, 0.36, 0.5, 0.36, DARK, 0, Math.PI / 2);
-    g.add(CONE, s * 0.26, -0.04, 1.75 + flame * 0.3, 0.24, 0.5 + flame * 0.7, 0.24, GOLD, 1, Math.PI / 2);
-  }
-}
 
 function drawFoe(g: Stage, f: Foe, now: number) {
   const { color } = FOES[f.k], c: Vec3 = f.hit > 0 ? WHITE : color, hot = f.hit > 0 ? 0.8 : 0;
@@ -119,7 +106,7 @@ function drawBoss(g: Stage, f: Foe, w: World, now: number) {
   });
 }
 
-interface Save { v: 3; reached: number; best: number }
+interface Save { v: 3; reached: number; best: number; at?: number; kit?: Kit }
 
 export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const ar = lang === 'ar';
@@ -127,10 +114,15 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const s = loadGameState<Save>('plane_shooter');
     return s?.v === 3 ? s : { v: 3, reached: 1, best: 0 };
   });
-  const [level, setLevel] = useState(save.reached);
+  const [level, setLevel] = useState(save.at || save.reached);
+  const [banner, setBanner] = useState(0);
+  /** The stage you stopped at starts with what you carried through its gate. */
+  const fresh = (n: number) => newRun(n, n === save.at ? save.kit : undefined);
   const [phase, setPhase] = useState<Phase>('ready');
   const [hud, setHud] = useState({ score: 0, shield: 3, weapon: 1, bombs: 2, gold: 0, boss: 0 });
-  const run = useRef<Run>(newRun(level));
+  const run = useRef<Run>(null as unknown as Run);
+  if (!run.current) run.current = fresh(level);
+  const air = useRef({ mix: 1, from: WORLDS[0] });
   const phaseRef = useRef<Phase>('ready');
   phaseRef.current = phase;
   const sparks = useRef(new Sparks());
@@ -140,17 +132,34 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
 
   useEffect(() => saveGameState('plane_shooter', save), [save]);
 
-  const start = useCallback((n: number, keep?: Run) => {
-    run.current = newRun(n, keep);
-    setLevel(n);
+  const start = () => {
+    run.current = fresh(level);
     setPhase('play');
     soundFx.playMatch();
-  }, []);
+  };
 
   const pick = (n: number) => {
-    run.current = newRun(n);
+    run.current = fresh(n);
     setLevel(n);
   };
+
+  /** Through the neon gate: a new world begins while the jet keeps flying. */
+  function goOn(s: Run) {
+    s.score += 100 + s.shield * 50;
+    const n = Math.min(LAST, s.level + 1), { score, shield, weapon, bombs } = s, next = newRun(n, s);
+    Object.assign(next, { x: s.x, z: s.z, tx: s.tx, tz: s.tz, roll: s.roll, run: s.run, gold: s.gold, fever: s.fever, help: s.help, t: s.t, flash: 1, shake: 1, next: 2.2 });
+    air.current = { mix: 0, from: s.m.world };
+    run.current = next;
+    recordGameStats('plane_shooter', score, true);
+    setSave((p) => ({
+      ...p, reached: Math.max(p.reached, n), best: Math.max(p.best, score),
+      ...(n > (p.at || 0) || (n === p.at && score > (p.kit?.score || 0)) ? { at: n, kit: { score, shield, weapon, bombs } } : null),
+    }));
+    setLevel(n);
+    setBanner((b) => b + 1);
+    soundFx.playExplosion();
+    soundFx.tune([392, 523, 659, 784, 1047, 1319], 0.075, 'bell', 0.2);
+  }
 
   const bomb = useCallback(() => {
     const s = run.current;
@@ -223,7 +232,7 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
       if (Math.round(s.t / 0.15) % 2 === 0) soundFx.playBeep(880, 0.02, 'square');
     }
 
-    // Waves, then the boss, then home
+    // Waves, then the boss, then the neon gate
     s.next -= dt;
     if (s.wave < s.m.waves.length) {
       if (s.next <= 0 || (!s.foes.length && s.next > 0.7 && s.wave > 0 && (s.next = 0.7))) {
@@ -236,13 +245,20 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
           s.next = w.wait + w.n * 0.15;
         }
       }
-    } else if (!s.foes.length && !s.end) {
+    } else if (!s.foes.length && !s.end && !s.gate) {
       if (s.m.boss && !s.boss) {
         const hp = 70 + s.level * 1.6;
         s.boss = 1;
         s.foes.push({ k: 9, path: 9, slot: 0, t: 0, x: 0, z: -90, x0: 0, dir: 1, hp, max: hp, cool: 2, hit: 0, roll: 0 });
         soundFx.playCheck();
-      } else s.end = 1.6;
+      } else {
+        s.gate = -112;
+        soundFx.tune([523, 784, 1047], 0.12, 'bell', 0.14);
+      }
+    }
+    if (s.gate && !s.end) {
+      s.gate += 46 * dt;
+      if (s.gate > s.z) return goOn(s);
     }
 
     for (const f of s.foes) {
@@ -363,21 +379,14 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
         recordGameStats('plane_shooter', s.score, false);
         setSave((p) => ({ ...p, best: Math.max(p.best, s.score) }));
       }
-    } else if (s.end > 0) {
-      s.end -= dt;
-      if (s.end <= 0) {
-        s.score += 100 + s.shield * 50;
-        setPhase('won');
-        recordGameStats('plane_shooter', s.score, true);
-        setSave((p) => ({ ...p, reached: Math.min(LAST, Math.max(p.reached, s.level + 1)), best: Math.max(p.best, s.score) }));
-      }
     }
   }
 
   if (import.meta.env.VITE_TEST) (window as any).__hawk = { run, step, newRun, setPhase, setLevel };
 
   const { ref, pen, ok } = useStage((g, dt) => {
-    const s = run.current, w = s.m.world, playing = phaseRef.current === 'play';
+    let s = run.current;
+    const playing = phaseRef.current === 'play';
     half = Math.max(11, Math.min(21, 9 * g.aspect));
     if (playing && mouse.current) {
       const [x, z] = g.aim(...mouse.current);
@@ -385,7 +394,10 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
       s.tz = Math.max(-15, Math.min(3.5, z));
     }
     if (playing) step(s, dt);
-    if (phaseRef.current !== 'pause') s.run += dt * (phaseRef.current === 'won' ? 60 : 30);
+    s = run.current;
+    const w = s.m.world, o = air.current;
+    o.mix = Math.min(1, o.mix + dt * 0.7);
+    if (phaseRef.current !== 'pause') s.run += dt * (s.gate ? 46 : 30);
     s.shake *= Math.exp(-5 * dt);
     s.flash = Math.max(0, s.flash - dt * 2.5);
     const idle = phaseRef.current === 'ready', q = () => (Math.random() - 0.5) * s.shake * 0.5;
@@ -393,31 +405,20 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     g.begin(
       idle ? [Math.sin(a) * 9, 3.4, Math.cos(a) * 9 + 1] : [s.x * 0.55 + q(), 15 + q(), 15],
       idle ? [0, 0, 0] : [s.x * 0.45, -3, -17],
-      1.0, w.look, idle ? 0 : s.roll * -0.09
+      1.0, mixLook(o.from.look, w.look, o.mix), idle ? 0 : s.roll * -0.09
     );
     g.land({ ...w.land, seed: s.m.seed }, s.run, 78);
 
-    // Things standing in the valley, repeated for ever by the same formula
-    const [mesh, wide, high, color, glow] = w.prop, base = w.land.y + Math.max(0, w.land.shape[2]) * w.land.shape[0];
-    const row = Math.floor(s.run / 9);
-    for (let i = 0; i < 15; i++) {
-      const r = seeded((row + i) * 13 + s.level), z = 22 - i * 9 + (s.run % 9) - 9 + 0;
-      for (const side of [-1, 1]) {
-        if (r() < 0.3) continue;
-        const x = side * (w.prop[2] > 12 ? 13 + r() * 26 : 6 + r() * 14), h = high * (0.45 + r()), b = wide * (0.6 + r() * 0.7);
-        g.add(mesh, x, base + h / 2 - 0.4, z, b, h, b, color, 0, 0, r() * 3);
-        if (glow) g.add(BOX, x, base + h * (0.35 + r() * 0.5), z, b * 1.03, 0.5, b * 1.03, r() < 0.5 ? GOLD : CYAN, glow + 0.5);
-      }
-    }
+    drawValley(g, w, s.run, s.level);
     for (let i = 0; i < 12; i++) {
       const z = 14 - ((i * 11 + 200 - ((s.run * 1.2) % 132)) % 132);
       g.glow(((i * 37) % 60) - 30, -8 - (i % 3) * 2, z, 5 + (i % 4) * 2, w.look.fog, 0.13);
     }
 
     if (phaseRef.current !== 'over' && s.end >= 0) {
-      const blink = s.safe > 0 && playing && Math.sin(s.t * 40) > 0.2, fly = phaseRef.current === 'won' ? -(s.run % 400) * 0.02 : 0;
-      if (!blink) g.body(s.x, Math.sin(g.time * 2) * 0.12, s.z + fly, 0, 0, s.roll, 1, () => drawJet(g, WHITE, hex('#3d8bff'), 0.6 + Math.random() * 0.5));
-      for (const e of [-0.26, 0.26]) g.glow(s.x + e, 0, s.z + 2 + fly, 0.9, GOLD, 0.8);
+      const blink = s.safe > 0 && playing && Math.sin(s.t * 40) > 0.2;
+      if (!blink) g.body(s.x, Math.sin(g.time * 2) * 0.12, s.z, 0, 0, s.roll, 1, () => drawJet(g, WHITE, hex('#3d8bff'), 0.6 + Math.random() * 0.5));
+      for (const e of [-0.26, 0.26]) g.glow(s.x + e, 0, s.z + 2, 0.9, GOLD, 0.8);
       if (s.shield > 3) g.glow(s.x, 0, s.z, 3, CYAN, 0.16);
       if (s.fever > 0) g.glow(s.x, 0, s.z, 3.4 + Math.sin(g.time * 12) * 0.4, GOLD, 0.45);
       if (s.help > 0) for (const e of [-3.2, 3.2]) {
@@ -425,6 +426,7 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
         g.glow(s.x + e, 0, s.z + 2.4, 0.6, DROPS[4], 0.8);
       }
     }
+    if (s.gate) drawPortal(g, -5, s.gate, half * 2 + 5, 13);
     for (const f of s.foes) if (f.t > 0) f.k === 9 ? drawBoss(g, f, w, g.time) : drawFoe(g, f, g.time);
     for (const b of s.shots) {
       if (b.bad) {
@@ -450,6 +452,8 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     g.end(0.07);
     s.words = s.words.filter((o) => (o.t += dt) < 1.6);
     for (const o of s.words) g.say(o.text, o.x, 1 + o.t * 2, o.z, 1.7, o.c, 1.6 - o.t);
+
+    if (s.gate && s.gate < -14) g.say(ar ? `المرحلة ${s.level + 1}` : `Stage ${s.level + 1}`, 0, 9.4, s.gate, 3, '#fff');
 
     const boss = s.foes.find((f) => f.k === 9);
     const next = { score: s.score, shield: s.shield, weapon: s.weapon, bombs: s.bombs, gold: s.fever > 0 ? 100 : Math.round((s.gold / COINS) * 100), boss: boss ? Math.max(1, Math.round((boss.hp / boss.max) * 100)) : 0 };
@@ -483,11 +487,11 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
   }, [bomb]);
 
   useEffect(() => {
-    soundFx.music(phase === 'play' ? 40 + Math.ceil(level / 10) : 0);
+    soundFx.music(phase === 'play' ? 40 + (level % 9) : 0);
     return () => soundFx.music(0);
   }, [phase, level]);
 
-  const world = buildMission(level).world;
+  const world = WORLDS[(level - 1) % WORLDS.length];
   const btn = 'w-11 h-11 rounded-2xl flex items-center justify-center bg-black/45 text-white border border-white/20 backdrop-blur-sm cursor-pointer';
 
   return (
@@ -541,6 +545,7 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
             )}
           </div>
         )}
+        <StageBanner n={banner} title={ar ? `المرحلة ${level}` : `Stage ${level}`} sub={ar ? world.ar : world.en} />
         {phase === 'play' && (
           <button type="button" className={`${btn} absolute bottom-4 right-4 w-16 h-16 !rounded-full`} disabled={!hud.bombs} style={{ opacity: hud.bombs ? 1 : 0.4 }} aria-label={ar ? 'قنبلة' : 'Bomb'}
             onPointerDown={(e) => { e.stopPropagation(); bomb(); }}>
@@ -558,24 +563,13 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
                 {phase === 'ready' && <p className="text-sm opacity-85">{ar ? 'حرّك الماوس أو اسحب إصبعك، والرشاش بيشتغل لحاله. لمّ الذهب لتشتغل حمّى الذهب!' : 'Move the mouse or drag your finger. The guns fire by themselves. Collect gold for a gold rush!'}</p>}
               </>
             )}
-            <button type="button" className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start(level))}>
+            <button type="button" className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start())}>
               {phase === 'over' ? <RotateCcw className="w-5 h-5" /> : <Play className="w-5 h-5" />}
               {phase === 'pause' ? (ar ? 'كمّل' : 'Resume') : phase === 'over' ? (ar ? 'مرة ثانية' : 'Try again') : ar ? 'إقلاع' : 'Take off'}
             </button>
           </div>
         )}
       </div>
-
-      {phase === 'won' && (
-        <VictoryOverlay
-          gameId="plane_shooter"
-          headline={ar ? `خلصت المهمة ${level}!` : `MISSION ${level} DONE!`}
-          score={hud.score}
-          subline={level < LAST ? (ar ? `الجاية: ${buildMission(level + 1).world.ar}` : `Next: ${buildMission(level + 1).world.en}`) : '★★★'}
-          onReplay={() => start(Math.min(LAST, level + 1), run.current)}
-          replayLabel={ar ? 'المهمة الجاية' : 'Next mission'}
-        />
-      )}
     </div>
   );
 };

@@ -3,6 +3,8 @@
  * Ensures all games can be resumed seamlessly where the player left off.
  */
 
+import { GAME_MAX_SCORE, gameIdToIndex } from './leaderboardCodec';
+
 const STORAGE_PREFIX = 'retro_arcade_80s_';
 
 export function saveGameState<T>(gameKey: string, state: T): void {
@@ -56,6 +58,7 @@ export function getArcadeStats(): ArcadeStats {
 }
 
 export function recordGameStats(gameKey: string, score: number = 0, isWin: boolean = false): void {
+  score = Math.min(score, GAME_MAX_SCORE[gameIdToIndex(gameKey)] || score);
   try {
     const stats = getArcadeStats();
     stats.gamesPlayed[gameKey] = (stats.gamesPlayed[gameKey] || 0) + 1;

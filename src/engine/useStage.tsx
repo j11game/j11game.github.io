@@ -25,10 +25,12 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
     let raf = 0, last = 0, slow = 0, quality = Math.min(2, window.devicePixelRatio || 1);
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
+      // Under a celebration the game only needs half its pictures
+      if (document.body.dataset.party && now - last < 30) return;
       const gap = last ? (now - last) / 1000 : 0.016;
       last = now;
       // Weak phones: fewer pixels rather than fewer frames.
-      slow = gap > 0.03 && gap < 0.3 ? slow + 1 : Math.max(0, slow - 1);
+      slow = gap > 0.03 && gap < 0.3 && !document.body.dataset.party ? slow + 1 : Math.max(0, slow - 1);
       if (slow > 45) {
         if (g.fancy) g.fancy = false;
         else if (quality > 0.8) quality *= 0.8;
@@ -69,6 +71,15 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
   }, []);
   return { ref, pen, ok };
 }
+
+/** "Stage 12" slides in at the top and leaves again. Give it a new `n` and it plays once more. */
+export const StageBanner: React.FC<{ n: number; title: string; sub: string }> = ({ n, title, sub }) =>
+  n ? (
+    <div key={n} className="pp-stage" role="status">
+      <b>{title}</b>
+      <span>{sub}</span>
+    </div>
+  ) : null;
 
 /** Pick any level reached so far. Shared by every game with levels. */
 export const LevelPicker: React.FC<{ level: number; reached: number; last: number; onPick: (n: number) => void; label: string }> = ({

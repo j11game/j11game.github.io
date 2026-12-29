@@ -336,9 +336,33 @@ body.theme-terracotta {
   100% { transform: scale(1) translateY(0); opacity: 1; }
 }
 
-@keyframes victory-bounce {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-7px) scale(1.08); }
+@keyframes victory-cup {
+  from { transform: perspective(300px) rotateY(-540deg) scale(0.2); }
+}
+
+/* A new stage begins while the game goes on */
+.pp-stage {
+  position: absolute;
+  inset-inline: 0;
+  top: 13%;
+  margin-inline: auto;
+  width: fit-content;
+  padding: 0.5rem 1.6rem;
+  border-radius: 1.1rem;
+  text-align: center;
+  color: #fff;
+  background: #1a0b2ecc;
+  border: 2px solid #29e6ff;
+  box-shadow: 0 0 22px #ff3df099, inset 0 0 16px #29e6ff66;
+  pointer-events: none;
+  animation: pp-stage 2.8s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+}
+.pp-stage b { display: block; font-size: 1.7rem; line-height: 1.25; }
+.pp-stage span { font-size: 0.9rem; opacity: 0.85; }
+@keyframes pp-stage {
+  0% { transform: translateY(-160%) scale(0.7); opacity: 0; }
+  16%, 82% { transform: none; opacity: 1; }
+  100% { transform: translateY(-60%); opacity: 0; }
 }
 
 /* Losing: grey, slow, rain */
@@ -374,10 +398,6 @@ body.theme-terracotta {
 @keyframes sad-nod { 50% { transform: translateY(4px) rotate(-5deg); } }
 @keyframes sad-tear { 0% { transform: none; opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(18px); opacity: 0; } }
 
-@keyframes victory-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
 
 /* =====================================================================
  * Tactile Linen Playing-Card Physics (zero-flash, GPU-composited)

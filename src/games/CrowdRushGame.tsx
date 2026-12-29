@@ -1,1615 +1,541 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { Play, RotateCcw, Trophy, Zap, Shield, Skull } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Pause, Plane, Play, RotateCcw, Users, Zap } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { sharp } from '../engine/sharp';
-import { recordGameStats, loadGameState, saveGameState, requestExitToLobby } from '../utils/storage';
+import { loadGameState, recordGameStats, saveGameState } from '../utils/storage';
 import { SadFace } from '../components/Defeat';
-import { VictoryOverlay } from '../components/VictoryOverlay';
+import { BALL, BOX, CONE, TUBE, Sparks, hex, type Stage, type Vec3 } from '../engine/stage';
+import { WORLDS, drawJet, drawPortal, drawValley, mixLook } from '../engine/worlds';
+import { LevelPicker, StageBanner, useStage } from '../engine/useStage';
+import { HALF, LAST, callPlane, hammer, mobSize, newRun, sawAt, spread, step, veterans, type Boss, type Item, type Run } from '../engine/army';
 
-interface GateEntity {
-  id: number;
-  side: -1 | 1; // left or right lane
-  z: number; // 1.0 = far horizon, 0.0 = player line
-  op: 'add' | 'mul' | 'sub' | 'div' | 'gun' | 'salvo';
-  val: number;
-  shootable?: boolean;
-  hitFlash: number;
-  triggered: boolean;
-}
-
-interface EnemyEntity {
-  id: number;
-  x: number; // -0.9 .. 0.9
-  z: number;
-  hp: number;
-  maxHp: number;
-  speed: number;
-  kind: 'grunt' | 'brute';
-  hitFlash: number;
-}
-
-type BulletKind = 'bolt' | 'laser' | 'rocket' | 'gold';
-
-interface Bullet {
-  x: number;
-  z: number;
-  vx: number;
-  speed: number;
-  dmg: number;
-  tier: number;
-  kind: BulletKind;
-  color: string;
-  glow: string;
-  aoe?: number;
-  smokeTimer?: number;
-}
-
-interface Grenade {
-  startX: number;
-  startZ: number;
-  targetX: number;
-  targetZ: number;
-  t: number; // 0..1 flight progress
-  duration: number;
-  dmg: number;
-  aoe: number;
-  color: string;
-}
-
-interface Shockwave {
-  x: number;
-  y: number;
-  r: number;
-  maxR: number;
-  color: string;
-  life: number;
-  maxLife: number;
-  lineWidth: number;
-}
-
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  maxLife: number;
-  color: string;
-  size: number;
-  gravity?: number;
-  fade?: boolean;
-}
-
-interface PopText {
-  x: number;
-  y: number;
-  text: string;
-  color: string;
-  life: number;
-  maxLife: number;
-}
-
-interface BossState {
-  active: boolean;
-  hp: number;
-  maxHp: number;
-  z: number;
-  x: number;
-  dir: number;
-  hitFlash: number;
-  minionTimer: number;
-}
-
-interface SavedCrowdMeta {
-  bestStage: number;
-  bestScore: number;
-  /** Stage the player will resume on next visit (saved after every clear / defeat) */
-  resumeStage?: number;
-  /** Accumulated run score carried into resumeStage */
-  resumeScore?: number;
-}
-
-interface WeaponTierStyle {
-  level: number;
-  main: string;
-  glow: string;
-  core: string;
-  badgeBg: string;
-  badgeText: string;
-  labelAr: string;
-  labelEn: string;
-  kind: BulletKind;
-}
-
-const WEAPON_TIERS: WeaponTierStyle[] = [
-  { level: 1, main: '#e0f2fe', glow: '#38bdf8', core: '#ffffff', badgeBg: 'rgba(56,189,248,0.2)', badgeText: '#bae6fd', labelAr: 'بلاستر', labelEn: 'PULSE', kind: 'bolt' },
-  { level: 2, main: '#38bdf8', glow: '#0ea5e9', core: '#f0f9ff', badgeBg: 'rgba(14,165,233,0.24)', badgeText: '#7dd3fc', labelAr: 'بلازما', labelEn: 'PLASMA', kind: 'bolt' },
-  { level: 3, main: '#4ade80', glow: '#16a34a', core: '#f0fdf4', badgeBg: 'rgba(34,197,94,0.24)', badgeText: '#86efac', labelAr: 'ليزر', labelEn: 'LASER', kind: 'laser' },
-  { level: 4, main: '#fb923c', glow: '#ea580c', core: '#ffedd5', badgeBg: 'rgba(249,115,22,0.26)', badgeText: '#fdba74', labelAr: 'صواريخ', labelEn: 'ROCKET', kind: 'rocket' },
-  { level: 5, main: '#c084fc', glow: '#9333ea', core: '#faf5ff', badgeBg: 'rgba(168,85,247,0.28)', badgeText: '#e9d5ff', labelAr: 'نوفا', labelEn: 'NOVA', kind: 'laser' },
-  { level: 6, main: '#facc15', glow: '#f59e0b', core: '#ffffff', badgeBg: 'linear-gradient(135deg,#facc15,#f59e0b)', badgeText: '#1c1917', labelAr: 'دهبي 👑', labelEn: 'GOLD 👑', kind: 'gold' },
+const BLUE = hex('#4a9bff'), NAVY = hex('#2c5cc0'), SKIN = hex('#f3c49b'), IRON = hex('#2a303c'), STEEL = hex('#aab8cc'), GOLD = hex('#ffc53d'), RED = hex('#e8413a'), WHITE = hex('#f4f8ff');
+const WINE = hex('#7c1d2b'), GREY = hex('#9aa3b2'), CYAN = hex('#6fe3ff'), GREEN = hex('#3ddc84'), VIOLET = hex('#8f5bff'), FIRE = hex('#ff7a2a'), ROAD = hex('#7d8698'), ROAD2 = hex('#6b7486'), EDGE = hex('#e9edf5');
+const GUN: Vec3[] = [CYAN, hex('#3aa8ff'), GREEN, FIRE, hex('#c98bff'), GOLD];
+const FOES: { body: Vec3; hat: Vec3; big: number }[] = [
+  { body: RED, hat: WINE, big: 1 },
+  { body: hex('#6a4bb8'), hat: IRON, big: 1.28 },
+  { body: hex('#f08a24'), hat: hex('#7a3d08'), big: 0.92 },
 ];
+const DOORS: Vec3[] = [hex('#2f7bff'), hex('#9a4dff'), hex('#12a594')];
+const PRIZE = ['⚡', '👥', '✈️', '💥'];
 
-const getWeaponStyle = (tier: number): WeaponTierStyle =>
-  WEAPON_TIERS[Math.max(0, Math.min(WEAPON_TIERS.length - 1, tier - 1))];
-
-const LOGICAL_W = 420;
-const LOGICAL_H = 620;
-const PLAYER_Y = 532;
-const HORIZON_Y = 112;
-const BRIDGE_HALF_TOP = 54;
-const BRIDGE_HALF_BOT = 186;
-
-// Pure-math 3D perspective projection (max visual depth with zero 3D engine weight!)
-function project(worldX: number, z: number): { sx: number; sy: number; sc: number } {
-  const clamped = Math.max(-0.15, Math.min(1.15, z));
-  const depth = 1 - clamped; // 0 = horizon, 1 = player
-  const ease = Math.pow(depth, 1.45);
-  const sy = HORIZON_Y + ease * (PLAYER_Y - HORIZON_Y);
-  const halfW = BRIDGE_HALF_TOP + ease * (BRIDGE_HALF_BOT - BRIDGE_HALF_TOP);
-  const sx = LOGICAL_W / 2 + worldX * halfW;
-  const sc = 0.3 + ease * 0.7;
-  return { sx, sy, sc };
-}
-
-function formatGateLabel(g: GateEntity): string {
-  if (g.op === 'salvo') return '🚀×7';
-  if (g.op === 'gun') return `⚡+${g.val}`;
-  if (g.op === 'mul') return `×${g.val}`;
-  if (g.op === 'div') return `÷${g.val}`;
-  if (g.op === 'add') return `+${g.val}`;
-  return `-${g.val}`;
-}
-
-function isGatePositive(g: GateEntity): boolean {
-  return g.op === 'add' || g.op === 'mul' || g.op === 'gun' || g.op === 'salvo';
-}
-
-interface Props {
-  lang: Language;
-}
-
-export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
-  const ar = lang === 'ar';
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rafRef = useRef<number>(0);
-
-  const [meta, setMeta] = useState<SavedCrowdMeta>(() => {
-    const saved = loadGameState<SavedCrowdMeta>('crowd_rush');
-    return saved && saved.bestStage >= 1 ? saved : { bestStage: 1, bestScore: 0 };
+/** One soldier, facing -z. `at` moves his legs. */
+function soldier(g: Stage, x: number, z: number, turn: number, at: number, size: number, body: Vec3, hat: Vec3, gun: Vec3, plain: boolean) {
+  const swing = Math.sin(at), up = Math.abs(Math.cos(at)) * 0.1;
+  g.body(x, up * size, z, 0, turn, 0, size, () => {
+    for (const s of [-1, 1]) g.add(BOX, s * 0.15, 0.3, s * swing * 0.2, 0.2, 0.62, 0.24, hat, 0, s * swing * 0.7);
+    g.add(BOX, 0, 0.9, 0, 0.56, 0.66, 0.36, body, 0.14);
+    g.add(BALL, 0, 1.42, 0, 0.42, 0.44, 0.42, SKIN);
+    g.add(BALL, 0, 1.52, 0.02, 0.5, 0.36, 0.5, hat, 0.1);
+    g.add(BOX, 0.14, 0.98, -0.44, 0.12, 0.14, 0.86, gun, gun === GOLD ? -1 : 0);
+    if (plain) return;
+    g.add(BOX, 0, 0.98, -0.22, 0.66, 0.16, 0.34, body);
+    g.add(BOX, 0, 0.98, 0.27, 0.38, 0.44, 0.2, hat, 0.1);
   });
+}
 
-  // Resume exactly where the player left off (stage + run score), even after visiting other games
-  const [stage, setStage] = useState(() => Math.max(1, Math.floor(meta.resumeStage || 1)));
-  const resumeScoreInit = stage > 1 ? Math.max(0, Math.floor(meta.resumeScore || 0)) : 0;
-  const [phase, setPhase] = useState<'ready' | 'playing' | 'won' | 'lost'>('ready');
-  const [hudSquad, setHudSquad] = useState(4);
-  const [hudGun, setHudGun] = useState(1);
-  const [hudScore, setHudScore] = useState(resumeScoreInit);
-  const [hudProg, setHudProg] = useState(0);
-  const [hudBoss, setHudBoss] = useState<{ hp: number; maxHp: number } | null>(null);
-
-  // Mutable high-FPS simulation state (zero React churn!)
-  const simRef = useRef({
-    running: false,
-    stage: 1,
-    squad: 4,
-    gunTier: 1,
-    score: resumeScoreInit,
-    playerX: 0,
-    targetX: 0,
-    dist: 0,
-    stageLength: 100,
-    scroll: 0,
-    fireTimer: 0,
-    grenadeTimer: 2.0,
-    rocketTimer: 1.4,
-    muzzleFlash: 0,
-    muzzleColor: '#38bdf8',
-    boomCooldown: 0,
-    gateTimer: 0,
-    enemyTimer: 0,
-    shake: 0,
-    nextId: 1,
-    time: 0,
-    gates: [] as GateEntity[],
-    enemies: [] as EnemyEntity[],
-    bullets: [] as Bullet[],
-    grenades: [] as Grenade[],
-    shockwaves: [] as Shockwave[],
-    particles: [] as Particle[],
-    pops: [] as PopText[],
-    boss: {
-      active: false,
-      hp: 0,
-      maxHp: 0,
-      z: 0.96,
-      x: 0,
-      dir: 1,
-      hitFlash: 0,
-      minionTimer: 0,
-    } as BossState,
-    keys: { left: false, right: false },
-    dragging: false,
-    hudTimer: 0,
-  });
-
-  const addPop = (worldX: number, z: number, text: string, color: string) => {
-    const { sx, sy } = project(worldX, z);
-    simRef.current.pops.push({ x: sx, y: sy - 20, text, color, life: 0.9, maxLife: 0.9 });
-  };
-
-  const addShockwave = (sx: number, sy: number, maxR: number, color: string, lineWidth = 4) => {
-    const s = simRef.current;
-    s.shockwaves.push({ x: sx, y: sy, r: 6, maxR, color, life: 0.34, maxLife: 0.34, lineWidth });
-    if (s.shockwaves.length > 18) s.shockwaves.splice(0, s.shockwaves.length - 18);
-  };
-
-  const addBurst = (
-    sx: number,
-    sy: number,
-    color: string,
-    count = 8,
-    speed = 150,
-    gravity = 320,
-    sizeBase = 3
-  ) => {
-    const s = simRef.current;
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = (0.35 + Math.random() * 0.75) * speed;
-      s.particles.push({
-        x: sx,
-        y: sy,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - (gravity > 0 ? 35 : 0),
-        life: 0.3 + Math.random() * 0.28,
-        maxLife: 0.58,
-        color,
-        size: sizeBase + Math.random() * 3.8,
-        gravity,
-      });
-    }
-    if (s.particles.length > 220) s.particles.splice(0, s.particles.length - 220);
-  };
-
-  const triggerBlast = (worldX: number, z: number, radius: number, dmg: number, isGold = false) => {
-    const s = simRef.current;
-    const pt = project(worldX, z);
-    addShockwave(pt.sx, pt.sy - 12 * pt.sc, Math.max(36, 115 * radius * pt.sc * 2.2), isGold ? '#facc15' : '#fb923c', 5);
-    addBurst(pt.sx, pt.sy - 14 * pt.sc, isGold ? '#fef08a' : '#fde047', 12, 190, 260, 3.2);
-    addBurst(pt.sx, pt.sy - 14 * pt.sc, isGold ? '#f59e0b' : '#f97316', 10, 140, 180, 4.2);
-    addBurst(pt.sx, pt.sy - 18 * pt.sc, 'rgba(148,163,184,0.65)', 5, 70, -40, 6);
-    s.shake = Math.min(13, s.shake + 5);
-
-    if (s.boomCooldown <= 0) {
-      s.boomCooldown = 0.22;
-      soundFx.playBeep(110 + Math.random() * 40, 0.11, 'sawtooth');
-    }
-
-    // Damage enemies in blast radius
-    for (let j = s.enemies.length - 1; j >= 0; j--) {
-      const e = s.enemies[j];
-      const dx = e.x - worldX;
-      const dz = e.z - z;
-      if (Math.hypot(dx * 0.85, dz * 1.15) <= radius) {
-        e.hp -= dmg;
-        e.hitFlash = 1;
-        if (e.hp <= 0) {
-          const ep = project(e.x, e.z);
-          addBurst(ep.sx, ep.sy - 10, isGold ? '#facc15' : '#fb7185', 8, 145);
-          s.enemies.splice(j, 1);
-          s.score += e.kind === 'brute' ? 40 : 12;
+function drawBoss(g: Stage, b: Boss, now: number) {
+  const c = (v: Vec3) => v, hot = b.hit > 0 ? 0.22 : 0, walk = Math.sin(now * 5), rage = b.hp < b.max / 2;
+  const hurl = Math.max(0, 1 - b.cool / 0.5), sway = Math.sin(now * 2.5);
+  g.body(b.x, 0, b.z, 0, Math.PI, walk * 0.03, 1.15, () => {
+    if (b.type === 0) {
+      // The ogre with his club
+      const skin = c(rage ? hex('#c43c3c') : hex('#5fa052'));
+      for (const s of [-1, 1]) {
+        g.add(TUBE, s * 1, 1, s * walk * 0.6, 1.1, 2, 1.1, c(WINE), hot, s * walk * 0.4);
+        g.add(BOX, s * 1, 0.25, s * walk * 0.9 - 0.3, 1.2, 0.5, 1.7, IRON);
+        g.add(CONE, s * 0.85, 7.4, -0.2, 0.6, 1.7, 0.6, c(EDGE), hot, 0, 0, s * -0.6);
+        g.add(BALL, s * 0.42, 6.35, -1.05, 0.36, 0.36, 0.3, GOLD, 1);
+        g.add(CONE, s * 0.35, 5.7, -1.05, 0.22, 0.5, 0.22, EDGE);
+      }
+      g.add(BALL, 0, 3.5, 0, 4.2, 4, 3.2, skin, hot);
+      g.add(BOX, 0, 2.5, 0, 3.6, 0.6, 2.9, c(IRON), hot);
+      g.add(BALL, 0, 6.2, -0.1, 2.3, 2.1, 2.1, skin, hot);
+      g.add(TUBE, -2.3, 3.6, -0.5, 0.9, 2.6, 0.9, skin, hot, 0.7 + walk * 0.2, 0, -0.3);
+      g.add(TUBE, 2.4, 4.3 + hurl, -0.6, 0.9, 2.6, 0.9, skin, hot, 1.2 + hurl, 0, 0.3);
+    } else if (b.type === 1) {
+      // The walking machine
+      const m = c(STEEL), eye = rage ? RED : CYAN;
+      for (const s of [-1, 1]) {
+        g.add(BOX, s * 1.3, 1.3, s * walk * 0.7, 0.7, 2.6, 0.9, c(IRON), hot, s * walk * 0.35);
+        g.add(BOX, s * 1.3, 0.2, s * walk * 1.1 - 0.4, 1.3, 0.4, 2.2, m, hot || -0.6);
+        g.add(BALL, s * 2.5, 5, 0, 1.5, 1.5, 1.5, m, hot || -0.6);
+        g.add(BOX, s * 2.6, 4.1, -1.1, 0.8, 0.9, 2.4, c(RED), hot);
+        for (const e of [-0.2, 0.2]) g.add(TUBE, s * 2.6 + e, 4.1, -2.8 + hurl * 0.4, 0.3, 1.8, 0.3, IRON, 0, Math.PI / 2);
+        if (hurl > 0.7) g.glow(b.x - s * 3, 4.8, b.z + 4.4, 1.6, FIRE, 1);
+      }
+      g.add(BOX, 0, 4.2, 0, 3.8, 3, 2.6, m, hot || -0.6);
+      g.add(BOX, 0, 4.2, -1.32, 1.7, 1.5, 0.2, c(RED), hot);
+      g.add(TUBE, 0, 4.2, -1.45, 0.9, 0.2, 0.9, eye, 1, Math.PI / 2);
+      g.add(BOX, 0, 6.4, 0, 1.9, 1.3, 1.7, c(IRON), hot);
+      g.add(BOX, sway * 0.4, 6.5, -0.88, 0.7, 0.3, 0.1, eye, 1);
+      g.add(TUBE, 0.7, 7.6, 0.3, 0.1, 1.4, 0.1, IRON);
+      g.add(BALL, 0.7, 8.3, 0.3, 0.35, 0.35, 0.35, RED, 0.5 + 0.5 * walk);
+    } else if (b.type === 2) {
+      // The spider
+      const s0 = c(rage ? hex('#a02f6a') : hex('#4a3a6e'));
+      g.add(BALL, 0, 3.6, 2.1, 4.2, 3.4, 4.4, s0, hot);
+      g.add(BALL, 0, 3, -0.8, 2.6, 2.1, 2.6, s0, hot);
+      for (let i = 0; i < 3; i++) g.add(BALL, 0, 5.1 - i * 0.25, 1 + i * 1.3, 0.9 - i * 0.12, 0.5, 0.9, c(GREEN), 0.8);
+      for (let i = 0; i < 6; i++) g.add(BALL, (i % 3 - 1) * 0.55, 3.2 + (i > 2 ? 0.45 : 0), -1.95 + Math.abs((i % 3) - 1) * 0.2, 0.3, 0.3, 0.3, rage ? RED : GOLD, 1);
+      for (const s of [-1, 1]) {
+        g.add(CONE, s * 0.4, 2.1, -2, 0.3, 0.9, 0.3, EDGE, 0, Math.PI);
+        for (let i = 0; i < 4; i++) {
+          const a = Math.sin(now * 9 + i * 1.6 + (s > 0 ? 3 : 0)) * 0.3, z = -1.4 + i * 0.95 + a;
+          g.add(BOX, s * 2.1, 3.7 + a * 0.6, z, 2.7, 0.32, 0.32, c(IRON), hot, 0, 0, s * 0.55);
+          g.add(BOX, s * 3.7, 2.2 + a, z, 0.28, 4.4, 0.28, c(IRON), hot, 0, 0, s * 0.3);
         }
       }
-    }
-
-    // Damage boss if inside blast radius
-    if (s.boss.active && Math.abs(worldX - s.boss.x) < 0.45 + radius && Math.abs(z - s.boss.z) < 0.14 + radius * 0.6) {
-      s.boss.hp -= dmg;
-      s.boss.hitFlash = 1;
-      s.score += dmg * 2;
-    }
-  };
-
-  const spawnGatePair = (stageNum: number) => {
-    const s = simRef.current;
-    const roll = Math.random();
-    const gunChance = s.gunTier < 6 ? 0.3 : 0;
-
-    const makeGood = (side: -1 | 1): GateEntity => {
-      if (Math.random() < 0.14 && s.dist > 14) {
-        return { id: s.nextId++, side, z: 1.02, op: 'salvo', val: 7, hitFlash: 0, triggered: false };
-      }
-      if (Math.random() < gunChance) {
-        return { id: s.nextId++, side, z: 1.02, op: 'gun', val: 1, hitFlash: 0, triggered: false };
-      }
-      if (Math.random() < 0.42) {
-        const mult = stageNum >= 3 && Math.random() < 0.3 ? 3 : 2;
-        return { id: s.nextId++, side, z: 1.02, op: 'mul', val: mult, hitFlash: 0, triggered: false };
-      }
-      const addVal = 4 + Math.floor(Math.random() * (6 + stageNum * 2));
-      return { id: s.nextId++, side, z: 1.02, op: 'add', val: addVal, hitFlash: 0, triggered: false };
-    };
-
-    const makeBad = (side: -1 | 1): GateEntity => {
-      if (roll < 0.22 && s.squad > 12) {
-        return { id: s.nextId++, side, z: 1.02, op: 'div', val: 2, hitFlash: 0, triggered: false };
-      }
-      // Shootable TikTok gate: starts negative, shooting flips it positive!
-      const subVal = 3 + Math.floor(Math.random() * (5 + stageNum * 2));
-      return {
-        id: s.nextId++,
-        side,
-        z: 1.02,
-        op: 'sub',
-        val: subVal,
-        shootable: true,
-        hitFlash: 0,
-        triggered: false,
-      };
-    };
-
-    const goodLeft = Math.random() < 0.5;
-    if (Math.random() < 0.18) {
-      // Bonus double-good pair occasionally
-      s.gates.push(makeGood(-1), makeGood(1));
     } else {
-      s.gates.push(goodLeft ? makeGood(-1) : makeBad(-1), goodLeft ? makeBad(1) : makeGood(1));
+      // The dragon, once every ten stages
+      const d = c(rage ? hex('#d8402a') : hex('#1f9c7a')), flap = Math.sin(now * 5.5);
+      for (let i = 0; i < 9; i++) {
+        const k = 1 - i * 0.085, x = Math.sin(now * 2 - i * 0.55) * i * 0.28;
+        g.add(BALL, x, 5 + Math.cos(now * 1.6 - i * 0.4) * 0.5 - i * 0.12, i * 1.35, 2.5 * k, 2.3 * k, 2.4 * k, d, hot);
+        g.add(CONE, x, 6.2 + Math.cos(now * 1.6 - i * 0.4) * 0.5 - i * 0.2, i * 1.35, 0.5 * k, 1.2 * k, 0.6 * k, c(GOLD), hot);
+      }
+      g.add(BALL, 0, 6.1, -2.1, 1.9, 1.7, 2.1, d, hot);
+      g.add(BOX, 0, 5.75, -3.5, 1.2, 0.6, 1.7, d, hot);
+      g.add(BOX, 0, 5.2 - hurl * 0.4, -3.3, 1.1, 0.3, 1.5, d, hot, hurl * 0.5);
+      for (const s of [-1, 1]) {
+        g.add(CONE, s * 0.6, 7.3, -1.5, 0.35, 1.7, 0.35, c(EDGE), hot, 0.7);
+        g.add(BALL, s * 0.62, 6.5, -2.85, 0.4, 0.4, 0.4, GOLD, 1);
+        g.add(BOX, s * 3, 6 + flap * 1.3, 1, 4.4, 0.16, 3.2, c(FIRE), hot, 0, s * -0.2, s * flap * 0.55);
+        g.add(BOX, s * 6, 6.2 + flap * 3, 1.5, 3, 0.12, 2.4, c(GOLD), hot, 0, s * -0.4, s * flap * 0.8);
+      }
+      if (hurl > 0) g.glow(b.x, 6, b.z + 5, 2 + hurl * 2, FIRE, hurl);
     }
-  };
+  });
+  if (b.type === 0) g.body(b.x - 2.9, 6 + hurl * 1.6, b.z + 1.6, 0.5 - hurl * 1.4, 0, 0.35, 1.1, () => {
+    g.add(TUBE, 0, 0, 0, 0.5, 3.4, 0.5, hex('#6b4526'));
+    g.add(BALL, 0, 1.9, 0, 1.5, 1.7, 1.5, IRON, hot);
+    for (let i = 0; i < 5; i++) g.add(CONE, Math.cos(i * 1.26) * 0.8, 1.9, Math.sin(i * 1.26) * 0.8, 0.3, 0.6, 0.3, EDGE, 0, 0, -i * 1.26, -1.57);
+  });
+}
 
-  const spawnHorde = (stageNum: number, countOverride?: number) => {
-    const s = simRef.current;
-    const count = countOverride ?? (4 + Math.min(8, Math.floor(stageNum * 1.4)) + Math.floor(Math.random() * 4));
-    const centerX = (Math.random() - 0.5) * 1.0;
-    const hpBase = 1 + Math.floor((stageNum - 1) * 1.15);
-    for (let i = 0; i < count; i++) {
-      const spreadX = Math.max(-0.88, Math.min(0.88, centerX + (Math.random() - 0.5) * 0.65));
-      const isBrute = stageNum >= 2 && i === 0 && Math.random() < 0.45;
-      s.enemies.push({
-        id: s.nextId++,
-        x: spreadX,
-        z: 0.96 + Math.random() * 0.12,
-        hp: isBrute ? hpBase * 3 : hpBase,
-        maxHp: isBrute ? hpBase * 3 : hpBase,
-        speed: isBrute ? 0.17 : 0.22 + stageNum * 0.012,
-        kind: isBrute ? 'brute' : 'grunt',
-        hitFlash: 0,
+interface Save { bestStage: number; bestScore: number; resumeStage?: number; resumeScore?: number; squad?: number; gun?: number }
+type Phase = 'ready' | 'play' | 'pause' | 'over';
+interface Body { x: number; y: number; z: number; vx: number; vy: number; vz: number; t: number; kind: number }
+
+export const CrowdRushGame: React.FC<{ lang: Language }> = ({ lang }) => {
+  const ar = lang === 'ar';
+  const [save, setSave] = useState<Save>(() => {
+    const s = loadGameState<Save>('crowd_rush');
+    return s && s.bestStage >= 1 ? s : { bestStage: 1, bestScore: 0 };
+  });
+  /** The stage you stopped at starts with what you brought to it. Older ones start from nothing. */
+  const fresh = (n: number) => (n === save.resumeStage ? newRun(n, save.resumeScore, save.squad, save.gun) : newRun(n));
+  const [level, setLevel] = useState(() => Math.max(1, Math.min(LAST, Math.floor(save.resumeStage || 1))));
+  const [phase, setPhase] = useState<Phase>('ready');
+  const [hud, setHud] = useState({ score: 0, squad: 6, gun: 1, strikes: 1, way: 0, boss: 0 });
+  const [banner, setBanner] = useState(0);
+  const run = useRef<Run>(null as unknown as Run);
+  if (!run.current) run.current = fresh(level);
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const sparks = useRef(new Sparks());
+  const fx = useRef({ way: 0, shake: 0, flash: 0, mix: 1, from: WORLDS[0], words: [] as { text: string; t: number; c: string; big: number; x: number; z: number }[], bodies: [] as Body[], noise: 0 });
+  const keys = useRef(new Set<string>());
+  const drag = useRef<number | null>(null);
+  const mouse = useRef<[number, number] | null>(null);
+
+  useEffect(() => saveGameState('crowd_rush', save), [save]);
+
+  const world = (n: number) => WORLDS[(n - 1) % WORLDS.length];
+  const start = useCallback((r: Run) => {
+    run.current = r;
+    fx.current.bodies = [];
+    fx.current.words = [];
+    setPhase('play');
+    soundFx.playMatch();
+  }, []);
+
+  /** Through the neon gate: the next stage begins while everybody keeps running. */
+  function goOn(s: Run) {
+    const f = fx.current, n = Math.min(LAST, s.stage + 1), extra = veterans(s.squad), gun = Math.max(1, s.gun - 1), next = newRun(n, s.score, extra, gun);
+    next.x = s.x;
+    next.tx = s.tx;
+    next.speed = s.speed;
+    next.strikes = Math.max(1, s.strikes);
+    next.men.forEach((m, i) => s.men[i] && Object.assign(m, { x: s.men[i].x, z: s.men[i].z }));
+    run.current = next;
+    f.from = world(s.stage);
+    f.mix = 0;
+    f.flash = 1;
+    f.words = extra ? [{ text: ar ? `${s.squad} ÷ 15 ← ${extra} أبطال معك` : `${s.squad} ÷ 15 → ${extra} heroes stay`, t: -0.6, c: '#ffd35a', big: 1.2, x: s.x, z: 0 }] : [];
+    soundFx.playExplosion();
+    soundFx.tune([392, 523, 659, 784, 1047, 1319], 0.075, 'bell', 0.2);
+    recordGameStats('crowd_rush', s.score, true);
+    setSave((p) => ({
+      ...p, bestStage: Math.max(p.bestStage, n), bestScore: Math.max(p.bestScore, s.score),
+      ...(n > (p.resumeStage || 1) || (n === p.resumeStage && s.score > (p.resumeScore || 0)) ? { resumeStage: n, resumeScore: s.score, squad: extra, gun } : null),
+    }));
+    setLevel(n);
+    setBanner((b) => b + 1);
+  }
+
+  /** What happened in the last step becomes sound, light and flying pieces. */
+  function show(s: Run) {
+    const f = fx.current, p = sparks.current, c = GUN[s.gun - 1];
+    const word = (text: string, color: string, big = 1.5, x = s.x, z = -4) => f.words.push({ text, t: 0, c: color, big, x, z });
+    for (const e of s.out) {
+      const v = e.k;
+      if (v === 'fall' || v === 'foe') {
+        if (f.bodies.length < 70) f.bodies.push({ x: e.x, y: 0.6, z: e.z, vx: (Math.random() - 0.5) * 9, vy: 5 + Math.random() * 6, vz: (v === 'foe' ? -1 : 1) * (2 + Math.random() * 6), t: 0, kind: v === 'fall' ? -1 : e.n });
+        if (v === 'foe') p.burst(e.x, 1, e.z, 3, 6, 0.25, FOES[e.n].body, 0.4);
+      } else if (v === 'hit') p.burst(e.x, 1.2, e.z, 1, 6, 0.2, c, 0.25);
+      else if (v === 'blast' || v === 'boom') {
+        p.burst(e.x, 1, e.z, v === 'boom' ? 30 : 16, 12, 0.6, FIRE, 0.7);
+        p.burst(e.x, 1, e.z, 8, 7, 0.8, GOLD, 0.5);
+        f.shake = Math.max(f.shake, v === 'boom' ? 1.1 : 0.4);
+        if (f.noise <= 0) { soundFx.playExplosion(); f.noise = 0.16; }
+      } else if (v === 'shot') {
+        if (f.noise <= 0) { soundFx.playBeep(700 + s.gun * 60, 0.02, 'square'); f.noise = 0.12; }
+      } else if (v === 'clash') {
+        p.burst(e.x + (Math.random() - 0.5) * 4, 1.2, e.z, 2, 8, 0.3, GOLD, 0.35);
+        f.shake = Math.max(f.shake, 0.35);
+        if (f.noise <= 0) { soundFx.playCapture(); f.noise = 0.13; }
+      } else if (v === 'hurt') { f.shake = 1; soundFx.playCapture(); }
+      else if (v === 'door') {
+        word(`${e.text} ${e.good ? '✓' : '✗'}`, e.good ? '#6dffa8' : '#ff9d8a', 1.7);
+        f.flash = Math.max(f.flash, 0.25);
+        p.burst(s.x, 1, -1, 30, 9, 0.35, e.good ? GREEN : RED, 0.7);
+        if (e.good) soundFx.tune([523, 659, 784].map((n) => n * (1 + s.streak * 0.06)), 0.06, 'bell', 0.18);
+        else soundFx.playCapture();
+      } else if (v === 'better') word(ar ? `الأحسن كان ${e.text}` : `${e.text} was better`, '#ffe08a', 1.1, s.x, 0);
+      else if (v === 'smart') { word(ar ? `حساب ${e.n} على ${e.n}! +طيارة` : `${e.n} in a row! +jet`, '#7fe9ff', 1.5, 0, -12); soundFx.playMatch(); }
+      else if (v === 'gun') { word(`⚡ ${e.n}`, '#ffd35a', 1.8, s.x, -7); soundFx.tune([440, 660, 880], 0.05, 'marimba', 0.2); p.burst(s.x, 1.5, 0, 24, 9, 0.35, GUN[e.n - 1], 0.7); }
+      else if (v === 'plus') word(`+${e.n}`, '#6dffa8', 1.8);
+      else if (v === 'join') { soundFx.playBeep(700 + Math.random() * 300, 0.05, 'triangle'); p.burst(e.x, 1, e.z, 6, 5, 0.25, BLUE, 0.4); }
+      else if (v === 'crate') { p.burst(e.x, 1.2, e.z, 34, 11, 0.6, e.n === 9 ? IRON : GOLD, 0.8); f.shake = 0.6; soundFx.playExplosion(); if (e.n === 2) word('+✈️', '#fff', 1.6, e.x, e.z); }
+      else if (v === 'boss') { word(ar ? 'الوحش وصل!' : 'The boss is here!', '#ff8a7a', 2, 0, -14); soundFx.playCheck(); }
+      else if (v === 'throw') soundFx.playBeep(140, 0.12, 'sawtooth');
+      else if (v === 'plane') soundFx.scrape(1.1);
+      else if (v === 'bombs') {
+        for (let i = 0; i < 7; i++) p.burst((i % 2 ? 3 : -3) + Math.random() * 2, 1, -10 - i * 8, 16, 14, 1, i % 2 ? FIRE : GOLD, 0.9);
+        f.shake = 2.4;
+        f.flash = 0.7;
+        soundFx.playExplosion();
+      } else if (v === 'bossdown') {
+        p.burst(e.x, 4, e.z, 160, 20, 1.1, GOLD, 1.7);
+        p.burst(e.x, 4, e.z, 60, 13, 1.4, FIRE, 1.2);
+        f.shake = 2.6;
+        f.flash = 0.8;
+        word(ar ? 'وقع الوحش! على البوابة' : 'Boss down! To the gate', '#ffd35a', 1.6, s.x, -2);
+        soundFx.playExplosion();
+        soundFx.tune([523, 659, 784, 1047], 0.09, 'brass', 0.16);
+      }
+    }
+    s.out = [];
+  }
+
+  if (import.meta.env.VITE_TEST) (window as any).__army = { run, newRun, start, setPhase };
+
+  const { ref, pen, ok } = useStage((g, dt) => {
+    const f = fx.current, playing = phaseRef.current === 'play', idle = phaseRef.current === 'ready';
+    let s = run.current;
+    if (playing) {
+      if (mouse.current) s.tx = g.aim(...mouse.current)[0];
+      const k = keys.current, d = (k.has('ArrowRight') || k.has('d') ? 1 : 0) - (k.has('ArrowLeft') || k.has('a') ? 1 : 0);
+      s.tx = Math.max(-HALF + 1, Math.min(HALF - 1, s.tx + d * 17 * dt));
+      const was = s.dist;
+      step(s, dt);
+      f.way += s.dist - was;
+      show(s);
+      if (s.over === 'won') {
+        goOn(s);
+        s = run.current;
+      } else if (s.over === 'lost') {
+        setPhase('over');
+        recordGameStats('crowd_rush', Math.round(s.score), false);
+        setSave((p) => ({ ...p, bestScore: Math.max(p.bestScore, Math.round(s.score)) }));
+      }
+    } else if (idle) f.way += dt * 7;
+    f.noise -= dt;
+    f.shake *= Math.exp(-5 * dt);
+    f.flash = Math.max(0, f.flash - dt * 1.6);
+    f.mix = Math.min(1, f.mix + dt * 0.7);
+
+    const w = world(s.stage), t = g.time, q = () => (Math.random() - 0.5) * f.shake * 0.5, tall = g.aspect < 0.8, a = t * 0.3;
+    const look = { ...mixLook(f.from.look, w.look, f.mix), shadow: [s.x * 0.3, 0, -9, 24] as [number, number, number, number] };
+    g.begin(
+      idle ? [Math.sin(a) * 9, 5, Math.cos(a) * 9] : [s.x * 0.4 + q(), (tall ? 14.5 : 12) + q(), tall ? 14 : 14.5],
+      idle ? [0, 1.2, 0] : [s.x * 0.32, tall ? 0 : 0.5, tall ? -12 : -13], 1, look
+    );
+    g.land({ ...w.land, y: -19, shape: [w.land.shape[0], w.land.shape[1], w.land.shape[2], Math.max(11, w.land.shape[3])], seed: s.stage * 7.3 }, f.way, 78);
+    drawValley(g, w, f.way, s.stage, 8);
+
+    // The bridge
+    const part = 8, first = Math.floor(f.way / part);
+    for (let i = -3; i < 13; i++) {
+      const z = -i * part + (f.way % part), odd = (first + i) % 2;
+      g.add(BOX, 0, -0.5, z, HALF * 2 + 0.6, 1, part, odd ? ROAD : ROAD2);
+      g.add(BOX, 0, 0.02, z, 0.22, 0.04, part * 0.5, EDGE);
+      for (const e of [-1, 1]) {
+        g.add(BOX, e * (HALF + 0.5), 0.2, z, 0.5, 1.4, part, odd ? RED : EDGE);
+        if (odd) g.add(TUBE, e * (HALF - 0.6), -10, z, 1.6, 18, 1.6, STEEL);
+        if (!odd) {
+          g.add(TUBE, e * (HALF + 0.5), 1.9, z, 0.2, 2.4, 0.2, IRON);
+          g.add(BALL, e * (HALF + 0.5), 3.2, z, 0.5, 0.5, 0.5, GOLD, 0.9);
+          g.glow(e * (HALF + 0.5), 3.2, z, 1.1, GOLD, 0.35);
+        }
+      }
+    }
+
+    for (const it of s.items) {
+      const z = s.dist - it.at;
+      if (!it.born || z < -96 || z > 13) continue;
+      if (!it.done || it.doors.length) drawItem(g, it, z, t, s, idle);
+    }
+    if (s.gate) {
+      const z = s.dist - s.gate;
+      drawPortal(g, 0, z, HALF * 2 + 1, 9.5);
+      if (z < -8) g.say(ar ? `المرحلة ${s.stage + 1}` : `Stage ${s.stage + 1}`, 0, 11.6, z, 2.4, '#fff');
+    }
+
+    const plain = s.men.length > 45, pace = playing ? s.speed / 12 : idle ? 0.8 : 0, gun = s.gun >= 6 ? GOLD : IRON;
+    const cheer = s.gate ? 0.6 : 0;
+    if (s.men.length) {
+      for (const m of s.men) soldier(g, m.x, m.z, 0, t * 13 * Math.min(1, pace + 0.25) + m.id * 1.7, m.s * (1.12 + (cheer ? Math.abs(Math.sin(t * 9 + m.id)) * 0.12 : 0)), BLUE, NAVY, gun, plain);
+      // The flag bearer
+      g.add(TUBE, s.x + 0.4, 2.4, 0.5, 0.09, 3.2, 0.09, GOLD, -1);
+      for (let i = 0; i < 5; i++) g.add(BOX, s.x + 0.62 + i * 0.34, 3.5 + Math.sin(t * 8 - i) * 0.07, 0.5 + Math.sin(t * 8 - i) * 0.12, 0.36, 0.95, 0.07, i % 2 ? WHITE : BLUE, 0.15, 0, Math.cos(t * 8 - i) * 0.4);
+    }
+    if (s.gun > 1) for (let i = 0; i < Math.min(6, s.men.length); i++) g.glow(s.men[i].x + 0.15, 1.1, s.men[i].z - 1.2, 0.5 + Math.random() * 0.3, GUN[s.gun - 1], playing && !s.end ? 0.6 : 0);
+
+    for (const b of s.shots) {
+      const c = b.big ? FIRE : GUN[s.gun - 1];
+      if (b.big) {
+        g.add(TUBE, b.x, 1.5, b.z, 0.4, 1.4, 0.4, WHITE, 0, Math.PI / 2);
+        g.add(CONE, b.x, 1.5, b.z - 1, 0.4, 0.6, 0.4, RED, 0, -Math.PI / 2);
+        g.glow(b.x, 1.5, b.z + 1, 1.3, c, 1);
+      } else {
+        g.add(BOX, b.x, 1.15, b.z, 0.13, 0.13, 1.5 + s.gun * 0.15, c, 1, 0, Math.atan2(-b.vx, 62));
+        g.glow(b.x, 1.15, b.z, 0.6, c, 0.5);
+      }
+    }
+
+    const b = s.boss;
+    if (b && b.hp > 0) drawBoss(g, b, t);
+    for (const o of s.zones) {
+      const k = o.t / o.life, rock = Math.max(0, 1 - k);
+      g.add(TUBE, o.x, 0.05, o.z, o.r * 2, 0.06, o.r * 2, RED, 0.35 + 0.35 * Math.sin(o.t * 22));
+      g.add(TUBE, o.x, 0.09, o.z, o.r * 2 * k, 0.06, o.r * 2 * k, GOLD, 0.7);
+      if (b) {
+        const x = o.x + (b.x - o.x) * rock, y = 1 + Math.sin(k * Math.PI) * 11 + rock * 4, z = o.z + (b.z - o.z) * rock;
+        g.add(BALL, x, y, z, 1.7, 1.7, 1.7, IRON, 0, t * 5, t * 4);
+        g.glow(x, y, z, 2.4, FIRE, 0.8);
+      }
+    }
+    if (s.plane < 1.9) {
+      const z = 24 - s.plane * 85;
+      g.body(0, 9, z, 0.05, 0, Math.sin(s.plane * 3) * 0.3, 2.3, () => drawJet(g, WHITE, hex('#3d8bff'), 1));
+      for (const e of [-0.6, 0.6]) g.glow(e, 9, z + 4.6, 2.2, GOLD, 0.9);
+      for (let i = 0; i < 6; i++) if (s.plane > 0.4 && s.plane < 0.95) g.add(TUBE, i % 2 ? 2 : -2, Math.max(0.4, 9 - (s.plane - 0.4) * 17), -12 - i * 7, 0.7, 1.6, 0.7, IRON, 0, 0.6);
+    }
+
+    f.bodies = f.bodies.filter((o) => (o.t += dt) < 1.3);
+    for (const o of f.bodies) {
+      o.vy -= 22 * dt;
+      o.x += o.vx * dt;
+      o.y = Math.max(0.3, o.y + o.vy * dt);
+      o.z += (o.vz + (playing ? s.speed * 0.5 : 0)) * dt;
+      const c = FOES[o.kind];
+      g.body(o.x, o.y, o.z, o.t * 8, o.t * 5, o.t * 3, 1.1 * Math.min(1, (1.3 - o.t) * 3), () => {
+        g.add(BOX, 0, 0, 0, 0.56, 0.9, 0.36, c ? c.body : BLUE);
+        g.add(BALL, 0, 0.75, 0, 0.46, 0.46, 0.46, c ? c.hat : NAVY);
       });
     }
-  };
+    sparks.current.draw(g, dt, 14);
+    if (f.flash > 0) g.glow(s.x, 3, -8, 34, WHITE, f.flash);
+    g.end(0.08);
 
-  const startStage = useCallback((nextStage: number) => {
-    const s = simRef.current;
-    s.stage = nextStage;
-    s.running = true;
-    s.squad = Math.max(4, Math.min(6, 3 + nextStage));
-    s.gunTier = 1;
-    if (nextStage === 1) s.score = 0;
-    s.playerX = 0;
-    s.targetX = 0;
-    s.dist = 0;
-    s.stageLength = 92 + (nextStage - 1) * 18;
-    s.scroll = 0;
-    s.fireTimer = 0;
-    s.grenadeTimer = 1.9;
-    s.rocketTimer = 1.3;
-    s.muzzleFlash = 0;
-    s.muzzleColor = '#38bdf8';
-    s.boomCooldown = 0;
-    s.gateTimer = 0.6;
-    s.enemyTimer = 2.6;
-    s.shake = 0;
-    s.gates = [];
-    s.enemies = [];
-    s.bullets = [];
-    s.grenades = [];
-    s.shockwaves = [];
-    s.particles = [];
-    s.pops = [];
-    s.boss = {
-      active: false,
-      hp: 0,
-      maxHp: 0,
-      z: 0.96,
-      x: 0,
-      dir: 1,
-      hitFlash: 0,
-      minionTimer: 0,
-    };
+    if (!idle) g.say(`${s.squad}`, s.x, 3.4, spread(s.men.length) * 0.2, 1.7, '#fff');
+    f.words = f.words.filter((o) => (o.t += dt) < 2);
+    for (const o of f.words) if (o.t > 0) g.say(o.text, o.x * 0.5, 4.6 + o.t * 1.6, o.z, o.big * Math.min(1, 0.5 + o.t * 4), o.c, (2 - o.t) * 2);
 
-    // Spawn an immediate first pair so action begins on frame 1!
-    spawnGatePair(nextStage);
+    const next = { score: Math.round(s.score), squad: s.squad, gun: s.gun, strikes: s.strikes, way: Math.min(100, Math.round((s.dist / s.length) * 100)), boss: b && b.hp > 0 ? Math.max(1, Math.round((b.hp / b.max) * 100)) : 0 };
+    setHud((h) => (Object.keys(next) as (keyof typeof next)[]).every((k) => h[k] === next[k]) ? h : next);
+  });
 
-    setStage(nextStage);
-    setHudSquad(s.squad);
-    setHudGun(s.gunTier);
-    setHudScore(s.score);
-    setHudProg(0);
-    setHudBoss(null);
-    setPhase('playing');
-    soundFx.playBeep(520, 0.08, 'triangle');
+  function drawItem(g: Stage, it: Item, z: number, t: number, s: Run, idle: boolean) {
+    // Far signs are written a little bigger, so there is time to work them out
+    const far = 1 + Math.max(0, -z - 22) * 0.018, lit = it.hit > 0;
+    if (it.done && z > 1.5) return;
+    if (it.doors.length) {
+      const k = it.doors.length, w = (HALF * 2) / k;
+      // Only the next row can be read, the one behind it after that, never one over the other
+      const near = s.items.find((o) => o.born && !o.done && o.doors.length), read = !it.done && !idle && (it === near || s.dist - near!.at > -16);
+      it.doors.forEach((d, i) => {
+        const x = -HALF + w * (i + 0.5), v = d.live, c = v !== undefined ? (v < 0 ? RED : GREEN) : s.stage < 3 && it.kind === 'doors' ? (d.f(20) > 20 ? GREEN : RED) : DOORS[i];
+        g.add(BOX, x, 3.7, z, w - 0.5, 2.3, 0.4, c, lit && v !== undefined ? 0.7 : 0.12);
+        g.add(BOX, x, 2.45, z, w - 0.3, 0.2, 0.55, WHITE);
+        g.add(BOX, x, 4.95, z, w - 0.3, 0.2, 0.55, WHITE);
+        for (const e of [-1, 1]) g.add(TUBE, x + e * (w / 2 - 0.2), 2.5, z, 0.32, 5, 0.32, WHITE);
+        for (let j = 0; j < 3; j++) g.glow(x + (j - 1) * w * 0.28, 1.2, z, 1.7, c, it.done ? 0.08 : 0.3 + 0.08 * Math.sin(t * 5 + j));
+        if (!read) return;
+        const text = v !== undefined ? `${v < 0 ? '−' : '+'}${Math.abs(v)}` : d.text;
+        g.say(text, x, 3.75, z + 0.3, Math.min(2.1, (w * 1.5) / text.length) * far, '#fff');
+      });
+      if (it.ask && !it.done) {
+        g.add(BOX, 0, 7, z, 12, 2.7, 0.5, IRON);
+        g.add(BOX, 0, 7, z - 0.05, 12.5, 3.2, 0.4, GOLD, -1);
+        if (read) g.say(`${it.ask} = ?`, 0, 7, z + 0.3, 1.9 * far, '#ffe08a');
+      }
+    } else if (it.kind === 'foes') {
+      const c = FOES[it.type], few = it.mob.length > 34;
+      it.mob.forEach((m, i) => soldier(g, it.x + m.x, z + m.z, Math.PI, t * 12 + i * 1.3, c.big * 1.1, lit && i % 3 === 0 ? WHITE : c.body, c.hat, IRON, few));
+      if (!idle && z > -44) g.say(`${mobSize(it)}`, it.x, 3.6 * c.big, z, 1.7 * far, '#ff8f85');
+    } else if (it.kind === 'crate') {
+      const c = lit ? WHITE : [GOLD, BLUE, VIOLET, RED][it.type];
+      if (it.type === 3) {
+        g.add(TUBE, it.x, 1.3, z, 2.1, 2.6, 2.1, c, lit ? 0.5 : 0);
+        for (const y of [0.5, 2.1]) g.add(TUBE, it.x, y, z, 2.25, 0.25, 2.25, IRON);
+      } else {
+        g.add(BOX, it.x, 1.3, z, 2.5, 2.5, 2.5, c, lit ? 0.5 : 0);
+        for (const e of [-1, 1]) g.add(BOX, it.x + e * 0.8, 1.3, z, 0.3, 2.62, 2.62, IRON);
+      }
+      g.glow(it.x, 1.5, z, 3.2, c, 0.25);
+      if (idle || z < -50) return;
+      g.say(PRIZE[it.type], it.x, 4.6 + Math.sin(t * 4) * 0.2, z, 1.7 * far);
+      g.say(`${Math.max(1, Math.ceil(it.hp))}`, it.x, 1.4, z + 1.4, 1.5 * far, '#fff');
+    } else if (it.kind === 'trap') {
+      if (it.type === 0) {
+        const x = sawAt(it);
+        g.add(BOX, 0, 0.04, z, HALF * 2, 0.1, 0.5, IRON);
+        g.add(TUBE, x, 0.9, z, 3.4, 0.16, 3.4, STEEL, -1, Math.PI / 2, 0, t * 9);
+        for (let i = 0; i < 10; i++) {
+          const a = t * 9 + (i * Math.PI) / 5;
+          g.add(CONE, x + Math.cos(a) * 1.75, 0.9 + Math.sin(a) * 1.75, z, 0.6, 0.6, 0.16, RED, 0.3, 0, 0, a - Math.PI / 2);
+        }
+        g.glow(x, 0.3, z, 1.4, GOLD, 0.5);
+      } else if (it.type === 1) {
+        const x = it.x * HALF * 0.5, up = 0.55 + 0.2 * Math.sin(it.t * 3);
+        g.add(BOX, x, 0.06, z, HALF - 0.4, 0.14, 2.8, RED, 0.15);
+        for (let i = 0; i < 5; i++) for (let j = 0; j < 3; j++) g.add(CONE, x + (i - 2) * 1.4, up, z + (j - 1) * 0.9, 0.55, 1.3, 0.55, STEEL, -0.8);
+      } else {
+        const a = hammer(it), x = Math.sin(a) * 8.4, y = 10 - Math.cos(a) * 8.4;
+        for (const e of [-1, 1]) g.add(TUBE, e * (HALF + 0.4), 5, z, 0.6, 10, 0.6, IRON);
+        g.add(BOX, 0, 10, z, HALF * 2 + 2, 0.6, 0.8, IRON);
+        g.add(TUBE, x / 2, (y + 10) / 2, z, 0.3, 8.4, 0.3, STEEL, -1, 0, 0, a);
+        g.add(TUBE, x, y, z, 2.4, 3, 2.4, RED, 0, 0, 0, a + Math.PI / 2);
+        for (const e of [-1, 1]) g.add(TUBE, x + Math.cos(a) * e * 1.4, y + Math.sin(a) * e * 1.4, z, 2.6, 0.4, 2.6, STEEL, -1, 0, 0, a + Math.PI / 2);
+      }
+    } else for (const m of it.mob) {
+      soldier(g, m.x, z + m.z, Math.sin(t * 2 + m.id) * 0.5, t * 3 + m.id, 1.1, GREY, IRON, IRON, true);
+      g.glow(m.x, 2.6 + Math.sin(t * 5 + m.id) * 0.2, z + m.z, 0.4, GREEN, 0.7);
+    }
+  }
+
+  const bomb = useCallback(() => {
+    if (phaseRef.current === 'play') callPlane(run.current);
   }, []);
 
-  const persistBest = useCallback((nextStage: number, nextScore: number, won: boolean) => {
-    setMeta((prev) => {
-      const updated: SavedCrowdMeta = {
-        bestStage: Math.max(prev.bestStage, nextStage),
-        bestScore: Math.max(prev.bestScore, nextScore),
-        resumeStage: nextStage,
-        resumeScore: nextScore,
-      };
-      saveGameState('crowd_rush', updated);
-      return updated;
-    });
-    recordGameStats('crowd_rush', nextScore, won);
-  }, []);
-
-  // Main 60FPS Simulation & 3D-Perspective Renderer
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = sharp(canvas, LOGICAL_W, LOGICAL_H);
-    if (!ctx) return;
-
-    let last = performance.now();
-
-    const loop = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      const s = simRef.current;
-      s.time += dt;
-
-      if (s.running) {
-        s.scroll = (s.scroll + dt * 2.1) % 1;
-        s.dist = Math.min(s.stageLength, s.dist + dt * 5.2);
-
-        // Keyboard steering
-        const kbSpeed = 1.9;
-        if (s.keys.left) s.targetX -= kbSpeed * dt;
-        if (s.keys.right) s.targetX += kbSpeed * dt;
-        s.targetX = Math.max(-0.8, Math.min(0.8, s.targetX));
-        s.playerX += (s.targetX - s.playerX) * Math.min(1, dt * 14);
-
-        // Decay screen shake, muzzle flash & boom audio cooldown
-        s.shake = Math.max(0, s.shake - dt * 28);
-        s.muzzleFlash = Math.max(0, s.muzzleFlash - dt * 9);
-        s.boomCooldown = Math.max(0, s.boomCooldown - dt);
-
-        const wStyle = getWeaponStyle(s.gunTier);
-
-        // Helper for boss defeat when killed by bullets, rockets, or grenades
-        const checkBossDefeated = () => {
-          if (s.boss.active && s.boss.hp <= 0) {
-            s.boss.active = false;
-            s.enemies = [];
-            s.grenades = [];
-            s.score += 250 * s.stage;
-            s.shake = 18;
-            const bp = project(s.boss.x, s.boss.z);
-            addShockwave(bp.sx, bp.sy - 36, 170, '#facc15', 7);
-            addShockwave(bp.sx, bp.sy - 36, 115, '#fb7185', 5);
-            addBurst(bp.sx, bp.sy - 40, '#facc15', 36, 250);
-            addBurst(bp.sx, bp.sy - 40, '#fb7185', 26, 210);
-            soundFx.playExplosion();
-            s.running = false;
-            persistBest(s.stage + 1, s.score, true);
-            setHudScore(s.score);
-            setHudBoss(null);
-            setPhase('won');
-            return true;
-          }
-          return false;
-        };
-
-        // Spawn gates & enemy hordes before boss arrives
-        if (!s.boss.active) {
-          if (s.dist < s.stageLength - 10) {
-            s.gateTimer -= dt;
-            if (s.gateTimer <= 0) {
-              spawnGatePair(s.stage);
-              s.gateTimer = 3.1;
-            }
-            s.enemyTimer -= dt;
-            if (s.enemyTimer <= 0) {
-              spawnHorde(s.stage);
-              s.enemyTimer = Math.max(2.0, 3.6 - s.stage * 0.16);
-            }
-          } else {
-            // Giant Boss marches onto the bridge!
-            const bossHp = 135 + (s.stage - 1) * 110 + Math.round(s.squad * 2.5);
-            s.boss = {
-              active: true,
-              hp: bossHp,
-              maxHp: bossHp,
-              z: 0.94,
-              x: 0,
-              dir: 1,
-              hitFlash: 0,
-              minionTimer: 2.2,
-            };
-            addPop(0, 0.72, ar ? '⚠ وحش ضخم!' : '⚠ BOSS!', '#facc15');
-            soundFx.playCheck();
-          }
-        } else {
-          // Boss movement & minion waves
-          s.boss.z = Math.max(0.24, s.boss.z - dt * 0.055);
-          s.boss.x += s.boss.dir * dt * (0.28 + s.stage * 0.03);
-          if (s.boss.x > 0.45) s.boss.dir = -1;
-          if (s.boss.x < -0.45) s.boss.dir = 1;
-          s.boss.hitFlash = Math.max(0, s.boss.hitFlash - dt * 7);
-
-          s.boss.minionTimer -= dt;
-          if (s.boss.minionTimer <= 0) {
-            spawnHorde(s.stage, 3 + Math.min(4, s.stage));
-            s.boss.minionTimer = Math.max(2.6, 4.2 - s.stage * 0.15);
-          }
-
-          // Boss reaches squad line = heavy clash loss!
-          if (s.boss.z <= 0.08) {
-            s.running = false;
-            soundFx.playGameOver();
-            persistBest(s.stage, s.score, false);
-            setPhase('lost');
-          }
-        }
-
-        // Auto-fire scaled by squad count & 6-tier weapon palette!
-        const fireInterval = Math.max(0.075, 0.23 - s.gunTier * 0.026);
-        s.fireTimer -= dt;
-        if (s.fireTimer <= 0 && s.squad > 0) {
-          s.fireTimer = fireInterval;
-          s.muzzleFlash = 1;
-          s.muzzleColor = wStyle.main;
-          const streams = Math.min(5, s.gunTier === 6 ? 5 : s.gunTier);
-          const dmg = 1 + Math.floor(s.squad / 13) + Math.floor((s.gunTier - 1) * 1.15);
-          for (let i = 0; i < streams; i++) {
-            const offset = streams === 1 ? 0 : (i / (streams - 1) - 0.5) * (s.gunTier >= 5 ? 0.36 : 0.28);
-            const isSideRocket = s.gunTier === 4 && (i === 0 || i === streams - 1);
-            s.bullets.push({
-              x: s.playerX + offset,
-              z: 0.04,
-              vx: offset * (s.gunTier >= 5 ? 0.32 : 0.24),
-              speed: s.gunTier >= 6 ? 1.75 : s.gunTier === 3 || s.gunTier === 5 ? 1.68 : isSideRocket ? 1.25 : 1.48,
-              dmg: isSideRocket ? dmg * 2 : s.gunTier === 6 ? Math.round(dmg * 1.5) : dmg,
-              tier: s.gunTier,
-              kind: isSideRocket ? 'rocket' : wStyle.kind,
-              color: isSideRocket ? '#fb923c' : wStyle.main,
-              glow: isSideRocket ? '#ea580c' : wStyle.glow,
-              aoe: isSideRocket ? 0.22 : undefined,
-              smokeTimer: 0,
-            });
-          }
-          if (s.bullets.length > 130) s.bullets.splice(0, s.bullets.length - 130);
-        }
-
-        // Periodic heavy homing rocket volley at LV4+ (and dual golden rockets at LV6!)
-        if (s.gunTier >= 4 && s.squad > 0) {
-          s.rocketTimer -= dt;
-          if (s.rocketTimer <= 0) {
-            s.rocketTimer = s.gunTier === 6 ? 0.9 : 1.55;
-            const isGold = s.gunTier === 6;
-            const sides = isGold ? [-0.22, 0.22] : [Math.random() < 0.5 ? -0.18 : 0.18];
-            const dmg = 5 + Math.floor(s.squad / 8) + s.gunTier * 2;
-            for (const off of sides) {
-              s.bullets.push({
-                x: s.playerX + off,
-                z: 0.04,
-                vx: 0,
-                speed: 1.18,
-                dmg,
-                tier: s.gunTier,
-                kind: 'rocket',
-                color: isGold ? '#facc15' : '#fb923c',
-                glow: isGold ? '#f59e0b' : '#ea580c',
-                aoe: isGold ? 0.3 : 0.24,
-                smokeTimer: 0,
-              });
-            }
-          }
-        }
-
-        // Auto-lobbing Grenade Bombs at LV3+ (bigger & faster at LV5/LV6!)
-        if (s.gunTier >= 3 && s.squad > 0 && (s.enemies.length > 0 || s.boss.active)) {
-          s.grenadeTimer -= dt;
-          if (s.grenadeTimer <= 0) {
-            s.grenadeTimer = Math.max(1.05, 2.5 - s.gunTier * 0.23);
-            let tx = s.playerX;
-            let tz = 0.58;
-            if (s.boss.active) {
-              tx = s.boss.x;
-              tz = s.boss.z;
-            } else if (s.enemies.length > 0) {
-              const target = s.enemies[Math.floor(Math.random() * Math.min(4, s.enemies.length))];
-              tx = target.x;
-              tz = Math.max(0.28, target.z - 0.06);
-            }
-            const isGold = s.gunTier >= 6;
-            s.grenades.push({
-              startX: s.playerX,
-              startZ: 0.04,
-              targetX: tx,
-              targetZ: tz,
-              t: 0,
-              duration: 0.58,
-              dmg: 6 + s.gunTier * 3 + Math.floor(s.squad / 7),
-              aoe: isGold ? 0.36 : s.gunTier >= 5 ? 0.31 : 0.26,
-              color: isGold ? '#facc15' : s.gunTier >= 5 ? '#c084fc' : '#f97316',
-            });
-          }
-        }
-
-        // Update parabolic grenades
-        for (let i = s.grenades.length - 1; i >= 0; i--) {
-          const gr = s.grenades[i];
-          gr.t += dt / gr.duration;
-          if (gr.t >= 1) {
-            triggerBlast(gr.targetX, gr.targetZ, gr.aoe, gr.dmg, s.gunTier >= 6);
-            s.grenades.splice(i, 1);
-            if (checkBossDefeated()) break;
-          }
-        }
-
-        // Update bullets & check collisions with enemies, boss, and shootable gates!
-        for (let i = s.bullets.length - 1; i >= 0; i--) {
-          const b = s.bullets[i];
-          b.z += dt * b.speed;
-          b.x += b.vx * dt;
-
-          // Gentle homing curve for rockets
-          if (b.kind === 'rocket') {
-            if (s.boss.active) {
-              b.x += (s.boss.x - b.x) * dt * 2.2;
-            } else if (s.enemies.length > 0) {
-              let nearest = s.enemies[0];
-              let bestDist = Math.abs(nearest.z - b.z) + Math.abs(nearest.x - b.x);
-              for (let k = 1; k < s.enemies.length; k++) {
-                const cand = s.enemies[k];
-                if (cand.z < b.z - 0.05) continue;
-                const d = Math.abs(cand.z - b.z) + Math.abs(cand.x - b.x);
-                if (d < bestDist) {
-                  bestDist = d;
-                  nearest = cand;
-                }
-              }
-              if (nearest.z >= b.z - 0.05) b.x += (nearest.x - b.x) * dt * 2.0;
-            }
-            b.smokeTimer = (b.smokeTimer ?? 0) - dt;
-            if (b.smokeTimer <= 0) {
-              b.smokeTimer = 0.032;
-              const rp = project(b.x, b.z);
-              s.particles.push({
-                x: rp.sx + (Math.random() - 0.5) * 4,
-                y: rp.sy - 6 * rp.sc,
-                vx: (Math.random() - 0.5) * 16,
-                vy: 14 + Math.random() * 16,
-                life: 0.28,
-                maxLife: 0.28,
-                color: b.tier >= 6 ? 'rgba(253,224,71,0.75)' : 'rgba(203,213,225,0.58)',
-                size: Math.max(2.5, 5.5 * rp.sc),
-                gravity: -30,
-              });
-            }
-          }
-
-          if (b.z > 1.06) {
-            s.bullets.splice(i, 1);
-            continue;
-          }
-
-          let hit = false;
-
-          // Shootable math gates (shoot red gates to turn them positive!)
-          for (const g of s.gates) {
-            if (!g.triggered && g.shootable && Math.abs(b.z - g.z) < 0.055) {
-              const onSide = g.side === -1 ? b.x < 0 : b.x >= 0;
-              if (onSide) {
-                g.hitFlash = 1;
-                const step = b.kind === 'rocket' ? 2 : 1;
-                if (g.op === 'sub') {
-                  g.val -= step;
-                  if (g.val <= 0) {
-                    g.op = 'add';
-                    g.val = 1;
-                    soundFx.playBeep(760, 0.04, 'triangle');
-                  }
-                } else if (g.op === 'add') {
-                  g.val += step;
-                }
-                const pt = project(g.side * 0.48, g.z);
-                addBurst(pt.sx, pt.sy - 14, g.op === 'add' ? '#4ade80' : b.color, 4, 85);
-                hit = true;
-                break;
-              }
-            }
-          }
-          if (hit) {
-            s.bullets.splice(i, 1);
-            continue;
-          }
-
-          // Boss hit
-          if (s.boss.active && Math.abs(b.z - s.boss.z) < 0.095 && Math.abs(b.x - s.boss.x) < 0.42) {
-            if (b.kind === 'rocket') {
-              triggerBlast(b.x, s.boss.z, b.aoe ?? 0.25, b.dmg, b.tier >= 6);
-            } else {
-              s.boss.hp -= b.dmg;
-              s.boss.hitFlash = 1;
-              const pt = project(b.x, s.boss.z);
-              addBurst(pt.sx, pt.sy - 36, b.color, b.kind === 'gold' ? 6 : 4, 125);
-              s.score += b.dmg * 2;
-            }
-            hit = true;
-            if (checkBossDefeated()) {
-              s.bullets.splice(i, 1);
-              break;
-            }
-          }
-          if (hit) {
-            s.bullets.splice(i, 1);
-            continue;
-          }
-
-          // Enemy hit
-          for (let j = s.enemies.length - 1; j >= 0; j--) {
-            const e = s.enemies[j];
-            if (Math.abs(b.z - e.z) < 0.065 && Math.abs(b.x - e.x) < (e.kind === 'brute' ? 0.17 : 0.12)) {
-              hit = true;
-              if (b.kind === 'rocket') {
-                triggerBlast(b.x, e.z, b.aoe ?? 0.24, b.dmg, b.tier >= 6);
-              } else {
-                e.hp -= b.dmg;
-                e.hitFlash = 1;
-                const pt = project(e.x, e.z);
-                addBurst(pt.sx, pt.sy - 12, b.color, b.kind === 'gold' ? 6 : 4, 105);
-                if (e.hp <= 0) {
-                  s.enemies.splice(j, 1);
-                  s.score += e.kind === 'brute' ? 35 : 10;
-                  addBurst(pt.sx, pt.sy - 10, b.kind === 'gold' ? '#facc15' : '#f43f5e', 9, 135);
-                  soundFx.playBeep(260 + Math.random() * 90, 0.025, 'square');
-                }
-              }
-              break;
-            }
-          }
-          if (hit) s.bullets.splice(i, 1);
-        }
-
-        // Move gates & apply when player crosses them
-        for (let i = s.gates.length - 1; i >= 0; i--) {
-          const g = s.gates[i];
-          g.z -= dt * 0.28;
-          g.hitFlash = Math.max(0, g.hitFlash - dt * 6);
-
-          if (!g.triggered && g.z <= 0.05) {
-            const onSide = g.side === -1 ? s.playerX < 0 : s.playerX >= 0;
-            if (onSide) {
-              g.triggered = true;
-              // Disable sibling gate on the same row so player gets 1 clean choice
-              for (const og of s.gates) {
-                if (og.id !== g.id && Math.abs(og.z - g.z) < 0.08) og.triggered = true;
-              }
-              const before = s.squad;
-              const pp = project(s.playerX, 0.04);
-              if (g.op === 'add') {
-                s.squad += g.val;
-                addPop(s.playerX, 0.1, `+${g.val}`, '#4ade80');
-                addShockwave(pp.sx, pp.sy - 12, 58, '#4ade80', 3.5);
-                soundFx.playMatch();
-              } else if (g.op === 'mul') {
-                s.squad = Math.min(999, s.squad * g.val);
-                addPop(s.playerX, 0.1, `×${g.val}!`, '#38bdf8');
-                addShockwave(pp.sx, pp.sy - 12, 74, '#38bdf8', 4.5);
-                soundFx.playMatch();
-              } else if (g.op === 'salvo') {
-                // Fire a sweeping fan of 7 explosive rockets across the whole bridge!
-                const dmg = 8 + s.gunTier * 3 + Math.floor(s.squad / 6);
-                for (let k = 0; k < 7; k++) {
-                  const spread = (k / 6 - 0.5) * 1.4;
-                  s.bullets.push({
-                    x: s.playerX + spread * 0.15,
-                    z: 0.06,
-                    vx: spread * 0.55,
-                    speed: 1.25 + (k % 2) * 0.12,
-                    dmg,
-                    tier: Math.max(4, s.gunTier),
-                    kind: 'rocket',
-                    color: s.gunTier >= 6 ? '#facc15' : '#fb923c',
-                    glow: s.gunTier >= 6 ? '#f59e0b' : '#ea580c',
-                    aoe: 0.28,
-                    smokeTimer: 0,
-                  });
-                }
-                addPop(s.playerX, 0.12, ar ? '🚀 صواريخ!' : '🚀 SALVO!', '#fb923c');
-                addShockwave(pp.sx, pp.sy - 12, 92, '#fb923c', 5);
-                s.shake = 6;
-                soundFx.playBeep(680, 0.1, 'triangle');
-              } else if (g.op === 'gun') {
-                s.gunTier = Math.min(6, s.gunTier + g.val);
-                const ws = getWeaponStyle(s.gunTier);
-                addPop(
-                  s.playerX,
-                  0.12,
-                  s.gunTier === 6 ? (ar ? '👑 دهبي!' : '👑 GOLD!') : `LV${s.gunTier} ${ar ? ws.labelAr : ws.labelEn}!`,
-                  ws.main
-                );
-                addShockwave(pp.sx, pp.sy - 14, s.gunTier === 6 ? 110 : 76, ws.main, s.gunTier === 6 ? 6 : 4);
-                addBurst(pp.sx, pp.sy - 14, ws.main, s.gunTier === 6 ? 26 : 16, 180);
-                soundFx.playMatch();
-              } else if (g.op === 'sub') {
-                s.squad = Math.max(0, s.squad - g.val);
-                addPop(s.playerX, 0.1, `-${g.val}`, '#fb7185');
-                s.shake = 7;
-                soundFx.playCapture();
-              } else if (g.op === 'div') {
-                s.squad = Math.max(0, Math.floor(s.squad / g.val));
-                addPop(s.playerX, 0.1, `÷${g.val}`, '#fb7185');
-                s.shake = 9;
-                soundFx.playCapture();
-              }
-              if (s.squad > before) s.score += (s.squad - before) * 5;
-              addBurst(pp.sx, pp.sy - 14, isGatePositive(g) ? getWeaponStyle(s.gunTier).main : '#fb7185', 14, 150);
-
-              if (s.squad <= 0) {
-                s.running = false;
-                soundFx.playGameOver();
-                persistBest(s.stage, s.score, false);
-                setPhase('lost');
-              }
-            }
-          }
-
-          if (g.z < -0.14) s.gates.splice(i, 1);
-        }
-
-        // Move enemies & clash with squad!
-        for (let i = s.enemies.length - 1; i >= 0; i--) {
-          const e = s.enemies[i];
-          e.z -= dt * e.speed;
-          e.hitFlash = Math.max(0, e.hitFlash - dt * 8);
-
-          // Gentle funneling toward player as they get close
-          if (e.z < 0.38) {
-            e.x += (s.playerX - e.x) * dt * 1.4;
-          }
-
-          if (e.z <= 0.05) {
-            const dist = Math.abs(e.x - s.playerX);
-            if (dist < 0.45) {
-              const loss = e.kind === 'brute' ? 3 : 1;
-              s.squad = Math.max(0, s.squad - loss);
-              s.shake = Math.min(12, s.shake + 4);
-              const pt = project(e.x, 0.04);
-              addBurst(pt.sx, pt.sy - 10, '#fb7185', 8, 120);
-              soundFx.playBeep(170, 0.04, 'sawtooth');
-            }
-            s.enemies.splice(i, 1);
-            if (s.squad <= 0) {
-              s.running = false;
-              soundFx.playGameOver();
-              persistBest(s.stage, s.score, false);
-              setPhase('lost');
-              break;
-            }
-          }
-        }
-
-        // Sync HUD ~10x/sec (keeps React ultra-light!)
-        s.hudTimer -= dt;
-        if (s.hudTimer <= 0) {
-          s.hudTimer = 0.09;
-          setHudSquad(s.squad);
-          setHudGun(s.gunTier);
-          setHudScore(s.score);
-          setHudProg(Math.min(100, Math.round((s.dist / s.stageLength) * 100)));
-          setHudBoss(s.boss.active ? { hp: Math.max(0, s.boss.hp), maxHp: s.boss.maxHp } : null);
-        }
-      }
-
-      // Shockwaves, particles & floating texts update even during end burst!
-      for (let i = s.shockwaves.length - 1; i >= 0; i--) {
-        const sw = s.shockwaves[i];
-        sw.life -= dt;
-        const p = 1 - Math.max(0, sw.life / sw.maxLife);
-        sw.r = 6 + p * sw.maxR;
-        if (sw.life <= 0) s.shockwaves.splice(i, 1);
-      }
-      for (let i = s.particles.length - 1; i >= 0; i--) {
-        const p = s.particles[i];
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.vy += (p.gravity ?? 320) * dt;
-        p.life -= dt;
-        if (p.life <= 0) s.particles.splice(i, 1);
-      }
-      for (let i = s.pops.length - 1; i >= 0; i--) {
-        const pop = s.pops[i];
-        pop.y -= 48 * dt;
-        pop.life -= dt;
-        if (pop.life <= 0) s.pops.splice(i, 1);
-      }
-
-      // === RENDER ===
-      ctx.save();
-      if (s.shake > 0.2) {
-        ctx.translate((Math.random() - 0.5) * s.shake, (Math.random() - 0.5) * s.shake);
-      }
-
-      // Vibrant sunlit 3D sky backdrop
-      const sky = ctx.createLinearGradient(0, 0, 0, HORIZON_Y + 40);
-      sky.addColorStop(0, '#0f172a');
-      sky.addColorStop(0.58, '#1e3a5f');
-      sky.addColorStop(1, '#38bdf8');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
-
-      // Subtle glowing horizon sun
-      const sun = ctx.createRadialGradient(LOGICAL_W / 2, HORIZON_Y, 8, LOGICAL_W / 2, HORIZON_Y, 120);
-      sun.addColorStop(0, 'rgba(254,240,138,0.8)');
-      sun.addColorStop(0.35, 'rgba(56,189,248,0.28)');
-      sun.addColorStop(1, 'rgba(56,189,248,0)');
-      ctx.fillStyle = sun;
-      ctx.fillRect(0, 0, LOGICAL_W, HORIZON_Y + 110);
-
-      // Void side abyss below horizon
-      ctx.fillStyle = '#09111f';
-      ctx.fillRect(0, HORIZON_Y, LOGICAL_W, LOGICAL_H - HORIZON_Y);
-
-      // 3D Bridge Deck
-      const pBL = project(-1, 0);
-      const pBR = project(1, 0);
-      const pTL = project(-1, 1);
-      const pTR = project(1, 1);
-      const deckGrad = ctx.createLinearGradient(0, HORIZON_Y, 0, LOGICAL_H);
-      deckGrad.addColorStop(0, '#334155');
-      deckGrad.addColorStop(0.45, '#475569');
-      deckGrad.addColorStop(1, '#1e293b');
-      ctx.fillStyle = deckGrad;
-      ctx.beginPath();
-      ctx.moveTo(pTL.sx, pTL.sy);
-      ctx.lineTo(pTR.sx, pTR.sy);
-      ctx.lineTo(LOGICAL_W, LOGICAL_H);
-      ctx.lineTo(0, LOGICAL_H);
-      ctx.closePath();
-      ctx.fill();
-
-      // Side curb rails
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(pTL.sx, pTL.sy);
-      ctx.lineTo(pBL.sx - 28, LOGICAL_H);
-      ctx.moveTo(pTR.sx, pTR.sy);
-      ctx.lineTo(pBR.sx + 28, LOGICAL_H);
-      ctx.stroke();
-
-      // Scrolling center dashes
-      for (let i = 0; i < 9; i++) {
-        const z1 = ((i + (1 - s.scroll)) / 9);
-        const z2 = Math.max(0, z1 - 0.055);
-        const a = project(0, z1);
-        const b = project(0, z2);
-        ctx.strokeStyle = 'rgba(255,255,255,0.28)';
-        ctx.lineWidth = Math.max(1.5, 4.5 * a.sc);
-        ctx.beginPath();
-        ctx.moveTo(a.sx, a.sy);
-        ctx.lineTo(b.sx, b.sy);
-        ctx.stroke();
-      }
-
-      // Draw Math Gates back-to-front
-      const sortedGates = [...s.gates].filter((g) => !g.triggered).sort((a, b) => b.z - a.z);
-      for (const g of sortedGates) {
-        const L = project(g.side === -1 ? -0.96 : 0.03, g.z);
-        const R = project(g.side === -1 ? -0.03 : 0.96, g.z);
-        const w = R.sx - L.sx;
-        const h = Math.max(18, 66 * L.sc);
-        const pos = isGatePositive(g);
-        const isGun = g.op === 'gun';
-        const isSalvo = g.op === 'salvo';
-
-        ctx.save();
-        // Translucent glowing barrier panel
-        ctx.fillStyle = g.hitFlash > 0.2
-          ? 'rgba(255,255,255,0.85)'
-          : isSalvo
-            ? 'rgba(249,115,22,0.48)'
-            : isGun
-              ? 'rgba(250,204,21,0.44)'
-              : pos
-                ? 'rgba(34,197,94,0.38)'
-                : 'rgba(239,68,68,0.42)';
-        ctx.strokeStyle = isSalvo ? '#fb923c' : isGun ? '#fde047' : pos ? '#4ade80' : '#fb7185';
-        ctx.lineWidth = Math.max(1.5, 3 * L.sc);
-        ctx.beginPath();
-        ctx.roundRect(L.sx, L.sy - h, w, h, Math.max(4, 10 * L.sc));
-        ctx.fill();
-        ctx.stroke();
-
-        // Top gloss bar
-        ctx.fillStyle = 'rgba(255,255,255,0.3)';
-        ctx.fillRect(L.sx + 4, L.sy - h + 3, Math.max(0, w - 8), Math.max(2, h * 0.2));
-
-        // Crisp big math label
-        ctx.fillStyle = '#ffffff';
-        ctx.shadowColor = 'rgba(0,0,0,0.85)';
-        ctx.shadowBlur = 4;
-        ctx.font = `900 ${Math.max(10, Math.round(28 * L.sc))}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(formatGateLabel(g), L.sx + w / 2, L.sy - h * 0.5);
-        ctx.restore();
-      }
-
-      // Draw Giant Boss
-      if (s.boss.active) {
-        const bp = project(s.boss.x, s.boss.z);
-        const br = 44 * bp.sc;
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.45)';
-        ctx.beginPath();
-        ctx.ellipse(bp.sx, bp.sy + 4, br * 1.15, br * 0.36, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Bobbing stomp
-        const bob = Math.abs(Math.sin(s.time * 6)) * 8 * bp.sc;
-        const bodyCol = s.boss.hitFlash > 0.2 ? '#ffffff' : '#be123c';
-        ctx.fillStyle = bodyCol;
-        ctx.beginPath();
-        ctx.roundRect(bp.sx - br, bp.sy - br * 2.1 - bob, br * 2, br * 2, br * 0.55);
-        ctx.fill();
-        ctx.strokeStyle = '#fda4af';
-        ctx.lineWidth = Math.max(2, 3.5 * bp.sc);
-        ctx.stroke();
-
-        // Horns
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.moveTo(bp.sx - br * 0.65, bp.sy - br * 1.95 - bob);
-        ctx.lineTo(bp.sx - br * 1.05, bp.sy - br * 2.6 - bob);
-        ctx.lineTo(bp.sx - br * 0.25, bp.sy - br * 2.05 - bob);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(bp.sx + br * 0.65, bp.sy - br * 1.95 - bob);
-        ctx.lineTo(bp.sx + br * 1.05, bp.sy - br * 2.6 - bob);
-        ctx.lineTo(bp.sx + br * 0.25, bp.sy - br * 2.05 - bob);
-        ctx.fill();
-
-        // Glowing angry eyes
-        ctx.fillStyle = '#fde047';
-        ctx.beginPath();
-        ctx.arc(bp.sx - br * 0.35, bp.sy - br * 1.3 - bob, br * 0.18, 0, Math.PI * 2);
-        ctx.arc(bp.sx + br * 0.35, bp.sy - br * 1.3 - bob, br * 0.18, 0, Math.PI * 2);
-        ctx.fill();
-
-        // HP bar directly over Boss
-        const bw = br * 2.2;
-        const bh = Math.max(6, 10 * bp.sc);
-        ctx.fillStyle = 'rgba(0,0,0,0.65)';
-        ctx.fillRect(bp.sx - bw / 2, bp.sy - br * 2.95 - bob, bw, bh);
-        ctx.fillStyle = '#facc15';
-        ctx.fillRect(
-          bp.sx - bw / 2,
-          bp.sy - br * 2.95 - bob,
-          bw * Math.max(0, s.boss.hp / s.boss.maxHp),
-          bh
-        );
-      }
-
-      // Draw Enemies back-to-front
-      const sortedEnemies = [...s.enemies].sort((a, b) => b.z - a.z);
-      for (const e of sortedEnemies) {
-        const ep = project(e.x, e.z);
-        const rad = (e.kind === 'brute' ? 14 : 9.5) * ep.sc;
-        const bob = Math.abs(Math.sin(s.time * 12 + e.id)) * 4 * ep.sc;
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.36)';
-        ctx.beginPath();
-        ctx.ellipse(ep.sx, ep.sy + 2, rad * 0.9, rad * 0.38, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Body
-        ctx.fillStyle = e.hitFlash > 0.2 ? '#ffffff' : e.kind === 'brute' ? '#9f1239' : '#ef4444';
-        ctx.beginPath();
-        ctx.arc(ep.sx, ep.sy - rad - bob, rad, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fecaca';
-        ctx.lineWidth = Math.max(1, 1.5 * ep.sc);
-        ctx.stroke();
-        // Eyes
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(ep.sx - rad * 0.3, ep.sy - rad * 1.15 - bob, rad * 0.16, 0, Math.PI * 2);
-        ctx.arc(ep.sx + rad * 0.3, ep.sy - rad * 1.15 - bob, rad * 0.16, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Draw Projectiles (bolts, glowing lasers, homing rockets with flames, golden star cannons!)
-      for (const b of s.bullets) {
-        const bp = project(b.x, b.z);
-        const tail = project(b.x - b.vx * 0.04, Math.max(0.02, b.z - 0.065));
-        const sc = bp.sc;
-
-        ctx.save();
-        if (b.kind === 'rocket') {
-          // Flickering exhaust flame
-          const rLen = Math.max(10, 22 * sc);
-          const rWid = Math.max(4, 7 * sc);
-          const flame = (0.7 + Math.random() * 0.5) * rLen * 0.7;
-          ctx.fillStyle = b.tier >= 6 ? '#fef08a' : '#f97316';
-          ctx.shadowColor = b.glow;
-          ctx.shadowBlur = 12;
-          ctx.beginPath();
-          ctx.moveTo(bp.sx - rWid * 0.55, bp.sy - 10 * sc + rLen * 0.4);
-          ctx.lineTo(bp.sx, bp.sy - 10 * sc + rLen * 0.4 + flame);
-          ctx.lineTo(bp.sx + rWid * 0.55, bp.sy - 10 * sc + rLen * 0.4);
-          ctx.closePath();
-          ctx.fill();
-
-          // Fins
-          ctx.fillStyle = b.tier >= 6 ? '#d97706' : '#dc2626';
-          ctx.beginPath();
-          ctx.moveTo(bp.sx - rWid * 1.15, bp.sy - 10 * sc + rLen * 0.45);
-          ctx.lineTo(bp.sx, bp.sy - 10 * sc + rLen * 0.05);
-          ctx.lineTo(bp.sx + rWid * 1.15, bp.sy - 10 * sc + rLen * 0.45);
-          ctx.closePath();
-          ctx.fill();
-
-          // Rocket body + bright nose cone
-          ctx.fillStyle = b.tier >= 6 ? '#facc15' : '#f8fafc';
-          ctx.beginPath();
-          ctx.roundRect(bp.sx - rWid * 0.55, bp.sy - 10 * sc - rLen * 0.35, rWid * 1.1, rLen * 0.8, 3);
-          ctx.fill();
-          ctx.fillStyle = b.tier >= 6 ? '#ffffff' : '#ef4444';
-          ctx.beginPath();
-          ctx.arc(bp.sx, bp.sy - 10 * sc - rLen * 0.35, rWid * 0.58, Math.PI, 0);
-          ctx.fill();
-        } else if (b.kind === 'gold') {
-          // Radiant golden energy trail + blazing diamond star bolt!
-          ctx.strokeStyle = 'rgba(250,204,21,0.55)';
-          ctx.lineWidth = Math.max(3, 8 * sc);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(tail.sx, tail.sy - 10 * tail.sc);
-          ctx.lineTo(bp.sx, bp.sy - 10 * sc);
-          ctx.stroke();
-
-          ctx.shadowColor = '#facc15';
-          ctx.shadowBlur = 14;
-          const dr = Math.max(5, 11 * sc);
-          ctx.fillStyle = '#facc15';
-          ctx.beginPath();
-          ctx.moveTo(bp.sx, bp.sy - 10 * sc - dr * 1.45);
-          ctx.lineTo(bp.sx + dr * 0.72, bp.sy - 10 * sc);
-          ctx.lineTo(bp.sx, bp.sy - 10 * sc + dr * 0.9);
-          ctx.lineTo(bp.sx - dr * 0.72, bp.sy - 10 * sc);
-          ctx.closePath();
-          ctx.fill();
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(bp.sx, bp.sy - 10 * sc - dr * 0.15, dr * 0.35, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (b.kind === 'laser') {
-          // High-speed glowing laser streak
-          ctx.shadowColor = b.glow;
-          ctx.shadowBlur = 11;
-          ctx.strokeStyle = b.color;
-          ctx.lineWidth = Math.max(3, 6.5 * sc);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(tail.sx, tail.sy - 10 * tail.sc);
-          ctx.lineTo(bp.sx, bp.sy - 10 * sc);
-          ctx.stroke();
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = Math.max(1.2, 2.5 * sc);
-          ctx.beginPath();
-          ctx.moveTo((tail.sx + bp.sx) * 0.5, (tail.sy + bp.sy) * 0.5 - 10 * sc);
-          ctx.lineTo(bp.sx, bp.sy - 10 * sc);
-          ctx.stroke();
-        } else {
-          // Tapered plasma/pulse bolt with crisp white core
-          ctx.strokeStyle = b.glow;
-          ctx.globalAlpha = 0.45;
-          ctx.lineWidth = Math.max(2, 5 * sc);
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(tail.sx, tail.sy - 10 * tail.sc);
-          ctx.lineTo(bp.sx, bp.sy - 10 * sc);
-          ctx.stroke();
-          ctx.globalAlpha = 1;
-
-          const r = Math.max(2.6, (4.2 + b.tier * 0.75) * sc);
-          ctx.fillStyle = b.color;
-          ctx.shadowColor = b.glow;
-          ctx.shadowBlur = 10;
-          ctx.beginPath();
-          ctx.ellipse(bp.sx, bp.sy - 10 * sc, r * 0.72, r * 1.85, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(bp.sx, bp.sy - 11.5 * sc, r * 0.35, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // Draw Parabolic Lobbing Grenades (with ground landing shadow & lit spark fuse!)
-      for (const gr of s.grenades) {
-        const wx = gr.startX + (gr.targetX - gr.startX) * gr.t;
-        const wz = gr.startZ + (gr.targetZ - gr.startZ) * gr.t;
-        const gp = project(wx, wz);
-        const arcH = Math.sin(gr.t * Math.PI) * 115;
-        const targetPt = project(gr.targetX, gr.targetZ);
-
-        // Landing danger ring
-        ctx.save();
-        ctx.strokeStyle = gr.color;
-        ctx.globalAlpha = 0.4 + gr.t * 0.4;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.ellipse(targetPt.sx, targetPt.sy, 22 * targetPt.sc, 9 * targetPt.sc, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-
-        // Ground shadow under flying grenade
-        ctx.fillStyle = 'rgba(0,0,0,0.35)';
-        ctx.beginPath();
-        ctx.ellipse(gp.sx, gp.sy + 2, 7 * gp.sc, 3 * gp.sc, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Bomb body
-        const gx = gp.sx;
-        const gy = gp.sy - 10 - arcH;
-        ctx.fillStyle = '#1e293b';
-        ctx.strokeStyle = gr.color;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(gx, gy, Math.max(5.5, 8.5 * gp.sc), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        // Flashing fuse spark
-        ctx.fillStyle = Math.random() < 0.5 ? '#ffffff' : '#facc15';
-        ctx.beginPath();
-        ctx.arc(gx + 3, gy - 7, 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Draw Hero Squad (up to 42 sculpted running soldiers with weapon-tier colors & LV6 golden halo!)
-      const visible = Math.min(42, s.squad);
-      const sqCenter = project(s.playerX, 0.02);
-      const activeW = getWeaponStyle(s.gunTier);
-
-      // Radiant golden aura ring beneath the squad when hitting LV6 Golden Cannon!
-      if (s.gunTier >= 6 && s.squad > 0) {
-        ctx.save();
-        const aura = ctx.createRadialGradient(sqCenter.sx, sqCenter.sy - 6, 8, sqCenter.sx, sqCenter.sy - 6, 68);
-        aura.addColorStop(0, 'rgba(250,204,21,0.55)');
-        aura.addColorStop(0.55, 'rgba(245,158,11,0.2)');
-        aura.addColorStop(1, 'rgba(245,158,11,0)');
-        ctx.fillStyle = aura;
-        ctx.beginPath();
-        ctx.ellipse(sqCenter.sx, sqCenter.sy - 4, 72, 28, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = 'rgba(254,240,138,0.85)';
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([8, 6]);
-        ctx.lineDashOffset = -s.time * 40;
-        ctx.beginPath();
-        ctx.ellipse(sqCenter.sx, sqCenter.sy - 2, 54, 20, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Muzzle flash glow in front of squad on volley
-      if (s.muzzleFlash > 0.05 && s.squad > 0) {
-        ctx.save();
-        ctx.globalAlpha = s.muzzleFlash * 0.65;
-        const mf = ctx.createRadialGradient(sqCenter.sx, sqCenter.sy - 26, 2, sqCenter.sx, sqCenter.sy - 26, 36);
-        mf.addColorStop(0, '#ffffff');
-        mf.addColorStop(0.45, s.muzzleColor);
-        mf.addColorStop(1, 'rgba(255,255,255,0)');
-        ctx.fillStyle = mf;
-        ctx.beginPath();
-        ctx.arc(sqCenter.sx, sqCenter.sy - 26, 36, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      for (let i = visible - 1; i >= 0; i--) {
-        const ring = i === 0 ? 0 : Math.floor((Math.sqrt(i * 4 + 1) - 1) / 2) + 1;
-        const angle = i * 2.39996;
-        const spread = ring * 13;
-        const sx = sqCenter.sx + Math.cos(angle) * spread * 1.15;
-        const sy = sqCenter.sy + Math.sin(angle) * spread * 0.42;
-        const bob = Math.abs(Math.sin(s.time * 14 + i * 0.7)) * 4;
-        // Shadow
-        ctx.fillStyle = 'rgba(0,0,0,0.4)';
-        ctx.beginPath();
-        ctx.ellipse(sx, sy + 2, 8, 3.2, 0, 0, Math.PI * 2);
-        ctx.fill();
-        // Soldier body & glossy helmet (golden trim at LV6!)
-        ctx.fillStyle = i === 0 || s.gunTier >= 6 ? '#facc15' : '#38bdf8';
-        ctx.beginPath();
-        ctx.arc(sx, sy - 10 - bob, i === 0 ? 9.5 : 7.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = s.gunTier >= 6 ? '#fffbeb' : '#e0f2fe';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-        // Visor highlight
-        ctx.fillStyle = '#0f172a';
-        ctx.fillRect(sx - 4, sy - 13 - bob, 8, 3);
-        // Upgraded blaster barrel colored by weapon tier!
-        ctx.fillStyle = activeW.main;
-        ctx.fillRect(sx + 4.5, sy - 14 - bob, s.gunTier >= 4 ? 5 : 4, s.gunTier >= 4 ? 8 : 6);
-      }
-
-      // Bold Squad Count Pill directly over the squad!
-      if (s.squad > 0) {
-        const py = sqCenter.sy - 46;
-        ctx.fillStyle = s.gunTier >= 6 ? '#ca8a04' : '#0284c7';
-        ctx.strokeStyle = s.gunTier >= 6 ? '#fef08a' : '#e0f2fe';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(sqCenter.sx - 28, py - 14, 56, 26, 13);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '900 15px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(s.squad), sqCenter.sx, py - 1);
-      }
-
-      // Shockwave rings
-      for (const sw of s.shockwaves) {
-        const alpha = Math.max(0, sw.life / sw.maxLife);
-        ctx.save();
-        ctx.globalAlpha = alpha * 0.9;
-        ctx.strokeStyle = sw.color;
-        ctx.lineWidth = sw.lineWidth * alpha;
-        ctx.beginPath();
-        ctx.ellipse(sw.x, sw.y, sw.r, sw.r * 0.56, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Particles
-      for (const p of s.particles) {
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-
-      // Floating Popups
-      for (const pop of s.pops) {
-        ctx.globalAlpha = Math.max(0, pop.life / pop.maxLife);
-        ctx.font = '900 22px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.strokeStyle = 'rgba(0,0,0,0.85)';
-        ctx.lineWidth = 4;
-        ctx.strokeText(pop.text, pop.x, pop.y);
-        ctx.fillStyle = pop.color;
-        ctx.fillText(pop.text, pop.x, pop.y);
-      }
-      ctx.globalAlpha = 1;
-
-      ctx.restore();
-      rafRef.current = requestAnimationFrame(loop);
-    };
-
-    rafRef.current = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [ar, persistBest]);
-
-  // Keyboard bindings
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') simRef.current.keys.left = true;
-      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') simRef.current.keys.right = true;
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (k.startsWith('Arrow') || k === ' ') e.preventDefault();
+      if (e.repeat) return;
+      keys.current.add(k);
+      if (/^(Arrow|[ad]$)/.test(k)) mouse.current = null;
+      if (k === 'b' || k === ' ') bomb();
+      if (k === 'p') setPhase((p) => (p === 'play' ? 'pause' : p === 'pause' ? 'play' : p));
     };
-    const up = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') simRef.current.keys.left = false;
-      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') simRef.current.keys.right = false;
+    const up = (e: KeyboardEvent) => keys.current.delete(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+    const hide = () => {
+      keys.current.clear();
+      if (document.hidden) setPhase((p) => (p === 'play' ? 'pause' : p));
     };
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
+    document.addEventListener('visibilitychange', hide);
     return () => {
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
+      document.removeEventListener('visibilitychange', hide);
     };
-  }, []);
+  }, [bomb]);
 
-  const steerFromClientX = (clientX: number) => {
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const norm = (clientX - rect.left) / rect.width; // 0..1
-    simRef.current.targetX = Math.max(-0.8, Math.min(0.8, (norm - 0.5) * 2.0));
-  };
+  useEffect(() => {
+    soundFx.music(phase === 'play' ? 7 + level : 0);
+    return () => soundFx.music(0);
+  }, [phase, level]);
+
+  const btn = 'w-11 h-11 rounded-2xl flex items-center justify-center bg-black/45 text-white border border-white/20 backdrop-blur-sm cursor-pointer';
+  const name = ar ? world(level).ar : world(level).en;
 
   return (
-    <div className="w-full max-w-md mx-auto flex flex-col items-center gap-2.5 select-none" dir={ar ? 'rtl' : 'ltr'}>
-      {/* Crisp HUD Strip */}
-      <div className="arcade-panel w-full rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs font-extrabold">
-        <div className="flex items-center gap-2">
-          <span className="arcade-well px-2.5 py-1 rounded-xl font-num flex items-center gap-1" style={{ color: 'var(--arcade-cool)' }}>
-            <Shield className="w-3.5 h-3.5" />
-            {hudSquad}
-          </span>
-          {(() => {
-            const ws = getWeaponStyle(hudGun);
-            return (
-              <span
-                className="px-2.5 py-1 rounded-xl font-num flex items-center gap-1 border"
-                style={{
-                  background: ws.badgeBg,
-                  color: ws.badgeText,
-                  borderColor: ws.main,
-                }}
-              >
-                <Zap className="w-3.5 h-3.5" />
-                <span>{hudGun >= 6 ? (ar ? ws.labelAr : ws.labelEn) : `LV${hudGun}`}</span>
-              </span>
-            );
-          })()}
-        </div>
+    <div className="pp-fill select-none" dir={ar ? 'rtl' : 'ltr'}>
+      <div
+        className={`relative w-full h-full overflow-hidden touch-none bg-black ${phase === 'play' ? 'cursor-none' : ''}`}
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          if (e.pointerType === 'mouse') {
+            if (e.button === 2) bomb();
+            return;
+          }
+          mouse.current = null;
+          drag.current = e.clientX;
+          (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          if (e.pointerType === 'mouse') mouse.current = [(e.clientX - box.left) / box.width, Math.max(0.55, (e.clientY - box.top) / box.height)];
+          if (drag.current === null || phase !== 'play') return;
+          // The army follows the finger's movement, so the finger never hides it
+          run.current.tx += ((e.clientX - drag.current) * 24) / Math.min(box.width, 520);
+          drag.current = e.clientX;
+        }}
+        onPointerUp={() => (drag.current = null)}
+        onPointerCancel={() => (drag.current = null)}
+      >
+        <canvas ref={ref} className={`absolute inset-0 w-full h-full block ${phase === 'over' ? 'pp-gray' : ''}`} />
+        <canvas ref={pen} className="absolute inset-0 w-full h-full block pointer-events-none" />
+        {!ok && <p className="absolute inset-0 flex items-center justify-center p-8 text-center text-white">{ar ? 'هالمتصفح ما بيدعم الرسم الثلاثي الأبعاد. جرب Chrome.' : 'This browser cannot draw 3D. Try Chrome.'}</p>}
+        <StageBanner n={banner} title={ar ? `المرحلة ${level}` : `Stage ${level}`} sub={name} />
 
-        {/* Stage progress to Boss */}
-        <div className="flex-1 mx-1 flex flex-col gap-1" dir="ltr">
-          <div className="flex items-center justify-between text-[10px] opacity-80 font-num">
-            <span>{ar ? `مرحلة ${stage}` : `STG ${stage}`}</span>
-            <Skull className="w-3 h-3 text-rose-400" />
-          </div>
-          <div className="h-2 rounded-full bg-black/40 overflow-hidden">
-            <div
-              className="h-full rounded-full transition-all duration-100"
-              style={{
-                width: `${hudBoss ? 100 : hudProg}%`,
-                background: hudBoss
-                  ? 'linear-gradient(90deg, #f43f5e, #facc15)'
-                  : 'linear-gradient(90deg, #38bdf8, #4ade80)',
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <span className="arcade-well px-2.5 py-1 rounded-xl font-num flex items-center gap-1">
-            <Trophy className="w-3.5 h-3.5" style={{ color: 'var(--arcade-primary)' }} />
-            {hudScore}
-          </span>
-          <button
-            type="button"
-            onClick={() => startStage(stage)}
-            className="arcade-btn p-1.5 rounded-xl"
-            aria-label="Restart"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* 3D Perspective Action Stage */}
-      <div className="relative w-full aspect-[420/620] max-w-[390px] rounded-3xl overflow-hidden shadow-2xl border-2 border-[var(--arcade-border-strong)] touch-none">
-        <canvas
-          ref={canvasRef}
-          width={LOGICAL_W}
-          height={LOGICAL_H}
-          className="w-full h-full block cursor-ew-resize"
-          onPointerDown={(e) => {
-            simRef.current.dragging = true;
-            steerFromClientX(e.clientX);
-          }}
-          onPointerMove={(e) => {
-            if (simRef.current.dragging) steerFromClientX(e.clientX);
-          }}
-          onPointerUp={() => {
-            simRef.current.dragging = false;
-          }}
-          onPointerCancel={() => {
-            simRef.current.dragging = false;
-          }}
-          onPointerLeave={() => {
-            simRef.current.dragging = false;
-          }}
-        />
-
-        {/* Ready Start Overlay */}
-        {phase === 'ready' && (
-          <div className="absolute inset-0 bg-black/45 backdrop-blur-[2px] flex flex-col items-center justify-center p-5 text-center gap-4">
-            <div className="text-3xl font-black tracking-tight text-white drop-shadow-lg">
-              {ar ? 'هجوم الجيش ×2' : 'SQUAD RUSH ×2'}
-            </div>
-            <div className="flex items-center gap-2 text-xs font-black" dir="ltr">
-              <span className="px-3 py-1 rounded-full bg-emerald-500 text-white">×2 / +10</span>
-              <span className="px-3 py-1 rounded-full bg-amber-400 text-slate-950">⚡ +GUN</span>
-              <span className="px-3 py-1 rounded-full bg-rose-500 text-white">-4 / ÷2</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => startStage(stage)}
-              className="arcade-btn-primary px-9 py-3.5 rounded-2xl text-base font-black flex items-center gap-2 shadow-2xl active:scale-95 transition-transform"
-            >
-              <Play className="w-5 h-5 fill-current" />
-              <span>
-                {stage > 1
-                  ? ar
-                    ? `كمّل المرحلة ${stage}`
-                    : `Continue Stage ${stage}`
-                  : ar
-                    ? 'ابدأ الجري!'
-                    : 'PLAY'}
-              </span>
+        {phase !== 'ready' && (
+          <div className="absolute inset-x-0 top-0 p-3 flex items-start gap-3 text-white pointer-events-none" dir="ltr" style={{ textShadow: '0 1px 4px #000a' }}>
+            <button type="button" className={`${btn} pointer-events-auto shrink-0`} aria-label="Pause" onPointerDown={(e) => e.stopPropagation()} onClick={() => setPhase((p) => (p === 'play' ? 'pause' : p))}>
+              <Pause className="w-5 h-5" />
             </button>
-            {stage > 1 && (
-              <div className="flex flex-col items-center gap-1.5">
-                <span className="text-[11px] font-black text-emerald-300">
-                  {ar
-                    ? `💾 تقدمك محفوظ · النقاط ${hudScore || resumeScoreInit}`
-                    : `💾 Progress saved · Score ${hudScore || resumeScoreInit}`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => startStage(1)}
-                  className="text-[11px] font-bold text-white/70 underline underline-offset-2 cursor-pointer"
-                >
-                  {ar ? 'ابدأ من المرحلة 1' : 'Restart from Stage 1'}
-                </button>
+            <div>
+              <div className="text-2xl font-extrabold font-num leading-none" data-score>{hud.score}</div>
+              <div className="flex items-center gap-2 mt-1.5 text-sm font-bold font-num">
+                <span className="flex items-center gap-1"><Users className="w-4 h-4 text-sky-300" />{hud.squad}</span>
+                <span className="flex items-center gap-1"><Zap className="w-4 h-4 text-amber-300" />{hud.gun}</span>
               </div>
-            )}
-            <p className="text-[11px] text-white/80 font-bold">
-              {ar ? `أعلى مرحلة: ${meta.bestStage} · اسحب يميناً ويساراً للتحكم` : `Best Stage: ${meta.bestStage} · Drag left & right`}
-            </p>
-          </div>
-        )}
-
-        {/* Defeat Modal */}
-        {phase === 'lost' && (
-          <div className="pp-loss absolute inset-0 flex items-center justify-center p-5">
-            <div className="arcade-mother-board rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
-              <SadFace />
-              <h3 className="text-xl font-black">{ar ? 'انهزم الجيش!' : 'SQUAD DEFEATED'}</h3>
-              <p className="text-xs arcade-muted font-num">
-                {ar ? `المرحلة ${stage} · النقاط ${hudScore}` : `Stage ${stage} · Score ${hudScore}`}
-              </p>
-              <button
-                type="button"
-                onClick={() => startStage(stage)}
-                className="arcade-btn-primary w-full py-3 rounded-2xl text-sm font-black"
-              >
-                {ar ? 'إعادة المحاولة' : 'Try Again'}
-              </button>
-              <button
-                type="button"
-                onClick={requestExitToLobby}
-                className="arcade-btn w-full py-2.5 rounded-2xl text-xs font-extrabold"
-              >
-                {ar ? `💾 احفظ المرحلة ${stage} وارجع للقائمة` : `💾 Save Stage ${stage} & Exit`}
-              </button>
+            </div>
+            <div className="flex-1 max-w-md mx-3 mt-1.5 h-2.5 rounded-full bg-black/50 overflow-hidden border border-white/25">
+              <div className={`h-full ${hud.boss ? 'bg-red-500' : 'bg-sky-400'}`} style={{ width: `${hud.boss || hud.way}%` }} />
             </div>
           </div>
         )}
-      </div>
+        {phase === 'play' && (
+          <button type="button" className={`${btn} absolute bottom-4 right-4 w-16 h-16 !rounded-full`} disabled={!hud.strikes} style={{ opacity: hud.strikes ? 1 : 0.4 }} aria-label={ar ? 'طيارة' : 'Air strike'}
+            onPointerDown={(e) => { e.stopPropagation(); bomb(); }}>
+            <Plane className="w-6 h-6" /><b className="font-num text-sm">{hud.strikes}</b>
+          </button>
+        )}
 
-      {/* Stage Clear / Boss Defeated Finale */}
-      {phase === 'won' && (
-        <VictoryOverlay
-          gameId="crowd_rush"
-          headline={ar ? `سحقت الوحش! ★` : `BOSS DEFEATED! ★`}
-          subline={ar ? `المرحلة ${stage} مكتملة` : `Stage ${stage} Cleared`}
-          score={hudScore}
-          onReplay={() => startStage(stage + 1)}
-          replayLabel={ar ? `المرحلة ${stage + 1} ←` : `Stage ${stage + 1} →`}
-          secondaryAction={{
-            label: ar
-              ? `💾 احفظ (المرحلة ${stage + 1} جاهزة) وارجع للقائمة`
-              : `💾 Save (Stage ${stage + 1} ready) & Exit`,
-            onClick: requestExitToLobby,
-          }}
-        />
-      )}
+        {phase !== 'play' && ok && (
+          <div className="absolute inset-0 flex flex-col items-center justify-end gap-3 p-6 text-white text-center" style={{ background: 'linear-gradient(transparent 20%, #000c 75%)' }} onPointerDown={(e) => e.stopPropagation()}>
+            {phase === 'over' && <SadFace />}
+            <h3 className="text-3xl font-extrabold">{phase === 'over' ? (ar ? 'راح الجيش...' : 'The army is gone...') : ar ? 'هجوم الجيش' : 'Army Rush'}</h3>
+            {phase === 'over' && <div className="font-num text-xl font-bold">{hud.score}<span className="opacity-60 text-sm"> · {ar ? 'أحسن' : 'best'} {save.bestScore}</span></div>}
+            {phase !== 'pause' && (
+              <LevelPicker level={level} reached={save.bestStage} last={LAST} label={name} onPick={(n) => { run.current = fresh(n); setLevel(n); setPhase('ready'); }} />
+            )}
+            {phase === 'ready' && <p className="text-sm opacity-85">{ar ? 'احسب بسرعة وفوت من الباب اللي بيكبّر جيشك أكتر. كل 3 حسابات صح بتجيك طيارة قصف!' : 'Work it out fast and take the door that makes the biggest army. Three right in a row earn an air strike!'}</p>}
+            <button type="button" className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start(fresh(level)))}>
+              {phase === 'over' ? <RotateCcw className="w-5 h-5" /> : <Play className="w-5 h-5" />}
+              {phase === 'pause' ? (ar ? 'كمّل' : 'Resume') : phase === 'over' ? (ar ? 'مرة ثانية' : 'Try again') : ar ? 'هجوم!' : 'Charge!'}
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

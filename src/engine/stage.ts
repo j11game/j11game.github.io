@@ -338,6 +338,7 @@ export class Stage {
     c.globalAlpha = Math.max(0, Math.min(1, alpha));
     c.font = `800 ${Math.max(4, size * k * w)}px Changa, "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
     c.textAlign = 'center';
+    c.direction = /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr';
     c.textBaseline = 'middle';
     c.lineWidth = Math.max(2, size * k * w * 0.14);
     c.lineJoin = 'round';

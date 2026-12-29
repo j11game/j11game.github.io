@@ -4,10 +4,11 @@ import { saveGameState, loadGameState, recordGameStats } from '../utils/storage'
 import { Play, Pause, RotateCcw, Trophy } from 'lucide-react';
 import { VirtualGamepad } from '../components/VirtualGamepad';
 import { Language } from '../types/arcade';
-import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 import { BOX, Sparks, hex, seeded, type Look, type Vec3 } from '../engine/stage';
-import { LevelPicker, useStage } from '../engine/useStage';
+import { LevelPicker, StageBanner, useStage } from '../engine/useStage';
+import { drawPortal } from '../engine/worlds';
+import { golden } from '../engine/seeded';
 
 export type TetrominoType = 'I' | 'O' | 'T' | 'S' | 'Z' | 'J' | 'L';
 
@@ -33,7 +34,8 @@ interface TetrisState {
   stage: number;
   goal: number;
   reached: number;
-  isWon: boolean;
+  /** What the score was when this stage began */
+  base?: number;
 }
 
 const LAST = 300;
@@ -61,7 +63,7 @@ function buildStage(n: number): { grid: number[][]; goal: number; speed: number 
     if (r() < 0.35) hole = Math.floor(r() * 10);
     if (row.every(Boolean)) row[hole] = 0;
   }
-  return { grid, goal: 4 + Math.min(21, Math.floor(n / 14)) + (rows > 8 ? 2 : 0), speed: 1 + Math.min(9, Math.floor(n / 32)) };
+  return { grid, goal: Math.min(24, Math.round(5 * golden(n, 3.4))), speed: 1 + Math.min(9, Math.floor(n / 32)) };
 }
 
 const LOOKS: Look[] = ([
@@ -93,11 +95,11 @@ function getRandomPieceType(): TetrominoType {
   return bag.splice(Math.floor(Math.random() * bag.length), 1)[0];
 }
 
-function freshGame(stage: number, reached: number, isPaused: boolean): TetrisState {
+function freshGame(stage: number, reached: number, isPaused: boolean, score = 0): TetrisState {
   const s = stage ? buildStage(stage) : { grid: createEmptyGrid(), goal: 0, speed: 1 };
   return {
     grid: s.grid, currentPiece: spawnPiece(getRandomPieceType()), nextPieceType: getRandomPieceType(), heldPieceType: null,
-    canHold: true, score: 0, lines: 0, level: s.speed, isGameOver: false, isPaused, stage, goal: s.goal, reached, isWon: false,
+    canHold: true, score, base: score, lines: 0, level: s.speed, isGameOver: false, isPaused, stage, goal: s.goal, reached,
   };
 }
 
@@ -152,8 +154,8 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
 
   const [state, setState] = useState<TetrisState>(() => {
     const saved = loadGameState<TetrisState>('tetris');
-    if (saved?.grid?.length === 20 && saved.goal !== undefined && !saved.isGameOver && !saved.isWon) return { ...saved, isPaused: true };
-    return freshGame(saved?.stage ?? 1, saved?.reached || 1, true);
+    if (saved?.grid?.length === 20 && saved.goal !== undefined && !saved.isGameOver && saved.currentPiece) return { ...saved, isPaused: true };
+    return freshGame(saved?.stage ?? 1, saved?.reached || 1, true, saved?.base);
   });
 
   const stateRef = useRef(state);
@@ -164,7 +166,8 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
   }, [state]);
 
   const sparks = useRef(new Sparks());
-  const feel = useRef({ x: 0, y: 0, shake: 0, lean: 0, id: '' });
+  const feel = useRef({ x: 0, y: 0, shake: 0, lean: 0, id: '', gate: 0 });
+  const [banner, setBanner] = useState(0);
 
   const lockPieceAndNext = useCallback(() => {
     const { grid, currentPiece, nextPieceType, score, lines, level, stage, goal } = stateRef.current;
@@ -220,17 +223,28 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
       recordGameStats('tetris', score + addedScore, false);
     }
 
-    if (isWon) recordGameStats('tetris', score + addedScore + bonus, true);
+    if (isWon) {
+      // No stop between stages: the old blocks burst, the neon gate flies by and the next board is there
+      const total = score + addedScore + bonus, n = Math.min(LAST, stage + 1);
+      recordGameStats('tetris', total, true);
+      remainingRows.forEach((row, r) => row.forEach((v, c) => v && sparks.current.burst(c - 4.5, 19.5 - r, 0.5, 3, 9, 0.4, RGB[v])));
+      Object.assign(feel.current, { shake: 1.2, gate: 0.001 });
+      soundFx.tune([392, 523, 659, 784, 1047, 1319], 0.075, 'bell', 0.2);
+      setBanner((b) => b + 1);
+      setState((prev) => {
+        const next = freshGame(n, Math.max(prev.reached, n), false, total);
+        return { ...next, currentPiece: nextCurrent, nextPieceType: brandNext, heldPieceType: prev.heldPieceType };
+      });
+      return;
+    }
 
     setState((prev) => ({
       ...prev,
-      isWon,
-      reached: isWon ? Math.min(LAST, Math.max(prev.reached, stage + 1)) : prev.reached,
       grid: remainingRows,
-      currentPiece: isGameOver || isWon ? null : nextCurrent,
+      currentPiece: isGameOver ? null : nextCurrent,
       nextPieceType: brandNext,
       canHold: true,
-      score: prev.score + addedScore + bonus,
+      score: prev.score + addedScore,
       lines: totalLines,
       level: newLevel,
       isGameOver,
@@ -383,21 +397,21 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
   }, [state.isPaused, state.isGameOver, state.level, moveDown]);
 
   useEffect(() => {
-    const hide = () => document.hidden && setState((p) => (p.isGameOver || p.isWon ? p : { ...p, isPaused: true }));
+    const hide = () => document.hidden && setState((p) => (p.isGameOver ? p : { ...p, isPaused: true }));
     document.addEventListener('visibilitychange', hide);
     return () => document.removeEventListener('visibilitychange', hide);
   }, []);
 
-  const play = (stage: number, paused = false) => {
+  const play = (stage: number, paused = false, score = 0) => {
     soundFx.playBeep(440, 0.1);
-    setState((p) => freshGame(stage, p.reached, paused));
+    setState((p) => freshGame(stage, p.reached, paused, score));
   };
-  const resetGame = () => play(state.stage);
+  const resetGame = () => play(state.stage, false, state.base);
 
   const { ref, ok } = useStage((g, dt) => {
     const s = stateRef.current, f = feel.current, p = s.currentPiece;
     f.shake *= Math.exp(-7 * dt);
-    const look = LOOKS[(s.stage ? Math.floor((s.stage - 1) / 10) : s.level - 1) % LOOKS.length];
+    const look = LOOKS[((s.stage || s.level) - 1) % LOOKS.length];
     f.lean += (((p ? p.x - 3.5 : 0) * 0.55) - f.lean) * Math.min(1, dt * 3);
     const q = () => (Math.random() - 0.5) * f.shake;
     g.begin([f.lean + Math.sin(g.time * 0.4) * 1.4 + q(), 12.4 + q(), 36], [0, 10 + q() * 0.5, 0], 0.4, look);
@@ -428,6 +442,11 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
         cube(f.x + c, f.y + r, color, 0.1);
         g.glow(f.x + c - 4.5, 19.5 - f.y - r, 0.3, 1.1, RGB[color], 0.13);
       }));
+    }
+    if (f.gate) {
+      f.gate += dt * 38;
+      drawPortal(g, -2, f.gate - 22, 15, 24);
+      if (f.gate > 75) f.gate = 0;
     }
     sparks.current.draw(g, dt, 16);
     g.end(0.13);
@@ -534,7 +553,8 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
           {renderMiniPiece(state.nextPieceType)}
         </div>
 
-        {state.isPaused && !state.isGameOver && !state.isWon && ok && (
+        <StageBanner n={banner} title={ar ? `المرحلة ${state.stage}` : `Stage ${state.stage}`} sub={ar ? `امسح ${state.goal} أسطر` : `Clear ${state.goal} lines`} />
+        {state.isPaused && !state.isGameOver && ok && (
           <div className="absolute inset-0 flex flex-col items-center justify-end gap-3 p-6 text-white text-center" style={{ background: 'linear-gradient(transparent, #000d 70%)' }} dir={ar ? 'rtl' : 'ltr'} onPointerDown={(e) => e.stopPropagation()}>
             <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-black/50 text-sm font-bold w-full max-w-[260px]">
               <button type="button" onClick={() => !state.stage && play(state.reached, true)} className={`py-2 rounded-xl cursor-pointer ${state.stage ? 'arcade-btn-primary' : ''}`}>{ar ? 'مراحل' : 'Stages'}</button>
@@ -572,15 +592,6 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
         labelB={ar ? 'تدوير' : 'Rotate'}
       />
 
-      {state.isWon && (
-        <VictoryOverlay
-          gameId="tetris"
-          headline={ar ? `خلصت المرحلة ${state.stage}!` : `STAGE ${state.stage} CLEAR!`}
-          score={state.score}
-          onReplay={() => play(Math.min(LAST, state.stage + 1))}
-          replayLabel={ar ? 'المرحلة الجاية' : 'Next stage'}
-        />
-      )}
       {state.isGameOver && <Defeat gameId="tetris" headline={ar ? 'امتلت اللوحة!' : 'The board is full!'} score={state.score} subline={`${ar ? 'الأسطر' : 'Lines'}: ${state.lines} · ${ar ? 'المستوى' : 'Level'}: ${state.level}`} onReplay={resetGame} />}
     </div>
   );

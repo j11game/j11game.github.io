@@ -22,9 +22,9 @@ const PALETTES = [
 ].map((p) => p.map(hex));
 
 /** Every level grows from its number, so 300 of them cost nothing to download. */
-export function buildBricks(n: number): Brick[] {
-  const r = seeded(n * 53 + 5), out: Brick[] = [], boss = n % 10 === 0;
-  const shape = n === 1 ? 0 : n % 5 === 0 && !boss ? 10 + (Math.floor(n / 5) % PICTURES.length) : boss ? 4 : 1 + Math.floor(r() * 9);
+export function buildBricks(n: number, wall = 0): Brick[] {
+  const r = seeded(n * 53 + 5 + wall * 977), out: Brick[] = [], boss = n % 10 === 0;
+  const shape = n === 1 ? 0 : n % 5 === 0 && !boss ? 10 + ((Math.floor(n / 5) + wall) % PICTURES.length) : boss ? 4 : 1 + Math.floor(r() * 9);
   const tall = Math.min(ROWS, 5 + Math.floor(n / 4)), palette = PALETTES[Math.floor(r() * 4)], slant = Math.floor(r() * 3);
   const drift = n > 7 && r() < 0.3 && shape < 10 ? (r() < 0.5 ? 1 : -1) : 0;
   const steel = n > 5 ? Math.min(0.1, n * 0.0012 + 0.03) : 0, tnt = n > 1 ? 0.05 : 0, gold = 0.06, tough = Math.min(0.5, n * 0.012);

@@ -8,3 +8,6 @@ export function seeded(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** Stages grow by the golden ratio: x1.6 at stage 8, x2.6 from stage 24 on. */
+export const golden = (stage: number, most: number) => 1.618 ** Math.min(most, Math.log2(1 + stage / 8));

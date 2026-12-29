@@ -70,7 +70,7 @@ function migrateLegacyTheme(val: string | null): RetroTheme {
 }
 
 /** These draw themselves at any size. All other games are enlarged until they fit. */
-const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes']);
+const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush']);
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
