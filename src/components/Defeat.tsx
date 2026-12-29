@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Globe, RotateCcw } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { requestExitToLobby } from '../utils/storage';
+import { requestExitToLobby, sandbox } from '../utils/storage';
 import { openGlobalLeaderboard, useGlobalRank } from '../utils/globalRank';
 import { PlayerNameForm } from './PlayerNameForm';
 
@@ -33,6 +33,7 @@ export interface DefeatProps {
 /** Losing looks like losing: the colours fade, the rain falls and everything slows down. */
 export const Defeat: React.FC<DefeatProps> = ({ gameId, headline, score, subline, record, onReplay, replayLabel }) => {
   const ar = document.documentElement.lang === 'ar', { profile } = useGlobalRank();
+  if (sandbox.play?.demo) return null;
   return (
     <div className="pp-loss fixed inset-0 z-50 flex items-center justify-center p-4" dir={ar ? 'rtl' : 'ltr'}>
       <div className="arcade-mother-board rounded-3xl p-6 max-w-sm w-full text-center space-y-3 max-h-[calc(100dvh/var(--z,1)-2rem)] overflow-y-auto">

@@ -41,7 +41,7 @@ export function useFullScreen(active: boolean): [boolean, () => void] {
   return [active && on, () => set(!on)];
 }
 
-/** Enlarges a game made for a phone until it touches the edges of the screen. */
+/** Enlarges a game made for a phone until it touches the edges of the screen, or shrinks it a little to show all of it. */
 export const Fit: React.FC<{ on: boolean; children?: React.ReactNode }> = ({ on, children }) => {
   const box = useRef<HTMLDivElement>(null), inner = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -52,7 +52,7 @@ export const Fit: React.FC<{ on: boolean; children?: React.ReactNode }> = ({ on,
       const game = el.lastElementChild as HTMLElement | null;
       if (!game || game.dataset.wait !== undefined || !game.offsetHeight) return;
       const size = `${b.clientWidth}x${b.clientHeight}`;
-      const want = Math.max(1, Math.min(3, b.clientWidth / game.offsetWidth, b.clientHeight / game.offsetHeight));
+      const want = Math.max(0.72, Math.min(3, b.clientWidth / game.offsetWidth, b.clientHeight / game.offsetHeight));
       // While playing it only changes when it has to, so nothing jumps under the mouse.
       if (size === seen && want > zoom * 0.99 && want < zoom * 1.15) return;
       seen = size;
