@@ -168,40 +168,6 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
       );
     }
 
-    case 'air_hockey': {
-      return (
-        <g>
-          {/* Rink */}
-          <rect x="18" y="12" width="84" height="96" rx="14" fill="#0b1f2d" stroke="var(--arcade-border-strong)" strokeWidth="2.5" />
-          <line x1="18" y1="60" x2="102" y2="60" stroke="rgba(125,211,252,0.45)" strokeWidth="1.5" strokeDasharray="4 3" />
-          <circle cx="60" cy="60" r="16" fill="none" stroke="rgba(125,211,252,0.45)" strokeWidth="1.5" />
-          {/* Goals */}
-          <rect x="40" y="10" width="40" height="5" rx="2" fill="#fb7185" />
-          <rect x="40" y="105" width="40" height="5" rx="2" fill="#38bdf8" />
-          {/* Puck speed trail */}
-          <path d="M58 58 L78 40" stroke="#fde68a" strokeWidth="3" strokeLinecap="round" opacity="0.35" />
-          <path d="M62 54 L76 42" stroke="#fde68a" strokeWidth="1.5" strokeLinecap="round" opacity="0.6" />
-          {/* Top striker (Red) */}
-          <circle cx="60" cy="30" r="11" fill="#000" opacity="0.35" transform="translate(0 3)" />
-          <circle cx="60" cy="30" r="11" fill="url(#art-coral)" />
-          <circle cx="60" cy="30" r="5" fill="#fff" opacity="0.9" />
-          {/* Bottom striker (Teal) */}
-          <circle cx="52" cy="89" r="11" fill="#000" opacity="0.35" transform="translate(0 3)" />
-          <circle cx="52" cy="89" r="11" fill="url(#art-sky)" />
-          <circle cx="52" cy="89" r="5" fill="#fff" opacity="0.9" />
-          {/* Puck */}
-          <circle cx="78" cy="40" r="6" fill="#000" opacity="0.4" transform="translate(0 2)" />
-          <circle cx="78" cy="40" r="6" fill="#f8fafc" stroke="#1e293b" strokeWidth="1.5" />
-          {/* Impact sparks */}
-          <g fill="#fde68a">
-            <rect x="84" y="32" width="3" height="3" />
-            <rect x="87" y="42" width="2" height="2" />
-            <rect x="74" y="29" width="2" height="2" />
-          </g>
-        </g>
-      );
-    }
-
     case 'breakout': {
       const colors = ['#f43f5e', '#fb923c', '#facc15', '#34d399', '#38bdf8'];
       return (
@@ -903,38 +869,6 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
           <path d="M47,68 L57,80" stroke="#f59e0b" strokeWidth="1.8" />
           {/* Glowing Exit doorway */}
           <rect x="84" y="92" width="14" height="16" rx="1" fill="#090806" stroke="#facc15" strokeWidth="1.8" />
-        </g>
-      );
-    }
-
-    case 'ludo': {
-      return (
-        <g>
-          {/* 4 sculpted corner yards */}
-          <rect x="10" y="10" width="42" height="42" rx="6" fill="#ef4444" stroke="#fca5a5" strokeWidth="1.5" />
-          <rect x="68" y="10" width="42" height="42" rx="6" fill="#22c55e" stroke="#86efac" strokeWidth="1.5" />
-          <rect x="68" y="68" width="42" height="42" rx="6" fill="#eab308" stroke="#fef08a" strokeWidth="1.5" />
-          <rect x="10" y="68" width="42" height="42" rx="6" fill="#3b82f6" stroke="#93c5fd" strokeWidth="1.5" />
-          {/* Inner yard pads & pawns */}
-          <rect x="17" y="17" width="28" height="28" rx="4" fill="#fff" fillOpacity="0.92" />
-          <circle cx="25" cy="25" r="5" fill="#ef4444" />
-          <circle cx="37" cy="37" r="5" fill="#ef4444" />
-          <rect x="75" y="17" width="28" height="28" rx="4" fill="#fff" fillOpacity="0.92" />
-          <circle cx="83" cy="25" r="5" fill="#22c55e" />
-          <circle cx="95" cy="37" r="5" fill="#22c55e" />
-          <rect x="75" y="75" width="28" height="28" rx="4" fill="#fff" fillOpacity="0.92" />
-          <circle cx="83" cy="83" r="5" fill="#eab308" />
-          <circle cx="95" cy="95" r="5" fill="#eab308" />
-          <rect x="17" y="75" width="28" height="28" rx="4" fill="#fff" fillOpacity="0.92" />
-          <circle cx="25" cy="83" r="5" fill="#3b82f6" />
-          <circle cx="37" cy="95" r="5" fill="#3b82f6" />
-          {/* Center 3D die */}
-          <rect x="47" y="47" width="26" height="26" rx="6" fill="#fffdf8" stroke="#0f172a" strokeWidth="2.2" />
-          <circle cx="54" cy="54" r="2.3" fill="#dc2626" />
-          <circle cx="66" cy="54" r="2.3" fill="#dc2626" />
-          <circle cx="60" cy="60" r="2.3" fill="#dc2626" />
-          <circle cx="54" cy="66" r="2.3" fill="#dc2626" />
-          <circle cx="66" cy="66" r="2.3" fill="#dc2626" />
         </g>
       );
     }

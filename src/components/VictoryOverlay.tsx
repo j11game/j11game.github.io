@@ -72,13 +72,6 @@ const VIBES: Partial<Record<ArcadeGameId, GameVibe>> = {
     glyphs: ['●', '●', '★'],
     colors: ['#ef4444', '#facc15', '#60a5fa', '#ffffff'],
   },
-  air_hockey: {
-    accent: '#38bdf8',
-    glow: 'rgba(56,189,248,0.5)',
-    badge: '◎',
-    glyphs: ['★', '◎', '⚡', '✦'],
-    colors: ['#38bdf8', '#fde047', '#fb7185', '#ffffff'],
-  },
   stack: {
     accent: '#2dd4bf',
     glow: 'rgba(45,212,191,0.5)',
@@ -148,13 +141,6 @@ const VIBES: Partial<Record<ArcadeGameId, GameVibe>> = {
     badge: '⛨',
     glyphs: ['◆', '★', '✦', '⛨'],
     colors: ['#facc15', '#a78bfa', '#38bdf8', '#fef08a', '#ffffff'],
-  },
-  ludo: {
-    accent: '#facc15',
-    glow: 'rgba(250,204,21,0.52)',
-    badge: '🎲',
-    glyphs: ['🎲', '👑', '★', '✦'],
-    colors: ['#ef4444', '#22c55e', '#eab308', '#3b82f6', '#ffffff'],
   },
   battleship: {
     accent: '#38bdf8',
