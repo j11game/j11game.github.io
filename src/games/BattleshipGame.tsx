@@ -3,6 +3,7 @@ import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, clearGameState, recordGameStats } from '../utils/storage';
 import { btManager, P2PStatus } from '../utils/bluetooth';
+import { useResult } from '../hooks/useResult';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import {
   RotateCcw,
@@ -637,7 +638,6 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
 
       if (sunkIds.size >= prev.ships[1].length) {
         soundFx.playGameOver();
-        recordGameStats('battleship', 0, false);
         setSt((cur) => ({ ...cur, shots: { ...cur.shots, 2: nextShots2 }, phase: 'over', winner: 2 }));
         return;
       }
@@ -714,6 +714,15 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
     }
   };
 
+  // Same count for the computer and for a linked friend; two players on one phone are not ranked
+  useResult(st.winner, () => {
+    if (st.mode === 'local') return;
+    const me: 1 | 2 = st.mode === 'p2p' ? myP2PRole : 1;
+    const fired = st.shots[me].filter((x) => x > 0).length;
+    const points = Math.max(80, getFleetTotalCells(st.fleetCounts) * 14 + st.size * 22 - fired * 2);
+    recordGameStats('battleship', st.winner === me ? points : 0, st.winner === me);
+  });
+
   const fireAt = useCallback(
     (r: number, c: number) => {
       if (st.phase !== 'battle' || st.winner !== 0) return;
@@ -750,10 +759,6 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
 
       if (sunkIds.size >= st.ships[opp].length) {
         soundFx.playVictory('battleship');
-        const shotsFired = nextShots.filter((x) => x > 0).length;
-        const fleetBonus = getFleetTotalCells(st.fleetCounts) * 14;
-        const accuracyScore = Math.max(80, fleetBonus + st.size * 22 - shotsFired * 2);
-        recordGameStats('battleship', accuracyScore, actor === 1);
         setSt((prev) => ({
           ...prev,
           shots: { ...prev.shots, [actor]: nextShots },

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { RotateCcw, Play, Trophy, Heart } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { sharp } from '../engine/sharp';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { loadGameState, saveGameState, recordGameStats } from '../utils/storage';
 
@@ -176,7 +177,7 @@ export const BreakoutGame: React.FC<Props> = ({ lang }) => {
     const loop = (now: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const ctx = canvas.getContext('2d');
+      const ctx = sharp(canvas, W, H);
       if (!ctx) return;
 
       const g = ref.current;

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { sharp } from '../engine/sharp';
 import { recordGameStats } from '../utils/storage';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { RotateCcw, Bot, Users, Flame } from 'lucide-react';
@@ -351,7 +352,7 @@ export const TankDuelGame: React.FC<TankDuelGameProps> = ({ lang }) => {
         winnerRef.current = roundWinner;
         setWinner(roundWinner);
         soundFx.playVictory('tank_duel');
-        recordGameStats('tank_duel', nextScores[1] * 100, roundWinner === 1);
+        if (vsCpuRef.current) recordGameStats('tank_duel', roundWinner === 1 ? 600 + (WIN_SCORE - nextScores[2]) * 100 : nextScores[1] * 100, roundWinner === 1);
       } else {
         setRoundBanner(
           roundWinner === 1
@@ -522,7 +523,7 @@ export const TankDuelGame: React.FC<TankDuelGameProps> = ({ lang }) => {
 
       // Render Canvas
       const cv = canvasRef.current;
-      const ctx = cv?.getContext('2d');
+      const ctx = cv && sharp(cv, W, H);
       if (ctx) {
         ctx.save();
         if (s.shake > 0.4) {

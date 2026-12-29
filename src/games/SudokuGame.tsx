@@ -73,6 +73,12 @@ function generateSolved(): number[] {
   return grid;
 }
 
+/** A hard grid solved calmly beats an easy one solved in a hurry. */
+function sudokuScore(s: SudokuState, mistakes: number): number {
+  const base = { easy: 400, medium: 700, hard: 1000 }[s.difficulty];
+  return Math.max(base >> 2, base - Math.round((s.elapsed * base) / 3000) - mistakes * 25);
+}
+
 function createSudoku(difficulty: Difficulty): SudokuState {
   const solution = generateSolved();
   const removals = difficulty === 'easy' ? 36 : difficulty === 'medium' ? 46 : 54;
@@ -147,7 +153,7 @@ export const SudokuGame: React.FC<Props> = ({ lang }) => {
       const won = values.every((v, i) => v === prev.solution[i]);
       if (won) {
         // VictoryOverlay plays kalimba chime on mount
-        recordGameStats('sudoku', Math.max(100, 1000 - prev.elapsed - mistakes * 50), true);
+        recordGameStats('sudoku', sudokuScore(prev, mistakes), true);
       }
       return { ...prev, values, notes, mistakes, isWon: won };
     });
@@ -176,7 +182,7 @@ export const SudokuGame: React.FC<Props> = ({ lang }) => {
       const won = values.every((v, i) => v === prev.solution[i]);
       if (won) {
         // VictoryOverlay plays kalimba chime on mount
-        recordGameStats('sudoku', Math.max(50, 800 - prev.elapsed), true);
+        recordGameStats('sudoku', sudokuScore(prev, prev.mistakes) >> 1, true);
       }
       return { ...prev, values, notes, isWon: won };
     });

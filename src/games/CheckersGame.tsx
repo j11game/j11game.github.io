@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RotateCcw, Monitor, Users, Bluetooth, Trophy, Crown } from 'lucide-react';
+import { RotateCcw, Monitor, Users, Wifi, Trophy, Crown } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
+import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { useWinReveal } from '../hooks/useWinReveal';
+import { useLink } from '../hooks/useLink';
+import { bestMove, type Rules } from '../engine/search';
 
 type CheckerPiece = { player: 1 | 2; king: boolean } | null;
 type Mode = 'cpu' | 'local' | 'p2p';
@@ -105,6 +107,24 @@ function evaluateBoard(board: CheckerPiece[][]): number {
   return score;
 }
 
+interface Pos {
+  board: CheckerPiece[][];
+  turn: 1 | 2;
+  jump: { r: number; c: number } | null;
+}
+
+const RULES: Rules<Pos, Move> = {
+  moves: (s) => (s.jump ? getMovesForPiece(s.board, s.jump.r, s.jump.c).filter((m) => m.capR !== undefined) : getAllLegalMoves(s.board, s.turn)),
+  play: (s, m) => {
+    const { next, jumpedAgain } = applyMoveToBoard(s.board, m);
+    return jumpedAgain
+      ? { board: next, turn: s.turn, jump: { r: m.toR, c: m.toC } }
+      : { board: next, turn: s.turn === 1 ? 2 : 1, jump: null };
+  },
+  side: (s) => s.turn,
+  value: (s) => (s.turn === 2 ? 1 : -1) * evaluateBoard(s.board),
+};
+
 interface Props {
   lang: Language;
   onOpenP2P?: () => void;
@@ -117,6 +137,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     if (saved && Array.isArray(saved.board) && saved.board.length === 8) return saved;
     return { board: initialBoard(), turn: 1, winner: null, mode: 'cpu', level: 'medium' };
   });
+  const link = useLink();
   const [selected, setSelected] = useState<{ r: number; c: number } | null>(null);
   const [mustContinueFrom, setMustContinueFrom] = useState<{ r: number; c: number } | null>(null);
 
@@ -136,7 +157,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
       const winner: 1 | 2 | null = nextLegal.length === 0 ? prev.turn : null;
       if (winner) {
         // VictoryOverlay plays marching brass fanfare on mount
-        recordGameStats('checkers', winner === 1 ? 200 : 50, winner === 1);
+        recordMatch('checkers', prev.mode, prev.level, winner === (prev.mode === 'p2p' && btManager.status.role === 'guest' ? 2 : 1));
       }
 
       if (jumpedAgain) setMustContinueFrom({ r: m.toR, c: m.toC });
@@ -158,48 +179,27 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
       if (msg.type === 'RESET') {
         setMustContinueFrom(null);
         setSelected(null);
-        setState((p) => ({ ...p, board: initialBoard(), turn: 1, winner: null }));
+        setState((p) => ({ ...p, mode: 'p2p', board: initialBoard(), turn: 1, winner: null }));
       }
     });
   }, [executeMove]);
+
+  useEffect(() => {
+    if (link.connected) setState((p) => (p.mode === 'p2p' ? p : { ...p, mode: 'p2p', board: initialBoard(), turn: 1, winner: null }));
+  }, [link.connected]);
 
   // Computer move (3 genuine levels)
   useEffect(() => {
     if (state.mode !== 'cpu' || state.turn !== 2 || state.winner) return;
     const t = window.setTimeout(() => {
-      const legal = mustContinueFrom
-        ? getMovesForPiece(state.board, mustContinueFrom.r, mustContinueFrom.c).filter((m) => m.capR !== undefined)
-        : getAllLegalMoves(state.board, 2);
-      if (legal.length === 0) return;
-
-      let chosen = legal[0];
-      if (state.level === 'easy') {
-        chosen = legal[Math.floor(Math.random() * legal.length)];
-      } else {
-        let bestScore = -Infinity;
-        for (const m of legal) {
-          const { next } = applyMoveToBoard(state.board, m);
-          let val = evaluateBoard(next);
-          if (state.level === 'hard') {
-            const replies = getAllLegalMoves(next, 1);
-            if (replies.length > 0) {
-              let worstReply = Infinity;
-              for (const rm of replies) {
-                const { next: after } = applyMoveToBoard(next, rm);
-                worstReply = Math.min(worstReply, evaluateBoard(after));
-              }
-              val = worstReply;
-            }
-          } else {
-            val += Math.random() * 2;
-          }
-          if (val > bestScore) {
-            bestScore = val;
-            chosen = m;
-          }
-        }
-      }
-      executeMove(chosen);
+      const pos: Pos = { board: state.board, turn: 2, jump: mustContinueFrom };
+      const chosen =
+        state.level === 'easy'
+          ? bestMove(pos, RULES, 200, 1, 14)
+          : state.level === 'medium'
+            ? bestMove(pos, RULES, 300, 3, 2)
+            : bestMove(pos, RULES, 500, 40);
+      if (chosen) executeMove(chosen);
     }, 450);
     return () => window.clearTimeout(t);
   }, [state, mustContinueFrom, executeMove]);
@@ -213,6 +213,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
   const handleSquare = (r: number, c: number) => {
     if (state.winner) return;
     if (state.mode === 'cpu' && state.turn === 2) return;
+    if (state.mode === 'p2p' && !(link.connected && state.turn === link.me)) return;
 
     const matching = selectedMoves.find((m) => m.toR === r && m.toC === c);
     if (matching) {
@@ -276,7 +277,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
             }}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${state.mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}
           >
-            <Bluetooth className="w-3.5 h-3.5" />
+            <Wifi className="w-3.5 h-3.5" />
             <span>P2P</span>
           </button>
         </div>
@@ -307,7 +308,13 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       ) : (
         <div className="text-xs font-bold arcade-accent">
-          {state.turn === 1
+          {state.mode === 'p2p'
+            ? !link.connected
+              ? ar ? 'اربط الجهازين أول' : 'Link the two phones first'
+              : state.turn === link.me
+                ? ar ? 'دورك' : 'Your turn'
+                : ar ? 'دور صاحبك...' : 'Friend is playing...'
+            : state.turn === 1
             ? ar ? 'دورك (الأسفل)' : 'Side 1 Turn (Bottom)'
             : state.mode === 'cpu' ? (ar ? 'الكمبيوتر يفكّر...' : 'Computer Turn...') : ar ? 'دور اللاعب 2 (الأعلى)' : 'Side 2 Turn (Top)'}
         </div>
@@ -318,7 +325,10 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         className="arcade-mother-board p-2 rounded-2xl w-full max-w-[380px] aspect-square"
         dir="ltr"
       >
-        <div className="grid grid-cols-8 grid-rows-8 w-full h-full rounded-xl overflow-hidden shadow-inner">
+        <div
+          className="grid grid-cols-8 grid-rows-8 w-full h-full rounded-xl overflow-hidden shadow-inner"
+          style={state.mode === 'p2p' && link.connected && link.me === 2 ? { transform: 'rotate(180deg)' } : undefined}
+        >
           {state.board.flatMap((row, r) =>
             row.map((piece, c) => {
               const isDark = (r + c) % 2 === 1;
@@ -393,19 +403,19 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
       </div>
 
-      {showModal && state.winner && (state.winner === 1 || state.mode !== 'cpu') && (
+      {showModal && state.winner && (state.mode === 'local' || state.winner === (state.mode === 'p2p' ? link.me : 1)) && (
         <VictoryOverlay
           gameId="checkers"
-          headline={state.winner === 1 ? (ar ? 'فاز اللاعب 1! ★' : 'PLAYER 1 WINS! ★') : (ar ? 'فاز اللاعب 2! ★' : 'PLAYER 2 WINS! ★')}
+          headline={state.mode !== 'local' ? (ar ? 'فزت! ★' : 'YOU WIN! ★') : state.winner === 1 ? (ar ? 'فاز اللاعب 1! ★' : 'PLAYER 1 WINS! ★') : (ar ? 'فاز اللاعب 2! ★' : 'PLAYER 2 WINS! ★')}
           onReplay={() => reset()}
           replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
         />
       )}
-      {showModal && state.winner === 2 && state.mode === 'cpu' && (
+      {showModal && state.winner && state.mode !== 'local' && state.winner !== (state.mode === 'p2p' ? link.me : 1) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-extrabold">{ar ? 'فاز الكمبيوتر' : 'Computer Wins'}</h3>
+            <h3 className="text-xl font-extrabold">{state.mode === 'p2p' ? (ar ? 'فاز صاحبك' : 'Your friend wins') : ar ? 'فاز الكمبيوتر' : 'Computer Wins'}</h3>
             <button type="button" onClick={() => reset()} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
               {ar ? 'مباراة جديدة' : 'Play Again'}
             </button>

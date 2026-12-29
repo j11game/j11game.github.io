@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { RotateCcw, Monitor, Users, Bluetooth, Trophy } from 'lucide-react';
+import { RotateCcw, Monitor, Users, Wifi, Trophy } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
+import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { useWinReveal } from '../hooks/useWinReveal';
+import { useLink } from '../hooks/useLink';
+import { bestMove, type Rules } from '../engine/search';
 
 const ROWS = 6;
 const COLS = 7;
@@ -91,50 +93,30 @@ function evaluateBoard(board: Cell[][]): number {
   return score;
 }
 
+interface Pos {
+  board: Cell[][];
+  turn: 1 | 2;
+}
+
+const RULES: Rules<Pos, number> = {
+  moves: (s) => [3, 2, 4, 1, 5, 0, 6].filter((c) => s.board[0][c] === 0),
+  play: (s, c) => {
+    const r = findDropRow(s.board, c);
+    const board = s.board.slice();
+    board[r] = board[r].slice();
+    board[r][c] = s.turn;
+    return { board, turn: s.turn === 1 ? 2 : 1 };
+  },
+  side: (s) => s.turn,
+  value: (s) => (s.turn === 2 ? 1 : -1) * evaluateBoard(s.board),
+  lost: (s) => checkWin(s.board, s.turn === 1 ? 2 : 1) !== null,
+};
+
 function pickCpuColumn(board: Cell[][], level: Level): number {
-  const valid = Array.from({ length: COLS }, (_, c) => c).filter((c) => findDropRow(board, c) !== -1);
-  if (valid.length === 0) return -1;
-  if (level === 'easy') return valid[Math.floor(Math.random() * valid.length)];
-
-  for (const c of valid) {
-    const r = findDropRow(board, c);
-    const nb = board.map((row) => [...row]);
-    nb[r][c] = 2;
-    if (checkWin(nb, 2)) return c;
-  }
-  for (const c of valid) {
-    const r = findDropRow(board, c);
-    const nb = board.map((row) => [...row]);
-    nb[r][c] = 1;
-    if (checkWin(nb, 1)) return c;
-  }
-
-  let bestCol = valid[0];
-  let bestScore = -Infinity;
-  for (const c of valid) {
-    const r = findDropRow(board, c);
-    const nb = board.map((row) => [...row]);
-    nb[r][c] = 2;
-    let val = evaluateBoard(nb);
-    if (level === 'hard') {
-      let worst = Infinity;
-      for (const rc of valid) {
-        const rr = findDropRow(nb, rc);
-        if (rr === -1) continue;
-        const nb2 = nb.map((row) => [...row]);
-        nb2[rr][rc] = 1;
-        worst = Math.min(worst, checkWin(nb2, 1) ? -5000 : evaluateBoard(nb2));
-      }
-      if (worst !== Infinity) val = worst;
-    } else {
-      val += Math.random() * 5;
-    }
-    if (val > bestScore) {
-      bestScore = val;
-      bestCol = c;
-    }
-  }
-  return bestCol;
+  const pos: Pos = { board, turn: 2 };
+  if (level === 'easy') return bestMove(pos, RULES, 200, 1, 40) ?? -1;
+  if (level === 'medium') return bestMove(pos, RULES, 300, 3, 5) ?? -1;
+  return bestMove(pos, RULES, 450, 42) ?? -1;
 }
 
 // Smooth ease-out bounce curve for crisp 3D falling disc physics
@@ -160,7 +142,9 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
     return { board: emptyBoard(), turn: 1, winner: null, winLine: [], mode: 'cpu', level: 'medium' };
   });
 
+  const link = useLink();
   const [hoverCol, setHoverCol] = useState<number>(3);
+  const [incoming, setIncoming] = useState<number[]>([]);
   const [falling, setFalling] = useState<FallingDisc | null>(null);
   const dropSeq = useRef(0);
   const rafRef = useRef(0);
@@ -191,7 +175,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
       let winner: C4State['winner'] = null;
       if (line) {
         winner = player;
-        recordGameStats('connect4', winner === 1 ? 150 : 40, winner === 1);
+        recordMatch('connect4', prev.mode, prev.level, winner === (prev.mode === 'p2p' && btManager.status.role === 'guest' ? 2 : 1));
       } else if (next.every((row) => row.every((cell) => cell !== 0))) {
         winner = 'draw';
       }
@@ -235,14 +219,29 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
   useEffect(() => {
     return btManager.onMessage((msg) => {
       if (msg.game !== 'connect4') return;
-      if (msg.type === 'DROP' && typeof msg.payload === 'number') dropDisc(msg.payload, true);
+      if (msg.type === 'DROP' && typeof msg.payload === 'number') {
+        const col = msg.payload;
+        setIncoming((q) => [...q, col]);
+      }
       if (msg.type === 'RESET') {
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
         setFalling(null);
-        setState((p) => ({ ...p, board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
+        setIncoming([]);
+        setState((p) => ({ ...p, mode: 'p2p', board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
       }
     });
-  }, [dropDisc]);
+  }, []);
+
+  // A friend's disc waits its turn while another one is still falling.
+  useEffect(() => {
+    if (!incoming.length || falling || state.turn === link.me) return;
+    setIncoming((q) => q.slice(1));
+    dropDisc(incoming[0], true);
+  }, [incoming, falling, state.turn, link.me, dropDisc]);
+
+  useEffect(() => {
+    if (link.connected) setState((p) => (p.mode === 'p2p' ? p : { ...p, mode: 'p2p', board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
+  }, [link.connected]);
 
   useEffect(() => {
     if (state.mode !== 'cpu' || state.turn !== 2 || state.winner || falling) return;
@@ -256,6 +255,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
   const reset = (nextMode: Mode = state.mode) => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
     setFalling(null);
+    setIncoming([]);
     soundFx.playBeep(500, 0.06, 'triangle');
     setState((p) => ({ ...p, mode: nextMode, board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
     if (nextMode === 'p2p') btManager.send({ game: 'connect4', type: 'RESET' });
@@ -286,7 +286,8 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
     };
   })();
 
-  const isPlayerTurn = !state.winner && !(state.mode === 'cpu' && state.turn === 2) && !falling;
+  const myTurn = state.mode === 'cpu' ? state.turn === 1 : state.mode === 'local' || (link.connected && state.turn === link.me);
+  const isPlayerTurn = !state.winner && myTurn && !falling;
 
   return (
     <div className="flex flex-col items-center gap-3 w-full max-w-lg mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
@@ -309,7 +310,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
             }}
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold ${state.mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}
           >
-            <Bluetooth className="w-3.5 h-3.5" />
+            <Wifi className="w-3.5 h-3.5" />
             <span>P2P</span>
           </button>
         </div>
@@ -353,7 +354,11 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
             <span>
               {state.winner === 'draw'
                 ? ar ? 'تعادل!' : 'Draw!'
-                : state.turn === 1
+                : state.mode === 'p2p'
+                  ? !link.connected
+                    ? ar ? 'اربط الجهازين أول' : 'Link the two phones first'
+                    : myTurn ? (ar ? 'دورك' : 'Your turn') : ar ? 'دور صاحبك...' : 'Friend is playing...'
+                  : state.turn === 1
                   ? ar ? 'دورك (الأحمر)' : 'Player 1 (Ruby)'
                   : state.mode === 'cpu'
                     ? ar ? 'دور الكمبيوتر...' : 'Computer...'
@@ -377,19 +382,11 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
           }}
         >
           {/* Floating 3D Preview Disc Row directly above the slots */}
-          <div className="grid grid-cols-7 gap-1.5 px-3.5 mb-2 h-10 sm:h-11 items-end">
+          <div className="grid grid-cols-7 gap-1.5 px-3.5 mb-2 h-10 sm:h-11 items-end pointer-events-none">
             {Array.from({ length: COLS }).map((_, c) => {
               const show = isPlayerTurn && hoverCol === c && findDropRow(state.board, c) !== -1;
               return (
-                <button
-                  key={c}
-                  type="button"
-                  onMouseEnter={() => setHoverCol(c)}
-                  onClick={() => dropDisc(c)}
-                  disabled={!isPlayerTurn || findDropRow(state.board, c) === -1}
-                  className="flex items-center justify-center h-full cursor-pointer disabled:cursor-default"
-                  aria-label={`Column ${c + 1}`}
-                >
+                <div key={c} className="flex items-center justify-center h-full">
                   <div
                     className={`w-[82%] aspect-square rounded-full transition-all duration-150 ${
                       show ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 -translate-y-2 scale-75'
@@ -399,7 +396,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
                       filter: 'drop-shadow(0 8px 10px rgba(0,0,0,0.45))',
                     }}
                   />
-                </button>
+                </div>
               );
             })}
           </div>
@@ -481,14 +478,9 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
                       const colFull = findDropRow(state.board, c) === -1;
                       const isHovered = isPlayerTurn && hoverCol === c && !colFull;
                       return (
-                        <button
+                        <div
                           key={`${r}-${c}`}
-                          type="button"
-                          onMouseEnter={() => setHoverCol(c)}
-                          onClick={() => dropDisc(c)}
-                          disabled={!isPlayerTurn || colFull}
-                          aria-label={`Row ${r + 1} Col ${c + 1}`}
-                          className="relative aspect-square rounded-full cursor-pointer disabled:cursor-default transition-all duration-200"
+                          className="relative aspect-square rounded-full transition-all duration-200"
                           style={{
                             padding: '2px',
                             background: isHovered
@@ -539,7 +531,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
                               </span>
                             )}
                           </div>
-                        </button>
+                        </div>
                       );
                     })
                   )}
@@ -595,14 +587,33 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
               }}
             />
           </div>
+
+          {/* The whole column is the button: press anywhere from the top of the frame to its feet */}
+          <div className="absolute inset-0 px-3 sm:px-3.5 grid grid-cols-7" style={{ transform: 'translateZ(2px)' }}>
+            {Array.from({ length: COLS }).map((_, c) => (
+              <button
+                key={c}
+                type="button"
+                data-col={c}
+                onPointerEnter={() => setHoverCol(c)}
+                onClick={() => dropDisc(c)}
+                disabled={!isPlayerTurn || findDropRow(state.board, c) === -1}
+                aria-label={`${ar ? 'عامود' : 'Column'} ${c + 1}`}
+                className={`rounded-xl cursor-pointer disabled:cursor-default active:bg-white/15 ${c === 0 ? '-ml-3' : ''} ${c === COLS - 1 ? '-mr-3' : ''}`}
+                style={{ touchAction: 'manipulation' }}
+              />
+            ))}
+          </div>
         </div>
       </div>
 
-      {showModal && state.winner && state.winner !== 'draw' && (state.winner === 1 || state.mode !== 'cpu') && (
+      {showModal && state.winner && state.winner !== 'draw' && (state.mode === 'local' || state.winner === (state.mode === 'p2p' ? link.me : 1)) && (
         <VictoryOverlay
           gameId="connect4"
           headline={
-            state.winner === 1
+            state.mode !== 'local'
+              ? ar ? 'فزت! ●●●●' : 'YOU WIN! ●●●●'
+              : state.winner === 1
               ? ar ? 'فاز اللاعب 1! ●●●●' : 'PLAYER 1 WINS! ●●●●'
               : ar ? 'فاز اللاعب 2! ●●●●' : 'PLAYER 2 WINS! ●●●●'
           }
@@ -610,12 +621,12 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
           replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
         />
       )}
-      {showModal && (state.winner === 'draw' || (state.winner === 2 && state.mode === 'cpu')) && (
+      {showModal && (state.winner === 'draw' || (state.winner && state.mode !== 'local' && state.winner !== (state.mode === 'p2p' ? link.me : 1))) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
             <h3 className="text-xl font-extrabold">
-              {state.winner === 'draw' ? (ar ? 'تعادل!' : 'Draw!') : (ar ? 'فاز الكمبيوتر' : 'Computer Wins')}
+              {state.winner === 'draw' ? (ar ? 'تعادل!' : 'Draw!') : state.mode === 'p2p' ? (ar ? 'فاز صاحبك' : 'Your friend wins') : (ar ? 'فاز الكمبيوتر' : 'Computer Wins')}
             </h3>
             <button type="button" onClick={() => reset()} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
               {ar ? 'مباراة جديدة' : 'Play Again'}

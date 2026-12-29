@@ -191,7 +191,10 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
 
       if (allHome) {
         soundFx.playVictory('ludo');
-        recordGameStats('ludo', 100 + nextCaptures[p] * 25, !st.bots[p]);
+        // Ranked only for one person against computers: on a shared phone nobody knows who won
+        if (st.activePlayers.filter((x) => !st.bots[x]).length === 1) {
+          recordGameStats('ludo', st.bots[p] ? 0 : (st.activePlayers.length - 1) * 100 + nextCaptures[p] * 25, !st.bots[p]);
+        }
         return {
           ...st,
           tokens: nextTokens,

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { RotateCcw, Monitor, Users, Trophy } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { sharp } from '../engine/sharp';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { recordGameStats } from '../utils/storage';
 
@@ -157,7 +158,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
     const tick = (now: number) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const ctx = canvas.getContext('2d');
+      const ctx = sharp(canvas, W, H);
       if (!ctx) return;
 
       const g = gRef.current;
@@ -207,7 +208,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
             if (g.botScore >= WIN_SCORE) {
               g.winner = 'bottom';
               setWinner('bottom');
-              recordGameStats('air_hockey', g.botScore * 100, true);
+              if (g.mode === 'cpu') recordGameStats('air_hockey', { easy: 200, medium: 500, hard: 800 }[g.level] + Math.round(((WIN_SCORE - g.topScore) / WIN_SCORE) * 200), true);
             } else resetPuck('top');
           } else {
             p.y = 6 + PUCK_R;
@@ -223,7 +224,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
             if (g.topScore >= WIN_SCORE) {
               g.winner = 'top';
               setWinner('top');
-              recordGameStats('air_hockey', g.botScore * 100, false);
+              if (g.mode === 'cpu') recordGameStats('air_hockey', g.botScore * 15, false);
             } else resetPuck('bot');
           } else {
             p.y = H - 6 - PUCK_R;

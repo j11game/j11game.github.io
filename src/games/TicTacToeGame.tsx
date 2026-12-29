@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { RotateCcw, Monitor, Users, Bluetooth, Trophy, Grid3X3 } from 'lucide-react';
+import { RotateCcw, Monitor, Users, Wifi, Trophy, Grid3X3 } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
+import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
+import { useResult } from '../hooks/useResult';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { useWinReveal } from '../hooks/useWinReveal';
 
@@ -370,6 +371,10 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
     saveGameState('xo', state);
   }, [state]);
 
+  useResult(state.winner === 'draw' ? null : state.winner, () =>
+    recordMatch('xo', state.mode === 'p2p' && !btManager.status.connected ? 'local' : state.mode, state.level, state.winner === (state.mode === 'p2p' ? myP2PMark : 'X'))
+  );
+
   const applyMove = useCallback((idx: number, expectedTurn?: 'X' | 'O', isRemote = false) => {
     setState((prev) => {
       if (prev.winner || prev.board[idx]) return prev;
@@ -385,13 +390,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
 
       if (res) {
         const nextScores = { ...prev.scores, [res.winner]: prev.scores[res.winner] + 1 };
-        if (prev.mode === 'cpu' && res.winner === 'O') {
-          soundFx.playGameOver();
-          recordGameStats('xo', 0, false);
-        } else {
-          const pts = prev.size * 100 + (prev.level === 'hard' ? 150 : prev.level === 'medium' ? 80 : 30);
-          recordGameStats('xo', pts, true);
-        }
+        if (prev.mode === 'cpu' && res.winner === 'O') soundFx.playGameOver();
         return {
           ...prev,
           board: nb,
@@ -506,7 +505,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
           }}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${state.mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}
         >
-          <Bluetooth className="w-3.5 h-3.5" />
+          <Wifi className="w-3.5 h-3.5" />
           <span>{ar ? 'ربط أوفلاين' : '2P Link'}</span>
         </button>
       </div>

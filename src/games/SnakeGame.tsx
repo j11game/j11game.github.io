@@ -177,6 +177,8 @@ export const SnakeGame: React.FC<SnakeProps> = ({ lang }) => {
       const newSnake = [newHead, ...cur.snake];
       if (!ateFood && !ateBonus) newSnake.pop();
 
+      // Faster snakes and solid walls earn more, so every score on the board means the same
+      const bite = { slow: 10, normal: 15, turbo: 20 }[cur.speedMode] + (cur.wallMode ? 5 : 0);
       let newScore = cur.score;
       let newFood = cur.food;
       let newBonus = cur.bonusFood;
@@ -184,7 +186,7 @@ export const SnakeGame: React.FC<SnakeProps> = ({ lang }) => {
 
       if (ateFood) {
         soundFx.playSnakeEat();
-        newScore += 10;
+        newScore += bite;
         newFood = getRandomPoint(newSnake);
         if (Math.random() < 0.25 && !newBonus) {
           newBonus = getRandomPoint([...newSnake, newFood]);
@@ -194,7 +196,7 @@ export const SnakeGame: React.FC<SnakeProps> = ({ lang }) => {
 
       if (ateBonus) {
         soundFx.playMatch();
-        newScore += 50;
+        newScore += bite * 4;
         newBonus = null;
         nextBonusTimer = 0;
       }
