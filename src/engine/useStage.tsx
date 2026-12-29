@@ -2,6 +2,21 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Stage } from './stage';
 
+/** What this device can carry: learned in one game, kept for the next ones, and tried one step higher on every visit. */
+const POWER = 'pocketplay_power', STEP = 0.88;
+let best = 2;
+try {
+  best = Math.min(2, (Number(localStorage.getItem(POWER)) || 2) / STEP);
+} catch { /* private window */ }
+let shine = best >= Math.min(2, window.devicePixelRatio || 1);
+const lower = (q: number) => {
+  best = q;
+  try {
+    localStorage.setItem(POWER, q.toFixed(3));
+  } catch { /* private window */ }
+  return q;
+};
+
 /**
  * The loop of a 3D game: right size, real pixels, steady time steps, and asleep while the page is
  * hidden so it costs no battery. `draw` always sees the latest props and state.
@@ -21,8 +36,8 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
       setOk(false);
       return;
     }
-    g.fancy = matchMedia('(pointer:fine)').matches || (navigator.hardwareConcurrency || 4) >= 8;
-    let raf = 0, last = 0, slow = 0, quality = Math.min(2, window.devicePixelRatio || 1);
+    g.fancy = shine && (matchMedia('(pointer:fine)').matches || (navigator.hardwareConcurrency || 4) >= 8);
+    let raf = 0, last = 0, slow = 0, quality = Math.min(best, window.devicePixelRatio || 1);
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       // Under a celebration the game only needs half its pictures
@@ -30,10 +45,10 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
       const gap = last ? (now - last) / 1000 : 0.016;
       last = now;
       // Weak phones: fewer pixels rather than fewer frames.
-      slow = gap > 0.03 && gap < 0.3 && !document.body.dataset.party ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 45) {
-        if (g.fancy) g.fancy = false;
-        else if (quality > 0.8) quality *= 0.8;
+      slow = gap > 0.021 && gap < 0.3 && !document.body.dataset.party ? slow + 4 : Math.max(0, slow - 1);
+      if (slow > 44) {
+        if (g.fancy) g.fancy = shine = false;
+        else if (quality > 0.8) quality = lower(quality * STEP);
         slow = 0;
       }
       const box = canvas.getBoundingClientRect(), q = Math.min(quality, Math.sqrt(3.3e6 / (box.width * box.height + 1))), w = Math.round(box.width * q), h = Math.round(box.height * q);
@@ -48,8 +63,9 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
           top.width = w;
           top.height = h;
         }
-        g.pen = top.getContext('2d');
-        g.pen?.clearRect(0, 0, w, h);
+        g.pen ||= top.getContext('2d');
+        if (g.inked) g.pen?.clearRect(0, 0, w, h);
+        g.inked = false;
       }
       const dt = Math.min(0.05, gap);
       g.aspect = w / h;

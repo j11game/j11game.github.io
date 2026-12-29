@@ -284,7 +284,7 @@ export default function App() {
 
   const currentGameMeta = ARCADE_GAMES.find((g) => g.id === activeGame);
   const stage = () => (
-    <div className={`flex-1 flex flex-col justify-center items-center ${full ? '' : 'arcade-mother-board rounded-3xl'} ${theater ? `min-h-0 overflow-hidden ${fills ? '' : 'p-3'}` : fills ? 'p-1' : 'p-2.5 sm:p-5 overflow-x-auto'}`}>
+    <div className={`flex-1 flex flex-col justify-center items-center ${full ? '' : `arcade-mother-board ${theater && fills ? '' : 'rounded-3xl'}`} ${theater ? `min-h-0 overflow-hidden ${fills ? '' : 'p-3'}` : fills ? 'p-1' : 'p-2.5 sm:p-5 overflow-x-auto'}`}>
       <Fit on={theater && !fills}>
       <Suspense
         fallback={

@@ -7,7 +7,7 @@ import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 import { useWinReveal } from '../hooks/useWinReveal';
-import { useLink } from '../hooks/useLink';
+import { COLOURS, Sides, useSides, type Pick } from '../components/Sides';
 import { bestMove, type Rules } from '../engine/search';
 
 type CheckerPiece = { player: 1 | 2; king: boolean } | null;
@@ -29,7 +29,13 @@ interface CheckersState {
   winner: 1 | 2 | null;
   mode: Mode;
   level: Level;
+  first?: 1 | 2;
+  cols?: [string, string];
+  /** The last step, and how many there were: it is shown on the board. */
+  last?: Move & { n: number; slow: boolean; took?: CheckerPiece };
 }
+
+const disc = (c: string) => `radial-gradient(circle at 32% 28%, #ffffffb8 0%, #fff0 45%, #0007 100%), ${c}`;
 
 function initialBoard(): CheckerPiece[][] {
   const b: CheckerPiece[][] = Array.from({ length: 8 }, () => Array(8).fill(null));
@@ -138,7 +144,15 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     if (saved && Array.isArray(saved.board) && saved.board.length === 8) return saved;
     return { board: initialBoard(), turn: 1, winner: null, mode: 'cpu', level: 'medium' };
   });
-  const link = useLink();
+  const now: Pick = { first: state.first || 1, cols: state.cols || ['#f1f5f9', '#27272a'] };
+  const sides = useSides('checkers', now, (p) => {
+    if (p.first !== now.first) {
+      setMustContinueFrom(null);
+      setSelected(null);
+    }
+    setState((s) => ({ ...s, ...p, ...(p.first === (s.first || 1) ? null : { board: initialBoard(), turn: p.first, winner: null, last: undefined }) }));
+  });
+  const { link } = sides, names = now.cols.map((c) => COLOURS[c]?.[ar ? 0 : 1] || c);
   const [selected, setSelected] = useState<{ r: number; c: number } | null>(null);
   const [mustContinueFrom, setMustContinueFrom] = useState<{ r: number; c: number } | null>(null);
 
@@ -167,7 +181,8 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
       if (prev.mode === 'p2p' && !fromRemote) {
         btManager.send({ game: 'checkers', type: 'MOVE', payload: m });
       }
-      return { ...prev, board: next, turn: nextTurn, winner };
+      const slow = fromRemote || (prev.mode === 'cpu' && prev.turn === 2);
+      return { ...prev, board: next, turn: nextTurn, winner, last: { ...m, n: (prev.last?.n || 0) + 1, slow, took: m.capR !== undefined ? prev.board[m.capR][m.capC!] : null } };
     });
     setSelected(null);
   }, []);
@@ -180,23 +195,25 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
   // Offline P2P sync
   useEffect(() => {
     return btManager.listen('checkers', (msg) => {
+      sides.hear(msg);
       if (msg.type === 'MOVE' && msg.payload) executeMove(msg.payload as Move, true);
       if (msg.type === 'RESET') {
         setMustContinueFrom(null);
         setSelected(null);
-        setState((p) => ({ ...p, mode: 'p2p', board: initialBoard(), turn: 1, winner: null }));
+        setState((p) => ({ ...p, mode: 'p2p', board: initialBoard(), turn: p.first || 1, winner: null, last: undefined }));
       }
     });
   }, [executeMove]);
 
   useEffect(() => {
-    if (link.connected) setState((p) => (p.mode === 'p2p' ? p : { ...p, mode: 'p2p', board: initialBoard(), turn: 1, winner: null }));
+    if (link.connected) setState((p) => (p.mode === 'p2p' ? p : { ...p, mode: 'p2p', board: initialBoard(), turn: p.first || 1, winner: null, last: undefined }));
   }, [link.connected]);
 
   // Computer move (3 genuine levels)
   useEffect(() => {
-    if (state.mode !== 'cpu' || state.turn !== 2 || state.winner) return;
-    const t = window.setTimeout(() => {
+    if (state.mode !== 'cpu' || state.turn !== 2 || state.winner || sides.open) return;
+    const from = performance.now();
+    let t = window.setTimeout(() => {
       const pos: Pos = { board: state.board, turn: 2, jump: mustContinueFrom };
       const chosen =
         state.level === 'easy'
@@ -204,10 +221,11 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
           : state.level === 'medium'
             ? bestMove(pos, RULES, 300, 3, 2)
             : bestMove(pos, RULES, 500, 40);
-      if (chosen) executeMove(chosen);
-    }, 450);
+      // Always the same calm rhythm, however fast it thought
+      if (chosen) t = window.setTimeout(() => executeMove(chosen), Math.max(0, 1050 - (performance.now() - from)));
+    }, 350);
     return () => window.clearTimeout(t);
-  }, [state, mustContinueFrom, executeMove]);
+  }, [state, mustContinueFrom, executeMove, sides.open]);
 
   const legalMoves = mustContinueFrom
     ? getMovesForPiece(state.board, mustContinueFrom.r, mustContinueFrom.c).filter((m) => m.capR !== undefined)
@@ -242,7 +260,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     setMustContinueFrom(null);
     setSelected(null);
     soundFx.playBeep(500, 0.06, 'triangle');
-    setState((p) => ({ ...p, mode: nextMode, board: initialBoard(), turn: 1, winner: null }));
+    setState((p) => ({ ...p, mode: nextMode, board: initialBoard(), turn: p.first || 1, winner: null, last: undefined }));
     if (nextMode === 'p2p') btManager.send({ game: 'checkers', type: 'RESET' });
   };
 
@@ -267,11 +285,11 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     <div className="flex flex-col items-center gap-3 w-full max-w-md mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
       <div className="arcade-panel w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl text-xs">
         <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => reset('cpu')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${state.mode === 'cpu' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
+          <button type="button" onClick={() => { reset('cpu'); sides.setOpen(true); }} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${state.mode === 'cpu' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
             <Monitor className="w-3.5 h-3.5" />
             <span>{ar ? 'كمبيوتر' : 'CPU'}</span>
           </button>
-          <button type="button" onClick={() => reset('local')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${state.mode === 'local' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
+          <button type="button" onClick={() => { reset('local'); sides.setOpen(true); }} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${state.mode === 'local' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
             <Users className="w-3.5 h-3.5" />
             <span>{ar ? 'لاعبان' : '2P'}</span>
           </button>
@@ -294,6 +312,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
               {lv === 'easy' ? (ar ? 'سهل' : 'E') : lv === 'medium' ? (ar ? 'وسط' : 'M') : ar ? 'صعب' : 'H'}
             </button>
           ))}
+          <Sides ar={ar} sides={sides} now={now} mode={state.mode} button="arcade-btn px-2 py-1.5 rounded-lg text-[11px] font-bold" />
           <button type="button" onClick={() => reset()} className="arcade-btn p-1.5 rounded-lg">
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
@@ -309,8 +328,8 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
           }}
         >
           {ar
-            ? `الفائز: اللاعب ${state.winner} · ${Math.min(revealedCount, winnerPieces.length)} / ${winnerPieces.length}`
-            : `Winner: P${state.winner} · ${Math.min(revealedCount, winnerPieces.length)} / ${winnerPieces.length}`}
+            ? `الفائز: ${names[state.winner - 1]} · ${Math.min(revealedCount, winnerPieces.length)} / ${winnerPieces.length}`
+            : `Winner: ${names[state.winner - 1]} · ${Math.min(revealedCount, winnerPieces.length)} / ${winnerPieces.length}`}
         </div>
       ) : (
         <div className="text-xs font-bold arcade-accent">
@@ -321,8 +340,8 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
                 ? ar ? 'دورك' : 'Your turn'
                 : ar ? 'دور صاحبك...' : 'Friend is playing...'
             : state.turn === 1
-            ? ar ? 'دورك (الأسفل)' : 'Side 1 Turn (Bottom)'
-            : state.mode === 'cpu' ? (ar ? 'الكمبيوتر يفكّر...' : 'Computer Turn...') : ar ? 'دور اللاعب 2 (الأعلى)' : 'Side 2 Turn (Top)'}
+            ? state.mode === 'cpu' ? (ar ? 'دورك' : 'Your turn') : ar ? `دور ${names[0]}` : `${names[0]} plays`
+            : state.mode === 'cpu' ? (ar ? 'الكمبيوتر يفكّر...' : 'Computer Turn...') : ar ? `دور ${names[1]}` : `${names[1]} plays`}
         </div>
       )}
 
@@ -345,19 +364,24 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
                 : -1;
               const isWinRevealed = winIdx >= 0 && winIdx < revealedCount;
               const isDimmed = Boolean(state.winner && piece && !isWinRevealed);
+              const l = state.last, came = !!l && l.toR === r && l.toC === c, left = !!l && l.fromR === r && l.fromC === c, ate = !!l?.took && l.capR === r && l.capC === c && !piece;
+              const ms = { '--ms': l?.slow ? '.75s' : '.22s' } as React.CSSProperties;
               return (
                 <button
                   key={`${r}-${c}`}
                   type="button"
                   onClick={() => handleSquare(r, c)}
-                  className="relative flex items-center justify-center cursor-pointer"
+                  className={`relative flex items-center justify-center cursor-pointer ${came ? 'z-10' : ''}`}
+                  data-last={came || left || undefined}
                   style={{
                     backgroundColor: isDark ? 'var(--chess-dark)' : 'var(--chess-light)',
                     boxShadow: isSel
                       ? 'inset 0 0 0 3px var(--arcade-primary)'
                       : isWinRevealed
                         ? 'inset 0 0 0 3px #facc15'
-                        : undefined,
+                        : came || left
+                          ? 'inset 0 0 0 3px #facc15cc, inset 0 0 0 40px #facc1540'
+                          : undefined,
                   }}
                 >
                   {isTarget && (
@@ -366,28 +390,27 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
                       style={{ backgroundColor: 'var(--arcade-primary)', boxShadow: '0 0 8px var(--arcade-primary)' }}
                     />
                   )}
+                  {ate && <span key={`x${l.n}`} className="pp-gone absolute w-[78%] h-[78%] rounded-full" style={{ ...ms, background: disc(now.cols[l.took!.player - 1]) }} />}
                   {piece && (
                     <span
-                      className="relative w-[78%] h-[78%] rounded-full flex items-center justify-center transition-all duration-200"
+                      key={came ? l.n : 0}
+                      className={`relative w-[78%] h-[78%] rounded-full flex items-center justify-center transition-all duration-200 ${came ? 'pp-slide' : ''}`}
                       style={{
+                        ...(came ? { ...ms, '--dx': `${((l.fromC - c) / 0.78) * 100}%`, '--dy': `${((l.fromR - r) / 0.78) * 100}%` } as React.CSSProperties : null),
                         transform: isWinRevealed
                           ? 'scale(1.12) translateY(-2px)'
                           : isSel
                             ? 'scale(1.08) translateY(-2px)'
                             : undefined,
                         opacity: isDimmed ? 0.38 : 1,
-                        background: piece.player === 1
-                          ? 'radial-gradient(circle at 32% 28%, #ffffff 0%, var(--chess-piece-w) 45%, #9ca3af 100%)'
-                          : 'radial-gradient(circle at 32% 28%, #52525b 0%, var(--chess-piece-b) 55%, #000000 100%)',
+                        background: disc(now.cols[piece.player - 1]),
                         boxShadow: isWinRevealed
                           ? '0 0 0 3px #ffffff, 0 0 14px 3px rgba(250,204,21,0.95), 0 5px 8px rgba(0,0,0,0.45)'
                           : '0 4px 6px rgba(0,0,0,0.45), inset 0 1px 1px rgba(255,255,255,0.4)',
                         border: `2px solid ${
                           isWinRevealed
                             ? '#facc15'
-                            : piece.player === 1
-                              ? 'var(--chess-piece-w-stroke)'
-                              : 'var(--chess-piece-b-stroke)'
+                            : '#0007'
                         }`,
                       }}
                     >
@@ -412,7 +435,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
       {showModal && state.winner && (state.mode === 'local' || state.winner === (state.mode === 'p2p' ? link.me : 1)) && (
         <VictoryOverlay
           gameId="checkers"
-          headline={state.mode !== 'local' ? (ar ? 'فزت! ★' : 'YOU WIN! ★') : state.winner === 1 ? (ar ? 'فاز اللاعب 1! ★' : 'PLAYER 1 WINS! ★') : (ar ? 'فاز اللاعب 2! ★' : 'PLAYER 2 WINS! ★')}
+          headline={state.mode !== 'local' ? (ar ? 'فزت! ★' : 'YOU WIN! ★') : ar ? `فاز ${names[state.winner - 1]}! ★` : `${names[state.winner - 1]} WINS! ★`}
           onReplay={() => reset()}
           replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
         />

@@ -7,12 +7,12 @@ import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 import { useWinReveal } from '../hooks/useWinReveal';
-import { useLink } from '../hooks/useLink';
+import { COLOURS, Sides, useSides, type Pick } from '../components/Sides';
 import { BOX, TILE, TUBE, Sparks, hex, type Stage, type Vec3 } from '../engine/stage';
 import { useStage } from '../engine/useStage';
 import { bestMove, type Rules } from '../engine/search';
 
-const RUBY = hex('#f0304f'), GOLD = hex('#ffc02e'), WHITE = hex('#fff6e0'), BLUE = hex('#2b62f0'), NAVY = hex('#1a3cae'), WOOD = hex('#5a3420'), FELT = hex('#1d5a4a'), BRASS = hex('#e8b04a');
+const WHITE = hex('#fff6e0'), BLUE = hex('#2b62f0'), NAVY = hex('#1a3cae'), WOOD = hex('#5a3420'), FELT = hex('#1d5a4a'), BRASS = hex('#e8b04a');
 const ROWS = 6;
 const COLS = 7;
 type Cell = 0 | 1 | 2;
@@ -26,7 +26,11 @@ interface C4State {
   winLine: [number, number][];
   mode: Mode;
   level: Level;
+  first?: 1 | 2;
+  cols?: [string, string];
 }
+/** Blue and black would get lost on the blue board. */
+const DISCS = Object.keys(COLOURS).filter((c) => c !== '#0284c7' && c !== '#27272a');
 
 interface FallingDisc {
   col: number;
@@ -133,7 +137,15 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
     return { board: emptyBoard(), turn: 1, winner: null, winLine: [], mode: 'cpu', level: 'medium' };
   });
 
-  const link = useLink();
+  const now: Pick = { first: state.first || 1, cols: state.cols || ['#e11d48', '#f59e0b'] }, tint = now.cols.map(hex);
+  const sides = useSides('connect4', now, (p) => {
+    if (p.first !== now.first) {
+      drop.current = null;
+      setFalling(null);
+    }
+    setState((s) => ({ ...s, ...p, ...(p.first === (s.first || 1) ? null : { board: emptyBoard(), turn: p.first, winner: null, winLine: [] }) }));
+  });
+  const { link } = sides;
   const [hoverCol, setHoverCol] = useState<number>(3);
   const [incoming, setIncoming] = useState<number[]>([]);
   const [falling, setFalling] = useState<FallingDisc | null>(null);
@@ -190,6 +202,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
 
   useEffect(() => {
     return btManager.listen('connect4', (msg) => {
+      sides.hear(msg);
       if (msg.type === 'DROP' && typeof msg.payload === 'number') {
         const col = msg.payload;
         setIncoming((q) => [...q, col]);
@@ -198,7 +211,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
         drop.current = null;
         setFalling(null);
         setIncoming([]);
-        setState((p) => ({ ...p, mode: 'p2p', board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
+        setState((p) => ({ ...p, mode: 'p2p', board: emptyBoard(), turn: p.first || 1, winner: null, winLine: [] }));
       }
     });
   }, []);
@@ -211,17 +224,17 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
   }, [incoming, falling, state.turn, link.me, dropDisc]);
 
   useEffect(() => {
-    if (link.connected) setState((p) => (p.mode === 'p2p' ? p : { ...p, mode: 'p2p', board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
+    if (link.connected) setState((p) => (p.mode === 'p2p' ? p : { ...p, mode: 'p2p', board: emptyBoard(), turn: p.first || 1, winner: null, winLine: [] }));
   }, [link.connected]);
 
   useEffect(() => {
-    if (state.mode !== 'cpu' || state.turn !== 2 || state.winner || falling) return;
+    if (state.mode !== 'cpu' || state.turn !== 2 || state.winner || falling || sides.open) return;
     const t = window.setTimeout(() => {
       const col = pickCpuColumn(state.board, state.level);
       if (col !== -1) dropDisc(col);
     }, 340);
     return () => window.clearTimeout(t);
-  }, [state.mode, state.turn, state.winner, state.board, state.level, falling, dropDisc]);
+  }, [state.mode, state.turn, state.winner, state.board, state.level, falling, dropDisc, sides.open]);
 
   const reset = (nextMode: Mode = state.mode) => {
     spill();
@@ -229,7 +242,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
     setFalling(null);
     setIncoming([]);
     soundFx.scrape(0.25);
-    setState((p) => ({ ...p, mode: nextMode, board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
+    setState((p) => ({ ...p, mode: nextMode, board: emptyBoard(), turn: p.first || 1, winner: null, winLine: [] }));
     if (nextMode === 'p2p') btManager.send({ game: 'connect4', type: 'RESET' });
   };
 
@@ -243,7 +256,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
   }
 
   function disc(g: Stage, x: number, y: number, z: number, p: 1 | 2, turn = 0, light = 0, size = 1) {
-    const c = p === 1 ? RUBY : GOLD;
+    const c = tint[p - 1];
     g.body(x, y, z, 0, turn, 0, size, () => {
       g.add(TUBE, 0, 0, 0, 0.92, 0.24, 0.92, c, light, Math.PI / 2);
       g.add(TUBE, 0, 0, 0, 0.72, 0.28, 0.72, c.map((v) => v * 0.72) as Vec3, light, Math.PI / 2);
@@ -278,10 +291,10 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
       if (on) {
         const t = shine.current * 3 + k * 0.5;
         disc(g, c - 3, 5 - r, 0.42 + Math.sin(t) * 0.12, v, iLost ? 0 : Math.sin(t * 0.7) * 0.5, 0.25 + 0.15 * Math.sin(t * 2), 1.05);
-        g.glow(c - 3, 5 - r, 0.8, 1.05, v === 1 ? RUBY : GOLD, iLost ? 0.3 : 0.7);
+        g.glow(c - 3, 5 - r, 0.8, 1.05, tint[v - 1], iLost ? 0.3 : 0.7);
       } else disc(g, c - 3, 5 - r, 0, v);
     }));
-    if (won && !iLost && Math.random() < dt * 3) sparks.current.burst((Math.random() - 0.5) * 9, 6 + Math.random() * 2, -1, 26, 5, 0.22, Math.random() < 0.5 ? GOLD : RUBY, 1.2);
+    if (won && !iLost && Math.random() < dt * 3) sparks.current.burst((Math.random() - 0.5) * 9, 6 + Math.random() * 2, -1, 26, 5, 0.22, tint[Math.random() < 0.5 ? 0 : 1], 1.2);
 
     // The falling disc bounces like a real one, and locks when it rests
     const f = drop.current;
@@ -291,7 +304,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
       if (f.y <= f.to) {
         f.y = f.to;
         soundFx.stone(Math.min(0.5, f.v / 26));
-        sparks.current.burst(f.col - 3, f.to - 0.4, 0.5, Math.round(f.v), 2.4, 0.13, f.p === 1 ? RUBY : GOLD, 0.45);
+        sparks.current.burst(f.col - 3, f.to - 0.4, 0.5, Math.round(f.v), 2.4, 0.13, tint[f.p - 1], 0.45);
         if (f.v < 4.5) {
           drop.current = null;
           commitDrop(f.col, f.p, f.remote);
@@ -302,7 +315,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
     } else if (isPlayerTurn && findDropRow(state.board, hoverCol) >= 0) {
       const y = 6.25 + Math.sin(g.time * 3) * 0.08, to = 5 - findDropRow(state.board, hoverCol);
       disc(g, hoverCol - 3, y, 0, state.turn, Math.sin(g.time * 1.6) * 0.5);
-      g.glow(hoverCol - 3, to, 0, 0.62, state.turn === 1 ? RUBY : GOLD, 0.4 + 0.2 * Math.sin(g.time * 5));
+      g.glow(hoverCol - 3, to, 0, 0.62, tint[state.turn - 1], 0.4 + 0.2 * Math.sin(g.time * 5));
     }
     spilled.current = spilled.current.filter((o) => {
       if ((o.t += dt) > 0) {
@@ -343,7 +356,7 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
   }, []);
 
   const tab = (on: boolean) => `h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-bold cursor-pointer ${on ? 'arcade-btn-primary' : 'bg-black/50 border border-white/20 text-white'}`;
-  const names = state.mode === 'cpu' ? (ar ? ['إنت', 'الكمبيوتر'] : ['You', 'Computer']) : state.mode === 'p2p' && link.connected ? (link.me === 1 ? (ar ? ['إنت', 'صاحبك'] : ['You', 'Friend']) : ar ? ['صاحبك', 'إنت'] : ['Friend', 'You']) : ar ? ['الأحمر', 'الذهبي'] : ['Ruby', 'Gold'];
+  const names = state.mode === 'cpu' ? (ar ? ['إنت', 'الكمبيوتر'] : ['You', 'Computer']) : state.mode === 'p2p' && link.connected ? (link.me === 1 ? (ar ? ['إنت', 'صاحبك'] : ['You', 'Friend']) : ar ? ['صاحبك', 'إنت'] : ['Friend', 'You']) : now.cols.map((c) => COLOURS[c]?.[ar ? 0 : 1] || c);
 
   return (
     <div className="pp-fill select-none" dir={ar ? 'rtl' : 'ltr'}>
@@ -358,9 +371,10 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
         <canvas ref={pen} className="absolute inset-0 w-full h-full block pointer-events-none" />
         {!ok && <p className="absolute inset-0 flex items-center justify-center p-8 text-center">{ar ? 'هالمتصفح ما بيدعم الرسم الثلاثي الأبعاد. جرب Chrome.' : 'This browser cannot draw 3D. Try Chrome.'}</p>}
         <div className="absolute inset-x-0 top-0 p-2.5 flex flex-wrap items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          <button type="button" onClick={() => reset('cpu')} className={tab(state.mode === 'cpu')}><Monitor className="w-4 h-4" />{ar ? 'كمبيوتر' : 'Computer'}</button>
-          <button type="button" onClick={() => reset('local')} className={tab(state.mode === 'local')}><Users className="w-4 h-4" />{ar ? 'لاعبين' : '2 players'}</button>
+          <button type="button" onClick={() => { reset('cpu'); sides.setOpen(true); }} className={tab(state.mode === 'cpu')}><Monitor className="w-4 h-4" />{ar ? 'كمبيوتر' : 'Computer'}</button>
+          <button type="button" onClick={() => { reset('local'); sides.setOpen(true); }} className={tab(state.mode === 'local')}><Users className="w-4 h-4" />{ar ? 'لاعبين' : '2 players'}</button>
           <button type="button" onClick={() => { reset('p2p'); if (onOpenP2P && !btManager.status.connected) onOpenP2P(); }} className={tab(state.mode === 'p2p')}><Wifi className="w-4 h-4" />{ar ? 'واي فاي' : 'Wi-Fi'}</button>
+          <Sides ar={ar} sides={sides} now={now} mode={state.mode} button={tab(false)} only={DISCS} />
           <button type="button" onClick={() => reset()} className={tab(false)} aria-label={ar ? 'من جديد' : 'Restart'}><RotateCcw className="w-4 h-4" /></button>
           {state.mode === 'cpu' && (
             <div className="flex gap-1 basis-full justify-center sm:basis-auto">
@@ -372,8 +386,8 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
         </div>
         <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-3 pointer-events-none text-sm sm:text-base font-extrabold" dir="ltr">
           {([1, 2] as const).map((p) => (
-            <span key={p} className="flex items-center gap-2 px-4 h-10 rounded-full bg-black/60 border-2 transition-all" style={{ borderColor: !state.winner && state.turn === p ? (p === 1 ? '#ff5a6e' : '#ffc93c') : 'transparent', opacity: state.winner || state.turn === p ? 1 : 0.55 }}>
-              <i className="w-4 h-4 rounded-full" style={{ background: p === 1 ? '#e11d48' : '#fbbf24' }} />{names[p - 1]}
+            <span key={p} className="flex items-center gap-2 px-4 h-10 rounded-full bg-black/60 border-2 transition-all" style={{ borderColor: !state.winner && state.turn === p ? now.cols[p - 1] : 'transparent', opacity: state.winner || state.turn === p ? 1 : 0.55 }}>
+              <i className="w-4 h-4 rounded-full" style={{ background: now.cols[p - 1] }} />{names[p - 1]}
             </span>
           ))}
         </div>
@@ -387,8 +401,8 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
             state.mode !== 'local'
               ? ar ? 'فزت! ●●●●' : 'YOU WIN! ●●●●'
               : state.winner === 1
-              ? ar ? 'فاز اللاعب 1! ●●●●' : 'PLAYER 1 WINS! ●●●●'
-              : ar ? 'فاز اللاعب 2! ●●●●' : 'PLAYER 2 WINS! ●●●●'
+              ? ar ? `فاز ${names[0]}! ●●●●` : `${names[0]} WINS! ●●●●`
+              : ar ? `فاز ${names[1]}! ●●●●` : `${names[1]} WINS! ●●●●`
           }
           onReplay={() => reset()}
           replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}

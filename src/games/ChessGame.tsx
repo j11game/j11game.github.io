@@ -3,6 +3,7 @@ import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
 import { chessMove } from '../engine/chessAi';
 import { btManager, P2PStatus } from '../utils/bluetooth';
+import { COLOURS, Sides, useSides, type Pick } from '../components/Sides';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 import {
@@ -52,7 +53,9 @@ interface ChessState {
   history: string[];
   capturedWhite: PieceType[];
   capturedBlack: PieceType[];
-  lastMove?: { from: [number, number]; to: [number, number] } | null;
+  lastMove?: { from: [number, number]; to: [number, number]; ms?: number; took?: ChessPiece | null } | null;
+  /** The player who has the first move. 1 is you, or the phone that made the link. */
+  first?: 1 | 2;
   isCheck: boolean;
   isCheckmate: boolean;
   isDraw: boolean;
@@ -297,8 +300,9 @@ function shiftHex(hex: string, factor: number): string {
   return `#${[adjust(r), adjust(g), adjust(b)].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 }
 
-const myColorIn = (mode: ChessMode): PieceColor =>
-  mode === 'p2p' && btManager.status.role === 'guest' ? 'b' : 'w';
+/** Whoever starts plays the side that moves first in chess. */
+const myColorIn = (mode: ChessMode, first: 1 | 2 = 1): PieceColor =>
+  mode !== 'local' && (mode === 'p2p' && btManager.status.role === 'guest' ? 2 : 1) !== first ? 'b' : 'w';
 
 interface ChessProps {
   lang: Language;
@@ -325,6 +329,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         past: saved.past || [],
         gameMode: saved.gameMode || 'computer',
         difficulty: saved.difficulty || 'medium',
+        first: saved.first || 1,
       };
     }
     return {
@@ -377,7 +382,42 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
   const finaleTimerRef = useRef<number | null>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
-  const guestView = state.gameMode === 'p2p' && p2pStatus.connected && p2pStatus.role === 'guest';
+  const myColor = myColorIn(state.gameMode, state.first), cpuColor: PieceColor = myColor === 'w' ? 'b' : 'w';
+  const guestView = myColor === 'b' && (state.gameMode === 'computer' || p2pStatus.connected);
+  const autoRef = useRef(autoMating);
+  autoRef.current = autoMating;
+  const one = palette.pieceW, two = palette.pieceB, first = state.first || 1;
+  const now: Pick = { first, cols: first === 1 ? [one, two] : [two, one] };
+  const newGame = (p: ChessState, first = p.first): ChessState => ({
+    ...p, first, board: initialBoard(), turn: 'w', history: [], capturedWhite: [], capturedBlack: [],
+    lastMove: null, isCheck: false, isCheckmate: false, isDraw: false, resignedWinner: null, past: [],
+  });
+  const clearTable = () => {
+    setAutoMating(false);
+    setFinale(null);
+    setKingShattered(false);
+    setShowVictoryModal(false);
+    setPromotion(null);
+    setSelectedSquare(null);
+    setValidMoves([]);
+    if (finaleTimerRef.current !== null) window.clearTimeout(finaleTimerRef.current);
+  };
+  /** Messages can come faster than pictures, so the newest state is known at once. */
+  const put = (next: ChessState) => {
+    stateRef.current = next;
+    setState(next);
+  };
+  const sides = useSides('chess', now, (p) => {
+    const w = p.cols[p.first - 1], b = p.cols[2 - p.first];
+    setPalette((c) => c.pieceW === w && c.pieceB === b ? c : {
+      ...c, id: 'custom', labelAr: 'على ذوقك', labelEn: 'My colours',
+      pieceW: w, pieceWLight: shiftHex(w, 0.55), pieceWStroke: shiftHex(w, -0.65),
+      pieceB: b, pieceBLight: shiftHex(b, 0.55), pieceBStroke: shiftHex(b, -0.65),
+    });
+    if (p.first === (stateRef.current.first || 1)) return;
+    clearTable();
+    put(newGame(stateRef.current, p.first));
+  });
   const guestViewRef = useRef(guestView);
   guestViewRef.current = guestView;
   // Effects are drawn in screen squares, which are turned around for the guest.
@@ -491,8 +531,10 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         eg.insufficientMaterial ||
         (!checkmate && (past.length > 100 || past.filter((x) => x === h).length >= 3));
 
-      // 3D Capture Toss Physics + Rich Wood/Marble Sound FX (ZERO mosquito beeps!)
-      if (target) {
+      // The other side's piece travels slowly enough to follow it
+      const ms = broadcast ? 220 : autoRef.current ? 160 : 750;
+      soundFx.playChessSlide();
+      if (target) window.setTimeout(() => {
         soundFx.playChessCapture();
         const pal = paletteRef.current;
         const id = tossIdRef.current++;
@@ -511,14 +553,12 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         window.setTimeout(() => {
           setTossEvents((curr) => curr.filter((e) => e.id !== id));
         }, 820);
-      } else {
-        soundFx.playChessSlide();
-      }
+      }, ms * 0.9);
 
       if (checkmate) {
         setAutoMating(false);
-        recordMatch('chess', prev.gameMode, prev.difficulty, piece.color === myColorIn(prev.gameMode));
-        triggerCheckmateFinale(newBoard, nextTurn, [toR, toC]);
+        recordMatch('chess', prev.gameMode, prev.difficulty, piece.color === myColorIn(prev.gameMode, prev.first));
+        finaleTimerRef.current = window.setTimeout(() => triggerCheckmateFinale(newBoard, nextTurn, [toR, toC]), ms);
       } else if (draw) {
         setAutoMating(false);
         setShowVictoryModal(true);
@@ -540,7 +580,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           target && target.color === 'w' ? [...curr.capturedWhite, target.type] : curr.capturedWhite,
         capturedBlack:
           target && target.color === 'b' ? [...curr.capturedBlack, target.type] : curr.capturedBlack,
-        lastMove: { from: [fromR, fromC], to: [toR, toC] },
+        lastMove: { from: [fromR, fromC], to: [toR, toC], ms, took: prev.board[toR][toC] },
         isCheck: check,
         isCheckmate: checkmate,
         isDraw: draw,
@@ -562,7 +602,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
     const winner: PieceColor = endgame.winningAttacker || 'w';
     const loser: PieceColor = winner === 'w' ? 'b' : 'w';
     setAutoMating(false);
-    recordMatch('chess', state.gameMode, state.difficulty, winner === myColorIn(state.gameMode));
+    recordMatch('chess', state.gameMode, state.difficulty, winner === myColor);
     setState((curr) => ({
       ...curr,
       turn: loser,
@@ -582,6 +622,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
   // Listen for incoming P2P chess moves/resets
   useEffect(() => {
     return btManager.listen('chess', (msg) => {
+      sides.hear(msg);
       if (msg.type === 'MOVE' && msg.payload) {
         const { fromR, fromC, toR, toC, promo } = msg.payload as {
           promo?: PieceType;
@@ -592,60 +633,39 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
         };
         const cur = stateRef.current;
         // Only a legal move of the friend's own colour, and only on their turn
-        if (cur.turn === myColorIn('p2p') || cur.board[fromR]?.[fromC]?.color !== cur.turn) return;
+        if (cur.turn === myColorIn('p2p', cur.first) || cur.board[fromR]?.[fromC]?.color !== cur.turn) return;
         if (!getValidMoves(cur.board, fromR, fromC).some(([r, c]) => r === toR && c === toC)) return;
         applyMoveInternal(fromR, fromC, toR, toC, false, promo);
       } else if (msg.type === 'RESET') {
-        setAutoMating(false);
-        setFinale(null);
-        setKingShattered(false);
-        setShowVictoryModal(false);
-        setState((p) => ({
-          ...p,
-          board: initialBoard(),
-          turn: 'w',
-          history: [],
-          capturedWhite: [],
-          capturedBlack: [],
-          lastMove: null,
-          isCheck: false,
-          isCheckmate: false,
-          isDraw: false,
-          resignedWinner: null,
-          past: [],
-          gameMode: 'p2p',
-        }));
-        setSelectedSquare(null);
-        setValidMoves([]);
+        clearTable();
+        put({ ...newGame(stateRef.current), gameMode: 'p2p' });
       }
     });
   }, [applyMoveInternal]);
 
   useEffect(() => {
     if (p2pStatus.connected && stateRef.current.gameMode !== 'p2p') {
-      setPromotion(null);
-      setState((p) => ({
-        ...p, board: initialBoard(), turn: 'w', history: [], capturedWhite: [], capturedBlack: [],
-        lastMove: null, isCheck: false, isCheckmate: false, isDraw: false, resignedWinner: null, past: [], gameMode: 'p2p',
-      }));
+      clearTable();
+      put({ ...newGame(stateRef.current), gameMode: 'p2p' });
     }
   }, [p2pStatus.connected]);
 
   // Computer opponent turn (speeds up smoothly during cinematic Auto-Mate!)
   useEffect(() => {
-    if (state.gameMode === 'computer' && state.turn === 'b' && !state.isCheckmate && !state.isDraw) {
-      const delay = autoMating ? 190 : 380;
-      const timer = window.setTimeout(() => {
-        const move = chessMove(state.board, 'b', state.difficulty, autoMating ? 80 : 700);
-        if (move) {
-          applyMoveInternal(move.from[0], move.from[1], move.to[0], move.to[1], false);
-        }
-      }, delay);
+    if (state.gameMode === 'computer' && state.turn === cpuColor && !state.isCheckmate && !state.isDraw && !sides.open) {
+      const from = performance.now();
+      let timer = window.setTimeout(() => {
+        const move = chessMove(state.board, cpuColor, state.difficulty, autoMating ? 80 : 700);
+        // A computer that answers in a blink cannot be followed: it always takes a little over a second
+        if (move) timer = window.setTimeout(() => applyMoveInternal(move.from[0], move.from[1], move.to[0], move.to[1], false), autoMating ? 0 : Math.max(0, 1150 - (performance.now() - from)));
+      }, autoMating ? 190 : 350);
       return () => window.clearTimeout(timer);
     }
   }, [
     state.turn,
     state.gameMode,
+    cpuColor,
+    sides.open,
     state.difficulty,
     state.board,
     state.isCheckmate,
@@ -685,9 +705,8 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
 
   const handleSquareClick = (r: number, c: number) => {
     if (state.isCheckmate || state.isDraw || autoMating || promotion) return;
-    if (state.gameMode === 'computer' && state.turn === 'b') return;
+    if (state.gameMode === 'computer' && state.turn === cpuColor) return;
     if (state.gameMode === 'p2p') {
-      const myColor: PieceColor = p2pStatus.role === 'guest' ? 'b' : 'w';
       if (!p2pStatus.connected || state.turn !== myColor) return;
     }
 
@@ -720,41 +739,21 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
 
   const resetGame = (broadcast = true) => {
     soundFx.playChessSlide();
-    setAutoMating(false);
-    setFinale(null);
-    setKingShattered(false);
-    setShowVictoryModal(false);
-    setPromotion(null);
+    clearTable();
     autoMateVisitedRef.current.clear();
-    if (finaleTimerRef.current !== null) window.clearTimeout(finaleTimerRef.current);
-
-    setState((p) => ({
-      ...p,
-      board: initialBoard(),
-      turn: 'w',
-      history: [],
-      capturedWhite: [],
-      capturedBlack: [],
-      lastMove: null,
-      isCheck: false,
-      isCheckmate: false,
-      isDraw: false,
-      resignedWinner: null,
-      past: [],
-    }));
-    setSelectedSquare(null);
-    setValidMoves([]);
+    put(newGame(stateRef.current));
     if (broadcast && state.gameMode === 'p2p' && btManager.status.connected) {
       btManager.send({ game: 'chess', type: 'RESET' });
     }
   };
 
-  const side1Name = ar ? palette.side1Ar : palette.side1En;
-  const side2Name = ar ? palette.side2Ar : palette.side2En;
+  const own = palette.id === 'custom', called = (c: string, n: number) => COLOURS[c]?.[ar ? 0 : 1] || (ar ? `لاعب ${n}` : `Side ${n}`);
+  const side1Name = own ? called(palette.pieceW, 1) : ar ? palette.side1Ar : palette.side1En;
+  const side2Name = own ? called(palette.pieceB, 2) : ar ? palette.side2Ar : palette.side2En;
   const winningSideColor: PieceColor = state.resignedWinner || (state.turn === 'w' ? 'b' : 'w');
   const winningSideLabel = winningSideColor === 'w' ? side1Name : side2Name;
 
-  const iLost = state.isCheckmate && state.gameMode !== 'local' && (state.resignedWinner || (state.turn === 'w' ? 'b' : 'w')) !== myColorIn(state.gameMode);
+  const iLost = state.isCheckmate && state.gameMode !== 'local' && (state.resignedWinner || (state.turn === 'w' ? 'b' : 'w')) !== myColor;
 
   // Dynamic Camera Zoom Origin directly on the trapped enemy King during Checkmate Finale!
   const zoomTransform = finale
@@ -776,7 +775,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
     state.gameMode !== 'p2p' &&
     endgame.bareKingColor !== null &&
     endgame.winningAttacker !== null &&
-    (state.gameMode === 'local' || endgame.winningAttacker === 'w');
+    (state.gameMode === 'local' || endgame.winningAttacker === myColor);
 
   return (
     <div className="flex flex-col gap-3 text-sm max-w-2xl mx-auto w-full select-none" dir={ar ? 'rtl' : 'ltr'}>
@@ -794,7 +793,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
 
           <button
             type="button"
-            onClick={() => setState((p) => ({ ...p, gameMode: 'computer' }))}
+            onClick={() => { setState((p) => ({ ...p, gameMode: 'computer' })); sides.setOpen(true); }}
             className={`px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1 cursor-pointer ${
               state.gameMode === 'computer' ? 'arcade-btn-primary' : 'arcade-btn'
             }`}
@@ -805,7 +804,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
 
           <button
             type="button"
-            onClick={() => setState((p) => ({ ...p, gameMode: 'local' }))}
+            onClick={() => { setState((p) => ({ ...p, gameMode: 'local' })); sides.setOpen(true); }}
             className={`px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1 cursor-pointer ${
               state.gameMode === 'local' ? 'arcade-btn-primary' : 'arcade-btn'
             }`}
@@ -829,6 +828,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           </button>
         </div>
 
+        <Sides ar={ar} sides={sides} now={now} mode={state.gameMode === 'computer' ? 'cpu' : state.gameMode} button="arcade-btn px-2.5 py-1.5 rounded-xl font-bold" />
         <button
           type="button"
           onClick={() => {
@@ -839,7 +839,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           title={ar ? 'تخصيص ألوان الرقعة والحجارة' : 'Customize board & piece colors'}
         >
           <Palette className="w-3.5 h-3.5 arcade-accent" />
-          <span>{ar ? palette.labelAr : palette.labelEn}</span>
+          <span>{ar ? 'الرقعة' : 'Board'}</span>
         </button>
       </div>
 
@@ -868,7 +868,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           <div className="text-[11px] font-bold">
             {p2pStatus.connected
               ? `${ar ? 'متصل' : 'Linked'} · ${ar ? 'أنت تلعب بـ' : 'You are'} ${
-                  p2pStatus.role === 'guest' ? side2Name : side1Name
+                  myColor === 'b' ? side2Name : side1Name
                 }`
               : ar
                 ? 'اضغط "واي فاي" لربط متصفح آخر'
@@ -888,11 +888,8 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           />
           <span>
             {ar ? 'الدور:' : 'Turn:'}{' '}
-            {state.turn === 'w'
-              ? side1Name
-              : state.gameMode === 'computer'
-                ? `${side2Name} (${ar ? 'الكمبيوتر' : 'CPU'})`
-                : side2Name}
+            {state.turn === 'w' ? side1Name : side2Name}
+            {state.gameMode === 'computer' && ` (${state.turn === cpuColor ? (ar ? 'الكمبيوتر' : 'CPU') : ar ? 'إنت' : 'You'})`}
           </span>
           {state.isCheck && !state.isCheckmate && (
             <span className="px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 border border-red-400/50 font-black animate-pulse">
@@ -1095,6 +1092,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                   const isValidMove = validMoves.some(([mr, mc]) => mr === r && mc === c);
                   const isLastFrom = state.lastMove?.from[0] === r && state.lastMove?.from[1] === c;
                   const isLastTo = state.lastMove?.to[0] === r && state.lastMove?.to[1] === c;
+                  const l = state.lastMove, ms = { '--ms': `${l?.ms || 1}ms` } as React.CSSProperties;
                   const isKingInDanger =
                     state.isCheck && sq?.type === 'k' && sq.color === state.turn;
                   const isTrappedFinaleKing =
@@ -1116,14 +1114,15 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                               ? palette.dark
                               : palette.light,
                         boxShadow: isLastFrom || isLastTo
-                          ? 'inset 0 0 0 2px rgba(250, 204, 21, 0.55)'
+                          ? 'inset 0 0 0 3px #facc15e6, inset 0 0 0 60px #facc154d'
                           : isKingInDanger
                             ? 'inset 0 0 14px rgba(239,68,68,0.85)'
                             : undefined,
                       }}
                       className={`relative flex items-center justify-center transition-colors duration-150 cursor-pointer ${
-                        isSelected ? 'ring-3 ring-inset ring-amber-300 z-10' : ''
+                        isSelected ? 'ring-3 ring-inset ring-amber-300 z-10' : isLastTo ? 'z-10' : ''
                       }`}
+                      data-last={isLastFrom || isLastTo || undefined}
                     >
                       {/* Subtle 3D square sheen */}
                       <span
@@ -1161,9 +1160,21 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                         />
                       )}
 
+                      {isLastTo && l?.took && (
+                        <div key={`x${state.history.length}`} className="pp-gone absolute inset-0 flex items-center justify-center" style={ms}>
+                          <ChessPiece3DSVG
+                            type={l.took.type}
+                            fill={l.took.color === 'w' ? palette.pieceW : palette.pieceB}
+                            highlight={l.took.color === 'w' ? palette.pieceWLight : palette.pieceBLight}
+                            stroke={l.took.color === 'w' ? palette.pieceWStroke : palette.pieceBStroke}
+                          />
+                        </div>
+                      )}
                       {sq && !(isTrappedFinaleKing && kingShattered) && (
                         <div
-                          className={`w-full h-full flex items-center justify-center transition-all duration-200 ${
+                          key={isLastTo ? state.history.length : 0}
+                          style={isLastTo && l ? { ...ms, '--dx': `${(seen(l.from[1]) - seen(c)) * 100}%`, '--dy': `${(seen(l.from[0]) - seen(r)) * 100}%` } as React.CSSProperties : undefined}
+                          className={`relative w-full h-full flex items-center justify-center transition-all duration-200 ${isLastTo ? 'pp-slide' : ''} ${
                             isSelected ? '-translate-y-1 scale-110' : ''
                           } ${isTrappedFinaleKing ? 'animate-pulse' : ''}`}
                         >
