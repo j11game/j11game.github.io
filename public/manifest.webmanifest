@@ -2,7 +2,7 @@
   "id": "./",
   "name": "PocketPlay — Offline 3D Games",
   "short_name": "PocketPlay",
-  "description": "22 tiny offline games with procedural 3D graphics, hundreds of levels and play over Wi-Fi without internet.",
+  "description": "24 tiny offline games with procedural 3D graphics, hundreds of levels and play over Wi-Fi without internet.",
   "theme_color": "#0f1d1a",
   "background_color": "#0f1d1a",
   "display": "standalone",
