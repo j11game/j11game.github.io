@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bomb, Pause, Play, RotateCcw, Shield, Zap } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { loadGameState, recordGameStats, saveGameState } from '../utils/storage';
+import { loadGameState, recordGameStats, saveGameState, sandbox } from '../utils/storage';
 import { BALL, BOX, CONE, TUBE, Sparks, hex, seeded, type Stage, type Vec3 } from '../engine/stage';
 import { WORLDS, drawJet, drawPortal, drawValley, mixLook, type World } from '../engine/worlds';
 import { golden } from '../engine/seeded';
@@ -388,6 +388,10 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     let s = run.current;
     const playing = phaseRef.current === 'play';
     half = Math.max(11, Math.min(21, 9 * g.aspect));
+    if (sandbox.play) {
+      const to = s.drops.find((d) => d.z > -22) || s.foes.filter((f) => f.t > 0 && f.z < -3).sort((a, b) => b.z - a.z)[0], z = g.aim(0.5, 0.74)[1];
+      sandbox.play.eye = [g.project(to ? Math.max(-half, Math.min(half, to.x)) : s.x, 0, z)[0], 0.74];
+    }
     if (playing && mouse.current) {
       const [x, z] = g.aim(...mouse.current);
       s.tx = Math.max(-half, Math.min(half, x));

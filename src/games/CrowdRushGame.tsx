@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pause, Plane, Play, RotateCcw, Users, Zap } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { loadGameState, recordGameStats, saveGameState } from '../utils/storage';
+import { loadGameState, recordGameStats, saveGameState, sandbox } from '../utils/storage';
 import { SadFace } from '../components/Defeat';
 import { BALL, BOX, CONE, TUBE, Sparks, hex, type Stage, type Vec3 } from '../engine/stage';
 import { WORLDS, drawJet, drawPortal, drawValley, mixLook } from '../engine/worlds';
@@ -235,6 +235,12 @@ export const CrowdRushGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const { ref, pen, ok } = useStage((g, dt) => {
     const f = fx.current, playing = phaseRef.current === 'play', idle = phaseRef.current === 'ready';
     let s = run.current;
+    if (sandbox.play) {
+      const n = s.squad, it = s.items.find((o) => !o.done && s.dist - o.at < 1 && (o.doors.length || o.mob.length || o.kind === 'crate'));
+      const w = it?.doors.length ? (HALF * 2) / it.doors.length : 0, worth = it?.doors.map((d) => (d.live !== undefined ? d.live + n : d.f(n))) || [];
+      const to = !it ? 0 : w ? -HALF + w * ((it.kind === 'quiz' ? it.right : worth.indexOf(Math.max(...worth))) + 0.5) : it.x + (it.mob[0]?.x || 0);
+      sandbox.play.eye = [g.project(to, 0, g.aim(0.5, 0.75)[1])[0], 0.75];
+    }
     if (playing) {
       if (mouse.current) s.tx = g.aim(...mouse.current)[0];
       const k = keys.current, d = (k.has('ArrowRight') || k.has('d') ? 1 : 0) - (k.has('ArrowLeft') || k.has('a') ? 1 : 0);

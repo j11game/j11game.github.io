@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Coins, Heart, Pause, Play, RotateCcw } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { loadGameState, saveGameState, recordGameStats } from '../utils/storage';
+import { loadGameState, saveGameState, recordGameStats, sandbox } from '../utils/storage';
 import { BALL, BOX, CONE, TUBE, Sparks, hex, type Stage, type Vec3 } from '../engine/stage';
 import { WORLDS, drawPortal, mixLook } from '../engine/worlds';
 import { golden } from '../engine/seeded';
@@ -555,6 +555,8 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
     for (const x of s.words) g.say(x.text, x.x, 1.5, x.z - x.t * 1.6, x.size * Math.min(1, 0.4 + x.t * 6), x.color, 2.6 - x.t * 2);
     const [x0] = g.project(0, 0.5, pz), [x1] = g.project(1, 0.5, pz);
     aim.current = [x0, x1 - x0];
+    const low = s.balls.reduce((a, b) => (b.z > a.z ? b : a), s.balls[0]);
+    if (sandbox.play && low) sandbox.play.eye = [x0 + (x1 - x0) * (low.x + Math.sin(s.t * 1.7) * W * 0.045), 0.8];
 
     const fx = GIFTS.filter((x) => x.time && on(s, x.id as Fx)).map((x) => `${x.good ? '+' : '-'}${x.sign} ${Math.ceil(s.fx[x.id as Fx]!)}`).join('|');
     const next = { score: s.score, lives: s.lives, coins: s.coins, level: s.level, wall: wallsOf(s.level) > 1 ? `${s.wall}/${wallsOf(s.level)}` : '', boss: s.boss ? Math.max(1, Math.round((s.boss.hp / s.boss.max) * 100)) : 0, fx };

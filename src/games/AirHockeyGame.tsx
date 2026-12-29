@@ -5,7 +5,7 @@ import { soundFx } from '../utils/audio';
 import { sharp } from '../engine/sharp';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
-import { recordGameStats } from '../utils/storage';
+import { recordGameStats, sandbox } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { useLink } from '../hooks/useLink';
 
@@ -234,6 +234,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
 
         // Puck physics
         const p = g.puck;
+        if (sandbox.play) sandbox.play.eye = [p.x / W, p.y > H * 0.49 && p.y < H * 0.84 && p.vy > -90 ? p.y / H : 0.88];
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         p.vx *= Math.pow(0.84, dt);
