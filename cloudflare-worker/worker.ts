@@ -15,6 +15,7 @@ import {
   computeOverallPlanetScore,
   encodeLeaderboardSnapshot,
   scoreToBucket,
+  isGame,
   uint8ToBase64,
   base64ToUint8,
   type DictPlayer,
@@ -31,7 +32,7 @@ const SNAPSHOT_KEY = 'global_v1';
 const DIRTY_KEY = 'dirty_v1';
 /** Raise the number when the points formula changes: everyone is then recounted once with the new one. */
 const FORMULA_KEY = 'formula';
-const FORMULA = '2';
+const FORMULA = '3';
 const REBUILD_EVERY = 15;
 /** No match in the app ends faster than this many seconds. */
 const FASTEST_WIN = 4;
@@ -170,7 +171,7 @@ async function rebuildSnapshot(db: D1Database): Promise<{
     return idx;
   };
 
-  // Initialize 24 empty tables (0..22 = games, 23 = Overall Planet Champion)
+  // Empty tables, 23 = Overall Planet Champion
   const tables: GameRankTable[] = Array.from({ length: TOTAL_TABLES }, () => ({
     totalPlayers: 0,
     top: [],
@@ -186,7 +187,7 @@ async function rebuildSnapshot(db: D1Database): Promise<{
     name: string;
     country: string;
   }>) {
-    if (row.game_idx < 0 || row.game_idx >= GAME_COUNT) continue;
+    if (!isGame(row.game_idx)) continue;
     const pIdx = internPlayer(row.player_id, row.name, row.country);
     tables[row.game_idx].top.push({
       playerIdx: pIdx,
@@ -201,7 +202,7 @@ async function rebuildSnapshot(db: D1Database): Promise<{
     bucket: number;
     cnt: number;
   }>) {
-    if (row.game_idx < 0 || row.game_idx >= GAME_COUNT) continue;
+    if (!isGame(row.game_idx)) continue;
     const b = Math.max(0, Math.min(31, Number(row.bucket) || 0));
     const cnt = Number(row.cnt) || 0;
     tables[row.game_idx].histogram[b] = cnt;
@@ -449,7 +450,7 @@ export default {
       for (const tuple of rawScores) {
         if (!Array.isArray(tuple) || tuple.length < 2) continue;
         const gameIdx = Math.floor(Number(tuple[0]));
-        if (!(gameIdx >= 0 && gameIdx < GAME_COUNT)) continue;
+        if (!isGame(gameIdx)) continue;
 
         const maxAllowed = GAME_MAX_SCORE[gameIdx] ?? 100000;
         const bestScore = Math.max(0, Math.min(maxAllowed, Math.floor(Number(tuple[1]) || 0)));
