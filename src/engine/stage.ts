@@ -35,7 +35,7 @@ precision highp float;uniform mat4 VP;uniform vec3 eye,top,fog,gnd,sun,lit;unifo
 const SKY = `vec3 air(vec3 d){float h=max(d.y,0.);vec3 c=mix(fog,top,pow(h,.45));float s=max(dot(d,sun),0.);
 return c+lit*(pow(s,700.)*3.+pow(s,14.)*.22);}`;
 const END = `out vec4 o;void done(vec3 c,vec3 w){float d=length(w-eye);
-c=mix(c,air(normalize(w-eye)*vec3(1,.25,1)),smoothstep(far*.35,far,d));c=c/(1.+c*.22);o=vec4(sqrt(c),1);}`;
+if(d>far*.35)c=mix(c,air(normalize(w-eye)*vec3(1,.25,1)),smoothstep(far*.35,far,d));c=c/(1.+c*.22);o=vec4(sqrt(c),1);}`;
 
 const SOLID_V = HEAD + `layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec4 a;layout(location=3)in vec4 b;
 layout(location=4)in vec4 c;layout(location=5)in vec4 q;out vec3 w,l,ln,hs;out vec4 col;flat out mat3 R;
@@ -43,13 +43,13 @@ void main(){vec3 x=vec3(a.x,b.x,c.x),y=vec3(a.y,b.y,c.y),z=vec3(a.z,b.z,c.z);hs=
 R=mat3(x/hs.x,y/hs.y,z/hs.z);l=p*hs;ln=n/hs;hs*=.5;w=x*p.x+y*p.y+z*p.z+vec3(a.w,b.w,c.w);col=q;gl_Position=VP*vec4(w,1);}`;
 const SOLID_F = HEAD + SKY + END + `in vec3 w,l,ln,hs;in vec4 col;flat in mat3 R;uniform float bev,shade;uniform mat4 SM;uniform highp sampler2DShadow map;
 float seen(vec3 p){if(shade==0.)return 1.;vec3 q=(SM*vec4(p,1)).xyz*.5+.5;float s=0.;
-for(int i=0;i<9;i++)s+=texture(map,vec3(q.xy+(vec2(i%3,i/3)-1.)*.0011,q.z));return s/9.;}
+for(int i=0;i<4;i++)s+=texture(map,vec3(q.xy+(vec2(i&1,i>>1)-.5)*.0015,q.z));return s*.25;}
 void main(){vec3 m=normalize(ln);if(bev>0.){float b=min(bev,min(hs.x,min(hs.y,hs.z))*.6);
 m=normalize(m+sign(l)*smoothstep(b,0.,hs-abs(l))*.75);}
-vec3 n=normalize(R*m),v=normalize(eye-w),c=col.rgb*col.rgb;float d=max(dot(n,sun),0.),metal=max(-col.a,0.);d*=seen(w+normalize(R*ln)*shade);
+vec3 n=normalize(R*m),v=normalize(eye-w),c=col.rgb*col.rgb;float d=max(dot(n,sun),0.),metal=max(-col.a,0.);if(d>0.)d*=seen(w+normalize(R*ln)*shade);
 vec3 r=c*(mix(gnd,top*.7+fog*.5,n.y*.5+.5)*.75+lit*d*1.15);
 r+=lit*pow(max(dot(n,normalize(sun+v)),0.),48.)*.55+air(reflect(-v,n))*(.05+.35*pow(1.-max(dot(n,v),0.),4.));
-vec3 e=reflect(-v,n);r=mix(r,c*(air(e)*1.5+.25+1.6*smoothstep(.1,.9,sin(e.x*5.+e.y*7.+1.)*.5+.5)*max(e.y,.15))+r*.35,metal);
+if(metal>0.){vec3 e=reflect(-v,n);r=mix(r,c*(air(e)*1.5+.25+1.6*smoothstep(.1,.9,sin(e.x*5.+e.y*7.+1.)*.5+.5)*max(e.y,.15))+r*.35,metal);}
 done(mix(r,c*3.,max(col.a,0.)),w);}`;
 const DARK_F = `#version 300 es
 void main(){}`;
@@ -174,6 +174,8 @@ export class Stage {
   fancy = false;
   /** Flat drawing on top of the picture, for words and little signs. */
   pen: CanvasRenderingContext2D | null = null;
+  /** Something was written on it, so it has to be wiped. */
+  inked = false;
   private glows: number[] = [];
   private base: number[] | null = null;
   private vp: M4 = new Float32Array(16);
@@ -335,8 +337,9 @@ export class Stage {
     const c = this.pen;
     if (!c) return;
     const [px, py, k] = this.project(x, y, z), w = c.canvas.width;
+    this.inked = true;
     c.globalAlpha = Math.max(0, Math.min(1, alpha));
-    c.font = `800 ${Math.max(4, size * k * w)}px Changa, "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+    c.font = `800 ${Math.max(4, Math.round(size * k * w))}px Changa, "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
     c.textAlign = 'center';
     c.direction = /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr';
     c.textBaseline = 'middle';
@@ -401,14 +404,11 @@ export class Stage {
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.fancy ? this.canvasFor(width, height) : null);
     gl.viewport(0, 0, width, height);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.depthMask(false);
-    gl.bindVertexArray(this.glowVao);
-    const sky = this.use('sky', SKY_V, SKY_F);
-    gl.uniformMatrix4fv(sky.u.IV, false, this.iv);
-    gl.uniform1f(sky.u.stars, this.look.stars || 0);
-    this.put(this.glows);
-    gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, 1);
-    gl.depthMask(true);
+    // Front to back: what is hidden behind something is never painted
+    const s = this.use('solid', SOLID_V, SOLID_F);
+    gl.uniformMatrix4fv(s.u.SM, false, sm);
+    gl.uniform1f(s.u.shade, spot ? spot[3] * 0.0025 : 0);
+    this.solids((i) => gl.uniform1f(s.u.bev, i === BOX ? bevel : 0));
     if (this.ground) {
       const { land, run, size } = this.ground;
       const { u, v3 } = this.use('land', LAND_V, LAND_F);
@@ -419,10 +419,14 @@ export class Stage {
       gl.bindVertexArray(this.landVao);
       gl.drawArrays(gl.TRIANGLES, 0, 56 * 90 * 6);
     }
-    const s = this.use('solid', SOLID_V, SOLID_F);
-    gl.uniformMatrix4fv(s.u.SM, false, sm);
-    gl.uniform1f(s.u.shade, spot ? spot[3] * 0.0025 : 0);
-    this.solids((i) => gl.uniform1f(s.u.bev, i === BOX ? bevel : 0));
+    gl.depthMask(false);
+    gl.bindVertexArray(this.glowVao);
+    const sky = this.use('sky', SKY_V, SKY_F);
+    gl.uniformMatrix4fv(sky.u.IV, false, this.iv);
+    gl.uniform1f(sky.u.stars, this.look.stars || 0);
+    this.put(this.glows);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 3, 1);
+    gl.depthMask(true);
     if (this.glows.length) {
       const { v3 } = this.use('glow', GLOW_V, GLOW_F);
       v3('X', this.side); v3('Y', this.up);
