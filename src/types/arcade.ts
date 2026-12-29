@@ -3,7 +3,6 @@ export type ArcadeGameId =
   | 'game2048'
   | 'connect4'
   | 'checkers'
-  | 'air_hockey'
   | 'breakout'
   | 'sudoku'
   | 'flow'
@@ -19,7 +18,6 @@ export type ArcadeGameId =
   | 'uno'
   | 'crowd_rush'
   | 'oracle_runes'
-  | 'ludo'
   | 'battleship'
   | 'basra'
   | 'tripeaks';
@@ -44,20 +42,6 @@ export interface GameMetadata {
 }
 
 export const ARCADE_GAMES: GameMetadata[] = [
-  {
-    id: 'ludo',
-    titleAr: 'لودو العائلة',
-    titleEn: 'Ludo Family',
-    category: 'strategy',
-    categoryAr: 'طاولة واستراتيجية',
-    categoryEn: 'Strategy',
-    iconGlyph: '🎲',
-    isNew: true,
-    descriptionAr: 'لعبة السفر والعائلة الأشهر! 2 إلى 4 لاعبين على نفس الجهاز أو ضد البوت، نرد ثلاثي الأبعاد، خانات أمان وحفظ تلقائي.',
-    descriptionEn: 'Classic 2–4 player family board game! Mix human players and smart bots, 3D dice rolls, safe star tiles, and auto-save.',
-    controlsInfoAr: 'اضغط النرد للرمي ثم اختر الحجر المضيء للتحرك. اضغط أي لون لتبديله بين لاعب وبوت.',
-    controlsInfoEn: 'Tap the dice to roll, then tap a glowing token to move. Tap any color badge to toggle Human/Bot.',
-  },
   {
     id: 'battleship',
     titleAr: 'معركة السفن',
@@ -127,20 +111,6 @@ export const ARCADE_GAMES: GameMetadata[] = [
     descriptionEn: 'Tactile beveled sliding number puzzle with undo, smooth swipe control, and auto-save.',
     controlsInfoAr: 'اسحب بإصبعك على اللوحة أو استخدم أسهم لوحة المفاتيح.',
     controlsInfoEn: 'Swipe anywhere on the board or use arrow / WASD keys.',
-  },
-  {
-    id: 'air_hockey',
-    titleAr: 'هوكي الهواء',
-    titleEn: 'Air Hockey',
-    category: 'arcade',
-    categoryAr: 'أكشن ومهارة',
-    categoryEn: 'Arcade',
-    iconGlyph: '◎',
-    isNew: true,
-    descriptionAr: 'حلبة لامعة بفيزياء ارتداد سريعة وشرارات تصادم. ضد الكمبيوتر بـ 3 مستويات أو لاعبين على نفس الهاتف.',
-    descriptionEn: 'Crisp lit rink with physics collisions, sparks, 3 computer levels, and split-screen 2-player touch.',
-    controlsInfoAr: 'اسحب مضربك بالإصبع مباشرة للدفاع والتسديد.',
-    controlsInfoEn: 'Drag your striker directly to block and smash the puck.',
   },
   {
     id: 'breakout',
