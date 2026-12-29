@@ -17,6 +17,7 @@ import {
   Flag,
   Square,
   Crown,
+  Undo2,
 } from 'lucide-react';
 import { Language } from '../types/arcade';
 import {
@@ -277,6 +278,23 @@ export function applySimpleMove(
   next[to[0]][to[1]] = moved;
   next[from[0]][from[1]] = null;
   return next;
+}
+
+/** Plays the written moves again from the first one, so going back needs no stored boards. */
+function replay(history: string[]) {
+  const at = (s: string): [number, number] => [8 - Number(s[1]), 'abcdefgh'.indexOf(s[0])];
+  let board = initialBoard(), turn: PieceColor = 'w', past: string[] = [], lastMove: ChessState['lastMove'] = null;
+  const capturedWhite: PieceType[] = [], capturedBlack: PieceType[] = [];
+  for (const m of history) {
+    const [from, to] = m.slice(1).split('-').map(at), piece = board[from[0]][from[1]];
+    const took = board[to[0]][to[1]] || (piece?.type === 'p' && from[1] !== to[1] ? board[from[0]][to[1]] : null);
+    if (took) (took.color === 'w' ? capturedWhite : capturedBlack).push(took.type);
+    board = applySimpleMove(board, from, to, (/=(\w)/.exec(m)?.[1].toLowerCase() || 'q') as PieceType);
+    turn = turn === 'w' ? 'b' : 'w';
+    past = [...(took || piece?.type === 'p' ? [] : past), hashBoard(board, turn)];
+    lastMove = { from, to, ms: 1 };
+  }
+  return { board, turn, past, lastMove, capturedWhite, capturedBlack, history, isCheck: isKingInCheck(board, turn) };
 }
 
 export const CHESS_MOVE_OPS: ChessMoveOps = {
@@ -568,6 +586,8 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
 
       const files = 'abcdefgh';
       const notation = `${piece.type.toUpperCase()}${files[fromC]}${8 - fromR}-${files[toC]}${8 - toR}${
+        newBoard[toR][toC]?.type !== piece.type ? `=${newBoard[toR][toC]?.type.toUpperCase()}` : ''
+      }${
         checkmate ? '#' : check ? '+' : ''
       }`;
 
@@ -747,6 +767,19 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
     }
   };
 
+  // On easy you may take your move back, together with the answer to it
+  const back = state.history.length - (state.turn === myColor ? 2 : 1);
+  const canUndo = useMemo(
+    () => state.gameMode === 'computer' && state.difficulty === 'easy' && !state.isCheckmate && !state.isDraw && back >= first - 1 && hashBoard(replay(state.history).board, state.turn) === hashBoard(state.board, state.turn),
+    [state, back, first]
+  );
+  const undo = () => {
+    if (!canUndo || autoMating) return;
+    soundFx.playChessSlide();
+    clearTable();
+    put({ ...state, ...replay(state.history.slice(0, back)) });
+  };
+
   const own = palette.id === 'custom', called = (c: string, n: number) => COLOURS[c]?.[ar ? 0 : 1] || (ar ? `لاعب ${n}` : `Side ${n}`);
   const side1Name = own ? called(palette.pieceW, 1) : ar ? palette.side1Ar : palette.side1En;
   const side2Name = own ? called(palette.pieceB, 2) : ar ? palette.side2Ar : palette.side2En;
@@ -863,6 +896,12 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                 {d === 'easy' ? (ar ? 'سهل' : 'Easy') : d === 'medium' ? (ar ? 'متوسط' : 'Medium') : ar ? 'صعب' : 'Hard'}
               </button>
             ))}
+            {state.difficulty === 'easy' && (
+              <button type="button" data-undo onClick={undo} disabled={!canUndo || autoMating} className="arcade-btn flex items-center gap-1 px-3 py-1.5 ms-1 rounded-xl font-extrabold cursor-pointer disabled:opacity-40">
+                <Undo2 className="w-4 h-4" />
+                <span>{ar ? 'تراجع' : 'Undo'}</span>
+              </button>
+            )}
           </div>
         ) : state.gameMode === 'p2p' ? (
           <div className="text-[11px] font-bold">
