@@ -16,7 +16,7 @@ export const CANONICAL_GAME_IDS = [
   'game2048',
   'connect4',
   'checkers',
-  'air_hockey',
+  '', // air hockey, taken out
   'breakout',
   'sudoku',
   'flow',
@@ -32,7 +32,7 @@ export const CANONICAL_GAME_IDS = [
   'uno',
   'crowd_rush',
   'oracle_runes',
-  'ludo',
+  '', // ludo, taken out
   'battleship',
   '', // the tank game, taken out
   '', // 23 is the overall table
@@ -54,7 +54,7 @@ export const GAME_MASTER_SCALE: readonly number[] = [
   20000,  // game2048 (about what reaching 2048 gives)
   300,    // connect4 (hard computer)
   300,    // checkers
-  1000,   // air_hockey
+  0,
   3000,   // breakout
   900,    // sudoku
   1000,   // flow
@@ -70,7 +70,7 @@ export const GAME_MASTER_SCALE: readonly number[] = [
   300,    // uno
   15000,  // crowd_rush
   800,    // oracle_runes
-  450,    // ludo
+  0,
   450,    // battleship
   0,
   0,
@@ -85,7 +85,7 @@ export const GAME_MAX_SCORE: readonly number[] = [
   500000,  // game2048
   300,     // connect4
   300,     // checkers
-  1000,    // air_hockey
+  0,
   200000,  // breakout
   1000,    // sudoku
   5000,    // flow
@@ -101,7 +101,7 @@ export const GAME_MAX_SCORE: readonly number[] = [
   300,     // uno
   1000000, // crowd_rush
   1000,    // oracle_runes
-  1000,    // ludo
+  0,
   1500,    // battleship
   0,
   0,

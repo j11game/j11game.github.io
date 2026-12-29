@@ -513,7 +513,7 @@ class SoundSynthesizer {
   }
 
   // =========================================================================
-  // PUBLIC GAMEPLAY & FOLEY SFX API (100% compatible with all 23 games!)
+  // PUBLIC GAMEPLAY & FOLEY SFX API for all games
   // =========================================================================
 
   /** Ultra-subtle carved wooden chess piece touch (ZERO mosquito/fly beep!) */
@@ -1073,7 +1073,7 @@ class SoundSynthesizer {
     ]);
   }
 
-  /** 23 Bespoke Multi-Voiced Stereo Mini-Symphonies (Zero external files!) */
+  /** Bespoke Multi-Voiced Stereo Mini-Symphonies (Zero external files!) */
   public playGameFanfare(gameId: string) {
     if (!this.enabled) return;
 
@@ -1175,7 +1175,6 @@ class SoundSynthesizer {
         ]);
         break;
 
-      case 'air_hockey':
       case 'breakout':
       case 'plane_shooter':
       case 'crowd_rush':
@@ -1192,7 +1191,6 @@ class SoundSynthesizer {
         ]);
         break;
 
-      case 'ludo':
       case 'uno':
       case 'connect4':
       case 'checkers':

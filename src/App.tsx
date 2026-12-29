@@ -47,14 +47,12 @@ const SudokuGame = lazy(() => import('./games/SudokuGame').then((m) => ({ defaul
 const StackTowerGame = lazy(() => import('./games/StackTowerGame').then((m) => ({ default: m.StackTowerGame })));
 const BreakoutGame = lazy(() => import('./games/BreakoutGame').then((m) => ({ default: m.BreakoutGame })));
 const FlowConnectGame = lazy(() => import('./games/FlowConnectGame').then((m) => ({ default: m.FlowConnectGame })));
-const AirHockeyGame = lazy(() => import('./games/AirHockeyGame').then((m) => ({ default: m.AirHockeyGame })));
 const CheckersGame = lazy(() => import('./games/CheckersGame').then((m) => ({ default: m.CheckersGame })));
 const Connect4Game = lazy(() => import('./games/Connect4Game').then((m) => ({ default: m.Connect4Game })));
 const TicTacToeGame = lazy(() => import('./games/TicTacToeGame').then((m) => ({ default: m.TicTacToeGame })));
 const UnoGame = lazy(() => import('./games/UnoGame').then((m) => ({ default: m.UnoGame })));
 const CrowdRushGame = lazy(() => import('./games/CrowdRushGame').then((m) => ({ default: m.CrowdRushGame })));
 const OracleRunesGame = lazy(() => import('./games/OracleRunesGame').then((m) => ({ default: m.OracleRunesGame })));
-const LudoGame = lazy(() => import('./games/LudoGame').then((m) => ({ default: m.LudoGame })));
 const BasraGame = lazy(() => import('./games/BasraGame').then((m) => ({ default: m.BasraGame })));
 const TriPeaksGame = lazy(() => import('./games/TriPeaksGame').then((m) => ({ default: m.TriPeaksGame })));
 const BattleshipGame = lazy(() => import('./games/BattleshipGame').then((m) => ({ default: m.BattleshipGame })));
@@ -297,7 +295,6 @@ export default function App() {
       >
         {activeGame === 'stack' && <StackTowerGame lang={lang} />}
         {activeGame === 'game2048' && <Game2048 lang={lang} />}
-        {activeGame === 'air_hockey' && <AirHockeyGame lang={lang} />}
         {activeGame === 'breakout' && <BreakoutGame lang={lang} />}
         {activeGame === 'sudoku' && <SudokuGame lang={lang} />}
         {activeGame === 'flow' && <FlowConnectGame lang={lang} />}
@@ -317,7 +314,6 @@ export default function App() {
         {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
         {activeGame === 'basra' && <BasraGame lang={lang} />}
         {activeGame === 'tripeaks' && <TriPeaksGame lang={lang} />}
-        {activeGame === 'ludo' && <LudoGame lang={lang} />}
         {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
       </Suspense>
       </Fit>
@@ -499,11 +495,9 @@ export default function App() {
         const guideGame = ARCADE_GAMES.find((g) => g.id === (previewGameId || activeGame));
         if (!guideGame) return null;
         const gestures: Record<ArcadeGameId, string[]> = {
-          ludo: ['🎲', '👆', '2–4P'],
           battleship: ['👆 3D', 'R ↻', '8×8 / 10×10'],
           stack: ['👆', 'Space'],
           game2048: ['👆 ↔↕', '◄▲▼►'],
-          air_hockey: ['👆 ↔↕', '2P'],
           breakout: ['👆 ↔', '◄ ►'],
           sudoku: ['👆 1–9', '✎'],
           flow: ['👆 ⤳', '●—●'],

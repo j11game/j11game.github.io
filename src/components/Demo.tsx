@@ -230,14 +230,6 @@ const SCRIPTS: Record<ArcadeGameId, Script> = {
       await h.chase(12000);
     },
   },
-  air_hockey: {
-    run: async (h) => {
-      h.say('حرّك مضربك واضرب القرص لمرمى الخصم', 'Move your mallet and hit the puck into the other goal');
-      await h.chase(6000);
-      h.say('واحمي مرماك. أول واحد بيوصل 7 بيربح', 'Guard your own goal. The first to 7 wins');
-      await h.chase(7000);
-    },
-  },
   oracle_runes: {
     start: () => ({ v: 3, done: 10, n: 3, stars: '', tries: { 3: 10 } }),
     run: async (h) => {
@@ -353,28 +345,6 @@ const SCRIPTS: Record<ArcadeGameId, Script> = {
       await h.say('ضل معك ورقة؟ صيح UNO! وخلّصها لتربح', 'One card left? Call UNO! Then play it to win');
     },
   },
-  ludo: {
-    start: () => ({
-      activePlayers: [0, 2], bots: { 0: false, 1: true, 2: true, 3: true }, tokens: { 0: [6, 20, -1, -1], 1: [-1, -1, -1, -1], 2: [4, -1, -1, -1], 3: [-1, -1, -1, -1] },
-      turnIdx: 0, dice: null, phase: 'roll', winner: null, sixStreak: 0, captures: { 0: 0, 1: 0, 2: 0, 3: 0 }, lastNote: '',
-    }),
-    run: async (h) => {
-      const roll = 'main button.arcade-btn-primary.rounded-2xl', turn = async () => {
-        for (let i = 0; i < 30 && (h.$(roll) as HTMLButtonElement)?.disabled; i++) await h.wait(250);
-        await h.tap(roll);
-        for (let i = 0; i < 12 && !h.$('g[style*="pointer"]'); i++) await h.wait(200);
-        await h.wait(300);
-      };
-      await h.say('ارمي النرد', 'Roll the dice');
-      await turn();
-      await h.say('واختار حجرتك من اللي عم يلمعوا', 'Pick one of your shining pieces');
-      if (h.$('g[style*="pointer"]')) await h.tap('g[style*="pointer"]');
-      await h.say('6 بتطلّع حجرة جديدة. وإذا وقفت على خصمك بيرجع لبيته!', 'A 6 brings out a new piece. Land on a rival to send it home!');
-      await turn();
-      if (h.$('g[style*="pointer"]')) await h.tap('g[style*="pointer"]');
-      await h.say('أول واحد بيوصّل حجاره الأربعة بيربح', 'The first to bring all four home wins');
-    },
-  },
 };
 
 const Demo: React.FC<{ game: ArcadeGameId; ar: boolean; onPlay: () => void; children: () => React.ReactNode }> = ({ game, ar, onPlay, children }) => {
@@ -445,7 +415,7 @@ const Demo: React.FC<{ game: ArcadeGameId; ar: boolean; onPlay: () => void; chil
       chase: async (ms) => {
         const t0 = performance.now();
         for (let last = t0, now = t0; now - t0 < ms; last = now, now = performance.now()) {
-          const [x, y] = sandbox.play?.eye || [0.5, 0.8], to = at($(SCENE) ? SCENE : 'main canvas', 0, Math.max(0.04, Math.min(0.96, x)), y), k = 1 - Math.exp((last - now) / 95);
+          const [x, y] = sandbox.play?.eye || [0.5, 0.8], to = at(SCENE, 0, Math.max(0.04, Math.min(0.96, x)), y), k = 1 - Math.exp((last - now) / 95);
           show([spot[0] + (to[0] - spot[0]) * k, spot[1] + (to[1] - spot[1]) * k]);
           fire('pointermove');
           await wait(12);
