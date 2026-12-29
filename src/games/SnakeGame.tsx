@@ -268,7 +268,7 @@ export const SnakeGame: React.FC<SnakeProps> = ({ lang }) => {
         <div className="flex items-center gap-3 tabular-nums">
           <span>
             <span className="arcade-muted">{ar ? 'النقاط:' : 'Score:'} </span>
-            <strong className="arcade-accent">{state.score}</strong>
+            <strong className="arcade-accent" data-score>{state.score}</strong>
           </span>
           <span>
             <span className="arcade-muted">{ar ? 'الأعلى:' : 'Best:'} </span>
@@ -386,6 +386,7 @@ export const SnakeGame: React.FC<SnakeProps> = ({ lang }) => {
               <button
                 type="button"
                 onClick={() => setState((p) => ({ ...p, isPaused: false }))}
+                data-start
                 className="arcade-btn-primary px-5 py-2 rounded text-xs"
               >
                 {ar ? 'ابدأ اللعب' : 'Start Play'}

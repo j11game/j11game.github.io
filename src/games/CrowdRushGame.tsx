@@ -529,7 +529,7 @@ export const CrowdRushGame: React.FC<{ lang: Language }> = ({ lang }) => {
               <LevelPicker level={level} reached={save.bestStage} last={LAST} label={name} onPick={(n) => { run.current = fresh(n); setLevel(n); setPhase('ready'); }} />
             )}
             {phase === 'ready' && <p className="text-sm opacity-85">{ar ? 'احسب بسرعة وفوت من الباب اللي بيكبّر جيشك أكتر. كل 3 حسابات صح بتجيك طيارة قصف!' : 'Work it out fast and take the door that makes the biggest army. Three right in a row earn an air strike!'}</p>}
-            <button type="button" className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start(fresh(level)))}>
+            <button type="button" data-start className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start(fresh(level)))}>
               {phase === 'over' ? <RotateCcw className="w-5 h-5" /> : <Play className="w-5 h-5" />}
               {phase === 'pause' ? (ar ? 'كمّل' : 'Resume') : phase === 'over' ? (ar ? 'مرة ثانية' : 'Try again') : ar ? 'هجوم!' : 'Charge!'}
             </button>

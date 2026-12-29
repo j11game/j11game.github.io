@@ -4,6 +4,8 @@ import { saveGameState, loadGameState, recordGameStats } from '../utils/storage'
 import { Play, User, Monitor } from 'lucide-react';
 import { CardRenderer, VALUE_LABELS, SUIT_NAMES, type CardSuit, type SolitaireCard } from '../components/CardRenderer';
 import type { Language } from '../types/arcade';
+import { DeckPicker } from '../components/DeckPicker';
+import { useTable } from '../hooks/useTable';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 
@@ -105,13 +107,23 @@ interface HeartsProps {
 
 export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
   const ar = lang === 'ar';
-  const names = ar ? NAMES_AR : NAMES_EN;
 
   const [state, setState] = useState<HeartsState>(() => {
     const saved = loadGameState<HeartsState>('hearts');
     if (saved && Array.isArray(saved.hands) && saved.hands.length === 4) return saved;
     return startNewHeartsRound();
   });
+
+  const { linked, host, seat, ask } = useTable<HeartsState>('hearts', state, setState, startNewHeartsRound, () => loadGameState<HeartsState>('hearts') || startNewHeartsRound(), (type, payload, from) => {
+    if (type === 'PLAY') {
+      const card = state.hands[from * 2].find((c) => c.id === payload);
+      if (card && state.currentTurn === from * 2 && !state.isGameOver && isCardPlayable(card, from * 2)) playCard(from * 2, card);
+    } else if (type === 'NEXT') handleNextRound();
+    else if (type === 'NEW') handleRestartFullGame();
+  });
+  // Two phones sit facing each other with a computer on each side; everyone sees themselves at the bottom
+  const mine = seat * 2, human = (i: number) => i === 0 || (linked && i === 2);
+  const names = [0, 1, 2, 3].map((i) => (linked && human(i) && i !== mine ? (ar ? 'صاحبك' : 'Friend') : (ar ? NAMES_AR : NAMES_EN)[(i - mine + 4) % 4]));
 
   const trickTimerRef = useRef<number | null>(null);
   const sweepTimerRef = useRef<number | null>(null);
@@ -137,8 +149,8 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
   }, []);
 
   useEffect(() => {
-    saveGameState('hearts', state);
-  }, [state]);
+    if (!linked) saveGameState('hearts', state);
+  }, [state, linked]);
 
   const isCardPlayable = useCallback(
     (card: SolitaireCard, playerIdx: number): boolean => {
@@ -232,7 +244,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
             const minScore = Math.min(...nextTotalScores);
             winnerIdx = nextTotalScores.indexOf(minScore);
             // VictoryOverlay plays warm waltz fanfare when player wins
-            recordGameStats('hearts', Math.max(0, 50 - nextTotalScores[0]), winnerIdx === 0);
+            if (!linked) recordGameStats('hearts', Math.max(0, 50 - nextTotalScores[0]), winnerIdx === 0);
           }
 
           return {
@@ -248,18 +260,6 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
             winnerIndex: winnerIdx,
           };
         }
-
-        clearTrickTimer();
-        trickTimerRef.current = window.setTimeout(() => {
-          setState((p) => ({
-            ...p,
-            currentTrick: [],
-            trickLeader: trickWinner,
-            currentTurn: trickWinner,
-            trickNumber: p.trickNumber + 1,
-          }));
-          trickTimerRef.current = null;
-        }, 1220);
 
         return {
           ...prev,
@@ -281,7 +281,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
         gameLog: nextLog,
       };
     });
-  }, []);
+  }, [linked]);
 
   // Cleanly trigger winning highlight & smooth sweep AFTER React commits the 4th card
   useEffect(() => {
@@ -307,11 +307,18 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
       setSweepingWinner(winner);
       soundFx.playCardFlip();
     }, 740);
-    return () => window.clearTimeout(t);
-  }, [state.currentTrick, state.isGameOver]);
+    const next = window.setTimeout(() => {
+      if (!host || !state.hands[0].length) return;
+      setState((p) => ({ ...p, currentTrick: [], trickLeader: winner, currentTurn: winner, trickNumber: p.trickNumber + 1 }));
+    }, 1220);
+    return () => {
+      window.clearTimeout(t);
+      window.clearTimeout(next);
+    };
+  }, [state.currentTrick, state.isGameOver, host]);
 
   useEffect(() => {
-    if (state.currentTurn > 0 && state.currentTurn <= 3 && !state.isGameOver) {
+    if (host && state.currentTurn > 0 && !human(state.currentTurn) && !state.isGameOver) {
       const timer = window.setTimeout(() => {
         const botIdx = state.currentTurn;
         const hand = state.hands[botIdx];
@@ -343,15 +350,15 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
       }, 600);
       return () => window.clearTimeout(timer);
     }
-  }, [state.currentTurn, state.hands, state.isGameOver, state.currentTrick, isCardPlayable, playCard]);
+  }, [state.currentTurn, state.hands, state.isGameOver, state.currentTrick, isCardPlayable, playCard, host, linked]);
 
   const handleHumanPlay = (card: SolitaireCard) => {
-    if (state.currentTurn !== 0 || state.isGameOver) return;
-    if (!isCardPlayable(card, 0)) {
+    if (state.currentTurn !== mine || state.isGameOver) return;
+    if (!isCardPlayable(card, mine)) {
       soundFx.playBeep(250, 0.08);
       return;
     }
-    playCard(0, card);
+    ask('PLAY', card.id);
   };
 
   const handleNextRound = () => {
@@ -377,12 +384,13 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={handleRestartFullGame}
+            onClick={() => ask('NEW')}
             className="arcade-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded text-xs"
           >
             <Play className="w-3.5 h-3.5" />
             <span>{ar ? 'لعبة جديدة' : 'New Game'}</span>
           </button>
+          <DeckPicker ar={ar} />
           <span className="arcade-muted tabular-nums">
             {ar
               ? `الجولة ${state.roundNumber} · اللمة ${state.trickNumber}/13`
@@ -419,7 +427,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
               }
             >
               <div className="font-bold flex items-center justify-center gap-1.5">
-                {idx === 0 ? (
+                {human(idx) ? (
                   <User className="w-3.5 h-3.5 arcade-accent" />
                 ) : (
                   <Monitor className="w-3.5 h-3.5 arcade-muted" />
@@ -452,16 +460,16 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
         dir="ltr"
       >
         <div className="absolute top-2 left-1/2 -translate-x-1/2 text-[11px] font-bold arcade-muted tabular-nums">
-          {names[2]} ({state.hands[2]?.length})
+          {names[(mine + 2) % 4]} ({state.hands[(mine + 2) % 4]?.length})
         </div>
         <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold arcade-muted tabular-nums">
-          {names[1]} ({state.hands[1]?.length})
+          {names[(mine + 1) % 4]} ({state.hands[(mine + 1) % 4]?.length})
         </div>
         <div className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold arcade-muted tabular-nums">
-          {names[3]} ({state.hands[3]?.length})
+          {names[(mine + 3) % 4]} ({state.hands[(mine + 3) % 4]?.length})
         </div>
         <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[11px] font-bold arcade-muted tabular-nums">
-          {names[0]} ({state.hands[0]?.length})
+          {names[mine]} ({state.hands[mine]?.length})
         </div>
 
         {state.currentTrick.length === 0 ? (
@@ -474,23 +482,24 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
         ) : (
           <div className="relative w-56 h-48 sm:w-64 sm:h-52">
             {state.currentTrick.map((tc) => {
+              const at = (tc.playerIndex - mine + 4) % 4, to = sweepingWinner === null ? null : (sweepingWinner - mine + 4) % 4;
               const posClass =
-                tc.playerIndex === 0
+                at === 0
                   ? 'bottom-0 left-1/2 -translate-x-1/2'
-                  : tc.playerIndex === 1
+                  : at === 1
                     ? 'left-0 top-1/2 -translate-y-1/2'
-                    : tc.playerIndex === 2
+                    : at === 2
                       ? 'top-0 left-1/2 -translate-x-1/2'
                       : 'right-0 top-1/2 -translate-y-1/2';
               const isTrickWin = trickWinnerCard === tc.playerIndex && state.currentTrick.length === 4;
               const sweepTransform =
-                sweepingWinner === 0
+                to === 0
                   ? 'translate3d(0, 105px, 0) scale(0.72)'
-                  : sweepingWinner === 1
+                  : to === 1
                     ? 'translate3d(-125px, 0, 0) scale(0.72)'
-                    : sweepingWinner === 2
+                    : to === 2
                       ? 'translate3d(0, -100px, 0) scale(0.72)'
-                      : sweepingWinner === 3
+                      : to === 3
                         ? 'translate3d(125px, 0, 0) scale(0.72)'
                         : undefined;
               return (
@@ -503,7 +512,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
                         : { transform: 'translate3d(0, 0, 0)', opacity: 1 }
                     }
                   >
-                    <div className={`card-toss-${tc.playerIndex}`}>
+                    <div className={`card-toss-${at}`}>
                       <CardRenderer
                         card={tc.card}
                         staticView
@@ -524,18 +533,18 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
       <div className="arcade-panel flex flex-col gap-2 p-2.5 rounded">
         <div className="flex items-center justify-between text-xs">
           <span className="font-bold arcade-accent">
-            {state.currentTurn === 0
+            {state.currentTurn === mine
               ? ar ? 'دورك — انقر على ورقة للعب:' : 'Your Turn — Tap a card to play:'
               : ar ? 'أوراقك:' : 'Your Hand:'}
           </span>
           <span className="arcade-muted tabular-nums">
-            {state.hands[0]?.length} {ar ? 'أوراق متبقية' : 'cards left'}
+            {state.hands[mine]?.length} {ar ? 'أوراق متبقية' : 'cards left'}
           </span>
         </div>
 
         <div className="flex items-center justify-center gap-1.5 flex-wrap py-2" dir="ltr">
-          {state.hands[0]?.map((card, idx) => {
-            const playable = state.currentTurn === 0 && isCardPlayable(card, 0);
+          {state.hands[mine]?.map((card, idx) => {
+            const playable = state.currentTurn === mine && isCardPlayable(card, mine);
             return (
               <div
                 key={`${card.id}-${dealEpoch}`}
@@ -581,7 +590,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
             </div>
             <button
               type="button"
-              onClick={handleNextRound}
+              onClick={() => ask('NEXT')}
               className="arcade-btn-primary w-full py-2.5 rounded text-sm"
             >
               {ar ? 'الجولة التالية' : 'Next Round'}
@@ -591,17 +600,17 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
       )}
 
       {/* Game Over / Victory Celebration */}
-      {state.isGameOver && state.winnerIndex === 0 && (
+      {state.isGameOver && state.winnerIndex === mine && (
         <VictoryOverlay
           gameId="hearts"
           headline={ar ? 'مبروك! ♥' : 'YOU WIN! ♥'}
-          score={state.totalScores[0]}
+          score={state.totalScores[mine]}
           subline={names.map((n, i) => `${n}: ${state.totalScores[i]}`).join(' · ')}
-          onReplay={handleRestartFullGame}
+          onReplay={() => ask('NEW')}
           replayLabel={ar ? 'لعبة جديدة' : 'Play Again'}
         />
       )}
-      {state.isGameOver && state.winnerIndex !== 0 && <Defeat gameId="hearts" headline={ar ? `فاز ${names[state.winnerIndex ?? 0]}` : `${names[state.winnerIndex ?? 0]} wins`} subline={names.map((n, i) => `${n}: ${state.totalScores[i]}`).join(' · ')} onReplay={handleRestartFullGame} />}
+      {state.isGameOver && state.winnerIndex !== mine && <Defeat gameId="hearts" headline={ar ? `فاز ${names[state.winnerIndex ?? 0]}` : `${names[state.winnerIndex ?? 0]} wins`} subline={names.map((n, i) => `${n}: ${state.totalScores[i]}`).join(' · ')} onReplay={() => ask('NEW')} />}
     </div>
   );
 };
