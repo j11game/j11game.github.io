@@ -227,7 +227,7 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const dir = ((k.has('ArrowRight') || k.has('d') ? 1 : 0) - (k.has('ArrowLeft') || k.has('a') ? 1 : 0)) * (on(s, 'dizzy') ? -1 : 1);
     const reach = W / 2 - paddle(s) / 2;
     s.tx = Math.max(-reach, Math.min(reach, s.tx + dir * W * 1.05 * dt));
-    s.x += (s.tx - s.x) * (1 - Math.exp(-38 * dt));
+    s.x += (s.tx - s.x) * (1 - Math.exp(-70 * dt));
 
     const cw = (W - 0.8) / 12, ch = wide ? 1.2 : 1.25;
     for (const b of s.bricks) {
@@ -435,7 +435,7 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
 
   const { ref, pen, ok } = useStage((g, dt) => {
     let s = run.current;
-    const wide = g.aspect >= 1, W = wide ? 37 : 20, L = wide ? 21.5 : Math.max(26, Math.min(36, Math.round(18.5 / g.aspect)));
+    const wide = g.aspect >= 1, W = wide ? Math.max(37, Math.min(46, Math.round(25 * g.aspect - 2))) : 20, L = wide ? 21.5 : Math.max(26, Math.min(38, Math.round(19 / g.aspect)));
     if (s.W !== W || s.L !== L) {
       // The phone was turned: the same game goes on in the new shape
       const kx = W / (s.W || W), kz = L / (s.L || L);
@@ -471,15 +471,14 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const w = worldOf(s.level), o = air.current, gold = on(s, 'gold'), accent = gold ? GOLD : w.prop[3], pz = home(s);
     o.mix = Math.min(1, o.mix + dt * 0.7);
     const corner: Vec3[] = [-1, 1].flatMap((x) => [-1, 1].flatMap((z) => [0, 1.3].map((y) => [x * (W / 2 + 0.9), y, z * (L / 2 + 0.5)] as Vec3)));
-    const [eye, at] = g.frame(corner, [0, 1, wide ? 0.55 : 0.3], 0.8, wide ? [0.02, 0.02, 0.02] : [0.01, 0.055, 0.01]);
+    // Seen from above: nothing stands in front of the table and both sides are the same width
+    const [eye, at] = g.frame(corner, [0, 1, 0.035], 0.5, wide ? [0.006, 0.045, 0.006] : [0.004, 0.05, 0.006]);
     const q = () => (Math.random() - 0.5) * s.shake * 0.7;
-    g.begin([eye[0] + q(), eye[1] + q(), eye[2] + q()], at, 0.8, { ...mixLook(o.from.look, w.look, o.mix), sun: [-0.42, 1, 0.3], light: [1.25, 1.2, 1.1], far: 190, shadow: [0, 0, 0, Math.hypot(W, L) / 2 + 2] });
-    g.land({ ...w.land, y: -24, seed: s.level * 7 }, s.run, 95);
+    const look = mixLook(o.from.look, w.look, o.mix), dim = (c: Vec3, k: number, add: Vec3) => c.map((v, i) => v * k + add[i]) as Vec3;
+    g.begin([eye[0] + q(), eye[1] + q(), eye[2] + q()], at, 0.5, { ...look, fog: dim(look.fog, 0.3, [0.03, 0.04, 0.1]), stars: 1, sun: [-0.4, 0.75, -0.85], light: [1.25, 1.2, 1.1], far: 190, shadow: [0, 0, 0, Math.hypot(W, L) / 2 + 2] });
 
-    // The table
-    g.add(BOX, 0, -0.55, 0, W + 1.8, 1, L + 1, hex('#1a2340'));
-    for (let i = 1; i < 12; i++) g.add(BOX, -W / 2 + (i * W) / 12, -0.05, 0, 0.05, 0.03, L, hex('#2c3a66'));
-    for (let i = 1; i < 8; i++) g.add(BOX, 0, -0.05, -L / 2 + (i * L) / 8, W, 0.03, 0.05, hex('#2c3a66'));
+    for (let i = 1; i < 12; i++) g.add(BOX, -W / 2 + (i * W) / 12, -0.04, 0, 0.08, 0.03, L, hex('#2c3a66'));
+    for (let i = 1; i < 8; i++) g.add(BOX, 0, -0.04, -L / 2 + (i * L) / 8, W, 0.03, 0.08, hex('#2c3a66'));
     for (const d of [-1, 1]) {
       g.add(BOX, d * (W / 2 + 0.45), 0.35, 0, 0.9, 1.3, L + 1, gold ? GOLD : STEELY, -0.8);
       g.add(BOX, d * (W / 2 + 0.45), 1.03, 0, 0.22, 0.1, L, accent, 0.9);
@@ -547,6 +546,8 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
       drawPortal(g, 0.5, 0, W * 0.96, L * 0.96, true);
       g.say(ar ? `المرحلة ${s.level + 1}` : `Stage ${s.level + 1}`, 0, 1, 0, wide ? 3.2 : 2.2, '#fff');
     }
+    // The table wears the colour of its world. It comes last, so what lies on it is not painted twice
+    g.add(BOX, 0, -0.55, 0, W + 1.8, 1, L + 1, dim(look.fog, 0.1, [0.07, 0.1, 0.2]));
     sparks.current.draw(g, dt, 14);
     if (s.flash) g.glow(0, 2, 0, W * 0.8, GOLD, s.flash * 0.55);
     g.end(0.13);
@@ -598,7 +599,7 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
   return (
     <div className="pp-fill select-none" dir={ar ? 'rtl' : 'ltr'}>
       <div
-        className={`relative w-full h-full overflow-hidden touch-none bg-black rounded-[inherit] ${phase === 'play' ? 'cursor-none' : ''}`}
+        className={`relative w-full h-full overflow-hidden touch-none bg-black ${phase === 'play' ? 'cursor-none' : ''}`}
         onPointerMove={steer}
         onPointerDown={(e) => {
           if (phase !== 'play') return;

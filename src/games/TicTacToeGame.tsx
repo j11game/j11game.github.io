@@ -8,7 +8,7 @@ import { useResult } from '../hooks/useResult';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 import { useWinReveal } from '../hooks/useWinReveal';
-import { useLink } from '../hooks/useLink';
+import { Sides, useSides, type Pick } from '../components/Sides';
 
 type Mark = '' | 'X' | 'O';
 type Mode = 'cpu' | 'local' | 'p2p';
@@ -37,7 +37,11 @@ interface XOState {
   scores: { X: number; O: number; draw: number };
   /** Two players: nobody plays until they say who starts this round. */
   ask?: boolean;
+  first?: 1 | 2;
+  cols?: [string, string];
 }
+/** X or O, whoever the player chose to begin against the computer. */
+const opener = (s: XOState): 'X' | 'O' => (s.mode === 'cpu' && s.first === 2 ? 'O' : 'X');
 
 function makeEmpty(size: BoardSize): Mark[] {
   return Array(size * size).fill('') as Mark[];
@@ -364,7 +368,13 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
   });
 
   const need = useMemo(() => getWinNeed(state.size), [state.size]);
-  const link = useLink();
+  const now: Pick = { first: state.first || 1, cols: state.cols || ['var(--arcade-primary)', 'var(--arcade-cool)'] }, [inkX, inkO] = now.cols;
+  const sides = useSides('xo', now, (p) =>
+    setState((s) => ({
+      ...s, cols: p.cols,
+      ...(s.mode !== 'cpu' || p.first === (s.first || 1) ? null : { first: p.first, board: makeEmpty(s.size), turn: p.first === 2 ? 'O' : 'X', winner: null, winLine: [] }),
+    })));
+  const { link } = sides;
   const askRef = useRef(false);
   askRef.current = Boolean(state.ask);
   const myP2PMark: 'X' | 'O' = btManager.status.role === 'guest' ? 'O' : 'X';
@@ -438,7 +448,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
         ...prev,
         size: targetSize,
         board: makeEmpty(targetSize),
-        turn: 'X',
+        turn: opener(prev),
         ask: prev.mode !== 'cpu',
         winner: null,
         winLine: [],
@@ -462,17 +472,18 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
 
   // CPU turn
   useEffect(() => {
-    if (state.mode !== 'cpu' || state.winner || state.turn !== 'O') return;
+    if (state.mode !== 'cpu' || state.winner || state.turn !== 'O' || sides.open) return;
     const t = window.setTimeout(() => {
       const move = pickCpuMove([...state.board], state.size, state.level);
       if (move >= 0) applyMove(move, 'O');
     }, state.size >= 5 ? 240 : 320);
     return () => window.clearTimeout(t);
-  }, [state.mode, state.winner, state.turn, state.board, state.size, state.level, applyMove]);
+  }, [state.mode, state.winner, state.turn, state.board, state.size, state.level, applyMove, sides.open]);
 
   // P2P offline link listener
   useEffect(() => {
     return btManager.listen('xo', (msg) => {
+      sides.hear(msg);
       const data = (msg.payload || {}) as { idx?: number; size?: BoardSize; m?: 'X' | 'O' };
       if (msg.type === 'move' && typeof data.idx === 'number') {
         applyMove(data.idx, data.m, true);
@@ -506,7 +517,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
       <div className="flex flex-wrap items-center justify-center gap-1.5 w-full">
         <button
           type="button"
-          onClick={() => setState((s) => ({ ...s, mode: 'cpu', board: makeEmpty(s.size), turn: 'X', ask: false, winner: null, winLine: [] }))}
+          onClick={() => { setState((s) => ({ ...s, mode: 'cpu', board: makeEmpty(s.size), turn: s.first === 2 ? 'O' : 'X', ask: false, winner: null, winLine: [] })); sides.setOpen(true); }}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${state.mode === 'cpu' ? 'arcade-btn-primary' : 'arcade-btn'}`}
         >
           <Monitor className="w-3.5 h-3.5" />
@@ -585,8 +596,8 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
           <span
             className="arcade-well px-2.5 py-1 rounded-xl font-black flex items-center gap-1.5"
             style={{
-              color: 'var(--arcade-primary)',
-              borderColor: !state.winner && state.turn === 'X' ? 'var(--arcade-primary)' : undefined,
+              color: inkX,
+              borderColor: !state.winner && state.turn === 'X' ? inkX : undefined,
             }}
           >
             <span>✕</span>
@@ -598,8 +609,8 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
           <span
             className="arcade-well px-2.5 py-1 rounded-xl font-black flex items-center gap-1.5"
             style={{
-              color: 'var(--arcade-cool)',
-              borderColor: !state.winner && state.turn === 'O' ? 'var(--arcade-cool)' : undefined,
+              color: inkO,
+              borderColor: !state.winner && state.turn === 'O' ? inkO : undefined,
             }}
           >
             <span>◯</span>
@@ -616,6 +627,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
             <Trophy className="w-3 h-3" />
             <span>{need}</span>
           </span>
+          <Sides ar={ar} sides={sides} now={now} mode={state.mode} button="arcade-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold" plain={state.mode !== 'cpu'} />
           <button
             type="button"
             onClick={() => resetRound(state.size, true)}
@@ -659,7 +671,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
             <span className="arcade-muted">{ar ? 'الدور:' : 'Turn:'}</span>
             <span
               className="font-black text-base"
-              style={{ color: state.turn === 'X' ? 'var(--arcade-primary)' : 'var(--arcade-cool)' }}
+              style={{ color: state.turn === 'X' ? inkX : inkO }}
             >
               {state.turn === 'X' ? '✕' : '◯'}
             </span>
@@ -683,7 +695,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
                 data-first={m}
                 onClick={() => startWith(m)}
                 className="arcade-btn w-28 h-28 rounded-3xl flex flex-col items-center justify-center font-extrabold"
-                style={{ color: m === 'X' ? 'var(--arcade-primary)' : 'var(--arcade-cool)' }}
+                style={{ color: m === 'X' ? inkX : inkO }}
               >
                 <span className="text-5xl leading-none">{m === 'X' ? '✕' : '◯'}</span>
                 {state.mode === 'p2p' && link.connected && <span className="text-xs mt-2">{m === myP2PMark ? (ar ? 'أنا' : 'Me') : ar ? 'صاحبي' : 'My friend'}</span>}
@@ -720,17 +732,15 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
               }`}
               style={{
                 background: isWin
-                  ? isX
-                    ? 'linear-gradient(145deg, color-mix(in srgb, var(--arcade-primary) 38%, var(--arcade-surface-alt)), var(--arcade-surface))'
-                    : 'linear-gradient(145deg, color-mix(in srgb, var(--arcade-cool) 38%, var(--arcade-surface-alt)), var(--arcade-surface))'
+                  ? `linear-gradient(145deg, color-mix(in srgb, ${isX ? inkX : inkO} 38%, var(--arcade-surface-alt)), var(--arcade-surface))`
                   : 'linear-gradient(160deg, var(--arcade-surface-alt) 0%, var(--arcade-surface) 100%)',
                 border: isWin
-                  ? `2.5px solid ${isX ? 'var(--arcade-primary)' : 'var(--arcade-cool)'}`
+                  ? `2.5px solid ${isX ? inkX : inkO}`
                   : '1px solid var(--arcade-border)',
                 boxShadow: isWin
-                  ? `0 0 24px ${isX ? 'var(--arcade-primary)' : 'var(--arcade-cool)'}, inset 0 1px 0 rgba(255,255,255,0.28)`
+                  ? `0 0 24px ${isX ? inkX : inkO}, inset 0 1px 0 rgba(255,255,255,0.28)`
                   : 'var(--shadow-soft)',
-                color: isX ? 'var(--arcade-primary)' : 'var(--arcade-cool)',
+                color: isX ? inkX : inkO,
                 transform: isWin ? 'scale(1.06)' : undefined,
                 opacity: dimNonWin ? 0.35 : 1,
               }}
