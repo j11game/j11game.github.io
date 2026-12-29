@@ -78,6 +78,19 @@ export function recordGameStats(gameKey: string, score: number = 0, isWin: boole
   }
 }
 
+export type MatchLevel = 'easy' | 'medium' | 'hard';
+
+/**
+ * Fair result of a one-on-one match. A harder computer is worth more, a linked friend counts like a
+ * medium computer on the winner's own phone, and two players sharing one phone never touch the ranking.
+ */
+export function recordMatch(gameKey: string, mode: string, level: MatchLevel, won: boolean): number {
+  if (mode === 'local') return 0;
+  const points = !won ? 0 : mode === 'p2p' || level === 'medium' ? 200 : level === 'hard' ? 300 : 100;
+  recordGameStats(gameKey, points, won);
+  return points;
+}
+
 /** Ask the shell (App) to return to the lobby from inside any game (e.g. "Save & Exit" buttons). */
 export function requestExitToLobby(): void {
   if (typeof window === 'undefined') return;

@@ -276,7 +276,8 @@ export function getMyOverallPlanetRank(): {
     state.snapshot,
     OVERALL_TABLE_IDX,
     overall.score,
-    getPlayerId32(state.profile.pid)
+    getPlayerId32(state.profile.pid),
+    overall.wins
   );
   return {
     score: overall.score,
@@ -301,7 +302,7 @@ export function getMyGameGlobalRank(gameId: string, overrideScore?: number): {
   const wins = Math.max(0, Math.floor(stats.wins[gameId] || 0));
   const rankInfo =
     idx >= 0
-      ? estimateGlobalRank(state.snapshot, idx, bestScore, getPlayerId32(state.profile.pid))
+      ? estimateGlobalRank(state.snapshot, idx, bestScore, getPlayerId32(state.profile.pid), wins)
       : null;
   return { bestScore, wins, rankInfo };
 }
@@ -342,6 +343,13 @@ export async function syncGlobalRankNow(forcePushProfile = false): Promise<boole
           }),
         });
 
+        // Two phones drew the same random ID: take a new one and send everything again
+        if (res.status === 403) {
+          state.profile = { ...state.profile, pid: randomHex(4) };
+          saveProfile(state.profile);
+          saveSyncedMap({});
+          profileDirty = true;
+        }
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
