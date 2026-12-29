@@ -269,21 +269,11 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     gravity: 185,
     bursts: 56,
   },
-  tank_duel: {
-    accent: '#fb7185',
-    glow: 'rgba(251,113,133,0.55)',
-    badge: '⛨',
-    glyphs: ['🔥', '⚡', '✦', '★'],
-    colors: ['#38bdf8', '#fb7185', '#facc15', '#f97316', '#ffffff'],
-    kind: 'spark',
-    gravity: 195,
-    bursts: 60,
-  },
 };
 
 /**
  * Joyful, pure-code full-screen celebration overlay with a unique particle show
- * and synthesized musical fanfare for each of the 23 games. Zero external assets.
+ * and synthesized musical fanfare for every game. Zero external assets.
  */
 export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
   gameId,
@@ -509,7 +499,7 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
           }}
         />
 
-        <div className="relative z-10 flex flex-col items-center gap-3 max-h-[calc(100dvh-5rem)] overflow-y-auto">
+        <div className="relative z-10 flex flex-col items-center gap-3 max-h-[calc(100dvh/var(--z,1)-5rem)] overflow-y-auto">
           <div
             className="w-20 h-20 rounded-full flex items-center justify-center text-4xl font-black shadow-2xl"
             style={{

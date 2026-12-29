@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import { ARCADE_GAMES, type ArcadeGameId, type Language } from '../types/arcade';
 import {
-  CANONICAL_GAME_IDS,
   OVERALL_TABLE_IDX,
   countryToFlag,
   gameIdToIndex,
@@ -275,8 +274,8 @@ export const GlobalLeaderboardModal: React.FC<GlobalLeaderboardModalProps> = ({
                     </div>
                     <div className="text-[10px] arcade-muted">
                       {ar
-                        ? `نقاط الكوكب: ${overallMine.score.toLocaleString()} · ${overallMine.gamesPlayedCount}/23 لعبة`
-                        : `Planet Pts: ${overallMine.score.toLocaleString()} · ${overallMine.gamesPlayedCount}/23 games`}
+                        ? `نقاط الكوكب: ${overallMine.score.toLocaleString()} · ${overallMine.gamesPlayedCount}/${ARCADE_GAMES.length} لعبة`
+                        : `Planet Pts: ${overallMine.score.toLocaleString()} · ${overallMine.gamesPlayedCount}/${ARCADE_GAMES.length} games`}
                     </div>
                   </div>
                 </div>
@@ -324,9 +323,9 @@ export const GlobalLeaderboardModal: React.FC<GlobalLeaderboardModalProps> = ({
               }}
             >
               <option value="">
-                {ar ? '— اختر لعبة محددة (23 لعبة) —' : '— Select specific game (23) —'}
+                {ar ? '— اختر لعبة محددة  —' : '— Select specific game —'}
               </option>
-              {CANONICAL_GAME_IDS.map((id) => {
+              {ARCADE_GAMES.map(({ id }) => {
                 const meta = ARCADE_GAMES.find((g) => g.id === id);
                 if (!meta) return null;
                 return (
@@ -525,8 +524,8 @@ export const GlobalLeaderboardModal: React.FC<GlobalLeaderboardModalProps> = ({
             <Cpu className="w-3 h-3 arcade-accent" />
             <span>
               {ar
-                ? `ملف العالم المايكروي (lb.bin): ${formatBytes(rankState.snapshotBytes)} · 23 لعبة + الشامل`
-                : `Micro-Binary World File (lb.bin): ${formatBytes(rankState.snapshotBytes)} · 23 games + Overall`}
+                ? `ملف العالم المايكروي (lb.bin): ${formatBytes(rankState.snapshotBytes)} · كل الألعاب + الشامل`
+                : `Micro-Binary World File (lb.bin): ${formatBytes(rankState.snapshotBytes)} · all games + Overall`}
             </span>
           </span>
           <span className="font-num">
