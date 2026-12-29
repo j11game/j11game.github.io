@@ -1,6 +1,0 @@
-{
-  "name": "صالة ألعاب الثمانينات ريترو - Retro 80s Offline Arcade",
-  "description": "مكتبة ألعاب كلاسيكية كاملة بالمحارف والرسوم النقطية تعمل بدون إنترنت مع حفظ التقدم التلقائي (سوليتير، شطرنج، كوبة، تتريس، طائرة حربية، ذاكرة، ثعبان، ألغام)",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
