@@ -937,34 +937,5 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
         </g>
       );
     }
-
-    case 'tank_duel': {
-      return (
-        <g>
-          <rect x="0" y="0" width="120" height="120" fill="#09151c" />
-          {/* Center steel ricochet block */}
-          <rect x="44" y="52" width="32" height="16" rx="4" fill="#475569" stroke="#94a3b8" strokeWidth="1.8" />
-          {/* Glowing ricochet bullet path */}
-          <polyline points="34,82 20,56 66,34" fill="none" stroke="#fef08a" strokeWidth="2.4" strokeDasharray="5 4" />
-          <circle cx="20" cy="56" r="4" fill="#facc15" />
-          {/* Player 1 Blue Tank (bottom) */}
-          <g transform="translate(36 86) rotate(-42)">
-            <rect x="-13" y="-12" width="26" height="6" rx="2" fill="#1e293b" />
-            <rect x="-13" y="6" width="26" height="6" rx="2" fill="#1e293b" />
-            <rect x="-11" y="-8" width="22" height="16" rx="4" fill="#38bdf8" stroke="#bae6fd" strokeWidth="1.5" />
-            <rect x="2" y="-2.5" width="15" height="5" rx="2" fill="#f8fafc" />
-            <circle cx="0" cy="0" r="5" fill="#0f172a" stroke="#7dd3fc" strokeWidth="1.4" />
-          </g>
-          {/* Player 2 Coral Tank (top) */}
-          <g transform="translate(84 32) rotate(138)">
-            <rect x="-13" y="-12" width="26" height="6" rx="2" fill="#1e293b" />
-            <rect x="-13" y="6" width="26" height="6" rx="2" fill="#1e293b" />
-            <rect x="-11" y="-8" width="22" height="16" rx="4" fill="#fb7185" stroke="#fecdd3" strokeWidth="1.5" />
-            <rect x="2" y="-2.5" width="15" height="5" rx="2" fill="#f8fafc" />
-            <circle cx="0" cy="0" r="5" fill="#0f172a" stroke="#fda4af" strokeWidth="1.4" />
-          </g>
-        </g>
-      );
-    }
   }
 }

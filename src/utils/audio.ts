@@ -640,6 +640,107 @@ class SoundSynthesizer {
     } catch {}
   }
 
+  /** A few notes in a row: the short way to give any event its own sound. */
+  public tune(notes: number[], step = 0.07, voice: InstrumentVoice = 'bell', v = 0.16) {
+    this.playScore(notes.map((f, i) => ({ f, t: i * step, d: step * 2.6, v, voice, pan: (i / notes.length - 0.4) * 0.5 })));
+  }
+
+  /** Filtered noise that fades out: the grain of every stone sound. */
+  private grit(ctx: AudioContext, at: number, dur: number, vol: number, freq: number, q: number, wet: number, curve?: Float32Array) {
+    if (!this.noiseBuffer) return;
+    const src = ctx.createBufferSource(), band = ctx.createBiquadFilter(), amp = ctx.createGain();
+    src.buffer = this.noiseBuffer;
+    src.playbackRate.value = 0.8 + Math.random() * 0.4;
+    band.type = 'bandpass';
+    band.frequency.value = freq;
+    band.Q.value = q;
+    if (curve) amp.gain.setValueCurveAtTime(curve.map((v) => v * vol), at, dur);
+    else {
+      amp.gain.setValueAtTime(vol, at);
+      amp.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    }
+    src.connect(band);
+    band.connect(amp);
+    this.routeOut(ctx, amp, wet);
+    src.start(at, Math.random() * 0.6, dur + 0.02);
+  }
+
+  /** A block of stone hits stone: a click, the short dull tones of a heavy body, and a thump. All of it is sums. */
+  public stone(force = 0.6, later = 0) {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const at = ctx.currentTime + later + 0.005, size = 0.92 + Math.random() * 0.16;
+    this.grit(ctx, at, 0.035, force * 0.9, 2300, 0.7, 0.2);
+    this.grit(ctx, at + 0.004, 0.13, force * 1.1, 520, 1.1, 0.3);
+    // The tones of a slab do not fit together like a string's, that is why it sounds like rock
+    for (const [f, d, v] of [[171, 0.13, 0.5], [293, 0.09, 0.34], [467, 0.06, 0.24], [811, 0.035, 0.16]]) {
+      const osc = ctx.createOscillator(), amp = ctx.createGain();
+      osc.frequency.setValueAtTime(f * size * 1.06, at);
+      osc.frequency.exponentialRampToValueAtTime(f * size, at + 0.03);
+      amp.gain.setValueAtTime(v * force, at);
+      amp.gain.exponentialRampToValueAtTime(0.0001, at + d);
+      osc.connect(amp);
+      this.routeOut(ctx, amp, 0.3);
+      osc.start(at);
+      osc.stop(at + d + 0.02);
+    }
+    if (force > 0.3) this.playSubPunch(ctx, 88, 38, 0.17, force * 0.55, at, 0.12);
+  }
+
+  /** Stone dragged over stone: it sticks and slips all the time. */
+  public scrape(dur = 0.3) {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const n = Math.max(8, Math.round(dur * 90)), slip = new Float32Array(n);
+    let v = 0.4;
+    for (let i = 0; i < n; i++) {
+      v = Math.random() < 0.3 ? Math.random() : v * 0.8;
+      slip[i] = (0.25 + v * 0.75) * Math.sin((Math.PI * (i + 0.5)) / n);
+    }
+    slip[n - 1] = 0;
+    this.grit(ctx, ctx.currentTime + 0.005, dur, 0.55, 380, 1.4, 0.25, slip);
+    this.grit(ctx, ctx.currentTime + 0.005, dur, 0.22, 1500, 0.9, 0.2, slip);
+  }
+
+  public sandStep() {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (ctx) this.grit(ctx, ctx.currentTime, 0.05, 0.22, 700 + Math.random() * 300, 0.8, 0.12);
+  }
+
+  /** Walled in: stones close around him, a low note sinks, and it echoes. */
+  public trapped() {
+    this.scrape(0.7);
+    [0.55, 0.78, 1.0].forEach((t, i) => this.stone(0.55 + i * 0.2, t));
+    this.playScore([
+      { f: 233.08, t: 1.15, d: 0.5, v: 0.2, voice: 'brass' },
+      { f: 220, t: 1.55, d: 0.5, v: 0.19, voice: 'brass' },
+      { f: 207.65, t: 1.95, d: 1.1, v: 0.2, voice: 'brass' },
+      { f: 69.3, t: 1.95, d: 1.3, v: 0.2, voice: 'pad' },
+    ]);
+  }
+
+  private band = 0;
+  /** Quiet background music, composed on the spot from a number. No argument stops it. */
+  public music(seed = 0) {
+    window.clearInterval(this.band);
+    this.band = 0;
+    if (!seed) return;
+    const roots = [[0, -4, 3, -2], [0, 3, -4, -2], [0, 5, -4, 7], [0, -2, -4, -5]][seed % 4], key = 110 * Math.pow(2, (seed % 5) / 12), beat = 0.135;
+    const note = (n: number) => key * Math.pow(2, n / 12);
+    let step = 0, at = 0;
+    this.band = window.setInterval(() => {
+      const ctx = this.enabled && !document.hidden ? this.initCtx() : null;
+      if (!ctx || ctx.state !== 'running') return void (at = 0);
+      if (at < ctx.currentTime) at = ctx.currentTime + 0.06;
+      for (; at < ctx.currentTime + 0.3; at += beat, step++) {
+        const root = roots[Math.floor(step / 16) % 4], s = step % 16, up = [0, 7, 12, 15, 19, 15, 12, 7][(step * (1 + (seed % 3))) % 8];
+        if (s % 4 === 0) this.playSubPunch(ctx, 110, 42, 0.09, 0.1, at, 0.02);
+        if (s % 4 !== 3) this.playPluckVoice(ctx, note(root) / 2, 0.16, 0.07, at, 0, 0.05);
+        if (step >= 32 && s % 2 === 0) this.playMarimbaVoice(ctx, note(root + up + 12), 0.13, 0.035, at, s % 4 ? 0.4 : -0.4, 0.3);
+      }
+    }, 90);
+  }
+
   /** Modern tactile UI/gameplay chime (replaces raw 8-bit square beeps!) */
   public playBeep(freq = 600, duration = 0.06, type: OscillatorType = 'triangle') {
     if (!this.enabled) return;
@@ -937,14 +1038,22 @@ class SoundSynthesizer {
     ]);
   }
 
-  /** Cinematic warm descending orchestral cadence (replaces harsh buzz!) */
+  private wept = 0;
+  /** Losing: a slow, quiet melody in a minor key that sinks down and stays there. */
   public playGameOver() {
+    if (Date.now() - this.wept < 5000) return;
+    this.wept = Date.now();
     this.playScore([
-      { f: 392.0, t: 0.0, d: 0.32, v: 0.20, voice: 'brass', pan: -0.2 },
-      { f: 349.23, t: 0.18, d: 0.32, v: 0.19, voice: 'brass', pan: 0.2 },
-      { f: 311.13, t: 0.36, d: 0.38, v: 0.19, voice: 'piano', pan: -0.15 },
-      { f: 261.63, t: 0.56, d: 0.72, v: 0.22, voice: 'brass', pan: 0 },
-      { f: 130.81, t: 0.56, d: 0.78, v: 0.20, voice: 'pad', pan: 0 },
+      { f: 220, t: 0.1, d: 1.5, v: 0.1, voice: 'pad', pan: -0.2 },
+      { f: 261.63, t: 0.1, d: 1.5, v: 0.08, voice: 'pad', pan: 0.2 },
+      { f: 659.25, t: 0.1, d: 0.6, v: 0.17, voice: 'piano', pan: -0.1 },
+      { f: 587.33, t: 0.6, d: 0.6, v: 0.16, voice: 'piano', pan: 0.1 },
+      { f: 523.25, t: 1.1, d: 0.8, v: 0.16, voice: 'piano', pan: -0.1 },
+      { f: 174.61, t: 1.6, d: 1.3, v: 0.1, voice: 'pad', pan: 0 },
+      { f: 440, t: 1.75, d: 0.7, v: 0.15, voice: 'piano', pan: 0.1 },
+      { f: 415.3, t: 2.3, d: 0.8, v: 0.14, voice: 'piano', pan: 0 },
+      { f: 110, t: 2.95, d: 1.8, v: 0.13, voice: 'pad', pan: 0 },
+      { f: 329.63, t: 2.95, d: 1.6, v: 0.13, voice: 'piano', pan: 0 },
     ]);
   }
 
@@ -1068,7 +1177,6 @@ class SoundSynthesizer {
       case 'air_hockey':
       case 'breakout':
       case 'plane_shooter':
-      case 'tank_duel':
       case 'crowd_rush':
         // Heroic Stadium / Synthwave Orchestral Power Fanfare
         this.playExplosion();

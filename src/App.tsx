@@ -8,10 +8,12 @@ import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade
 import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
-import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
+import { Fit, useFullScreen, useWide } from './components/Theater';
 import { btManager } from './utils/bluetooth';
 import { buildFlightFile, flightInvite } from './utils/flightFile';
 import { translations } from './utils/i18n';
+import { clearGameState, loadGameState } from './utils/storage';
 import { startUpdates, onUpdateReady, checkForUpdate, applyUpdate, isReplaced } from './utils/autoUpdate';
 import { initGlobalRankSync } from './utils/globalRank';
 
@@ -51,7 +53,6 @@ const CrowdRushGame = lazy(() => import('./games/CrowdRushGame').then((m) => ({ 
 const OracleRunesGame = lazy(() => import('./games/OracleRunesGame').then((m) => ({ default: m.OracleRunesGame })));
 const LudoGame = lazy(() => import('./games/LudoGame').then((m) => ({ default: m.LudoGame })));
 const BattleshipGame = lazy(() => import('./games/BattleshipGame').then((m) => ({ default: m.BattleshipGame })));
-const TankDuelGame = lazy(() => import('./games/TankDuelGame').then((m) => ({ default: m.TankDuelGame })));
 
 const THEME_META_COLORS: Record<RetroTheme, string> = {
   botanical: '#0f1d1a',
@@ -67,6 +68,9 @@ function migrateLegacyTheme(val: string | null): RetroTheme {
   if (val === 'amber') return 'terracotta';
   return 'botanical';
 }
+
+/** These draw themselves at any size. All other games are enlarged until they fit. */
+const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes']);
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
@@ -163,6 +167,24 @@ export default function App() {
     };
   }, []);
 
+  // A link made from inside a game opens that game on the other phone too, and no old half-played board is mixed in.
+  const activeRef = useRef(activeGame);
+  activeRef.current = activeGame;
+  useEffect(() => {
+    let was = btManager.status.connected;
+    return btManager.onStatus((s) => {
+      if (s.connected && !was) {
+        const here = ARCADE_GAMES.find((g) => g.id === activeRef.current && g.supportsP2P);
+        for (const g of ARCADE_GAMES) {
+          const old = g !== here && g.supportsP2P && loadGameState<{ mode?: string; gameMode?: string }>(g.id);
+          if (old && (old.mode === 'p2p' || old.gameMode === 'p2p')) clearGameState(g.id);
+        }
+        if (here && s.role === 'host') btManager.send({ game: 'system', type: 'OPEN', payload: here.id });
+      }
+      was = s.connected;
+    });
+  }, []);
+
   // Linked phones stay together: a two-phone game picked on one opens on the other.
   useEffect(
     () =>
@@ -220,6 +242,8 @@ export default function App() {
     }
   };
 
+  if (import.meta.env.VITE_TEST) (window as any).__open = handleSelectGame;
+
   const handleBackToLobby = () => {
     setActiveGame(null);
     localStorage.removeItem('retro_arcade_last_active_game');
@@ -242,15 +266,21 @@ export default function App() {
     localStorage.setItem('retro_arcade_lang', next);
   };
 
+  // On a computer a game gets the whole window; the button takes the bars away too.
+  const wide = useWide();
+  const [full, toggleFull] = useFullScreen(activeGame !== null);
+  const theater = activeGame !== null && (wide || full);
+  const fills = activeGame !== null && FILLS.has(activeGame);
+
   const currentGameMeta = ARCADE_GAMES.find((g) => g.id === activeGame);
 
   return (
     <div
-      className="min-h-screen flex flex-col relative transition-colors duration-200"
+      className={`${theater ? 'theater h-dvh overflow-hidden' : 'min-h-screen'} flex flex-col relative transition-colors duration-200`}
       style={{ color: 'var(--arcade-text)' }}
       dir={ar ? 'rtl' : 'ltr'}
     >
-      <ArcadeHeader
+      {!full && <ArcadeHeader
         currentTheme={theme}
         onThemeChange={handleThemeChange}
         soundEnabled={soundEnabled}
@@ -265,7 +295,7 @@ export default function App() {
         }}
         activeGameTitle={ar ? currentGameMeta?.titleAr : currentGameMeta?.titleEn}
         onBackToLobby={handleBackToLobby}
-      />
+      />}
 
       {saveToast && (
         <div
@@ -304,7 +334,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="flex-1 flex flex-col p-2 sm:p-3 md:p-4 w-full max-w-7xl mx-auto">
+      <main className={`flex-1 flex flex-col w-full mx-auto ${theater ? `min-h-0 ${full ? '' : 'p-2'}` : 'p-2 sm:p-3 md:p-4 max-w-7xl'}`}>
         {activeGame === null ? (
           <ArcadeLobby
             onSelectGame={handleSelectGame}
@@ -320,8 +350,18 @@ export default function App() {
             lang={lang}
           />
         ) : (
-          <div className="flex-1 flex flex-col space-y-3">
-            <div className="arcade-panel flex items-center justify-between flex-wrap gap-2 px-3 py-2 rounded-xl text-xs">
+          <div className={`flex-1 flex flex-col ${theater ? 'min-h-0 gap-2 relative' : 'space-y-3'}`}>
+            {full && (
+              <div className="absolute top-3 right-3 z-40 flex gap-2 opacity-60 hover:opacity-100 transition-opacity">
+                <button type="button" onClick={handleToggleSound} className="arcade-btn w-10 h-10 rounded-xl flex items-center justify-center" aria-label={ar ? 'الصوت' : 'Sound'}>
+                  {soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                </button>
+                <button type="button" onClick={toggleFull} data-full className="arcade-btn w-10 h-10 rounded-xl flex items-center justify-center" aria-label={ar ? 'تصغير' : 'Exit full screen'} title="Esc">
+                  <Minimize className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+            {!full && <div className="arcade-panel flex items-center justify-between flex-wrap gap-2 px-3 py-2 rounded-xl text-xs">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -347,15 +387,20 @@ export default function App() {
                   className="arcade-btn flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold"
                 >
                   <HelpCircle className="w-3.5 h-3.5" style={{ color: 'var(--arcade-warn)' }} />
-                  <span>{t.howToPlay}</span>
+                  <span className="hidden sm:inline">{t.howToPlay}</span>
+                </button>
+                <button type="button" onClick={toggleFull} data-full aria-label={ar ? 'ملء الشاشة' : 'Full screen'} className="arcade-btn-primary flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold">
+                  <Maximize className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">{ar ? 'ملء الشاشة' : 'Full screen'}</span>
                 </button>
               </div>
-            </div>
+            </div>}
 
-            <div className="arcade-mother-board flex-1 flex flex-col justify-center items-center p-2.5 sm:p-5 rounded-3xl overflow-x-auto">
+            <div className={`flex-1 flex flex-col justify-center items-center ${full ? '' : 'arcade-mother-board rounded-3xl'} ${theater ? `min-h-0 overflow-hidden ${fills ? '' : 'p-3'}` : fills ? 'p-1' : 'p-2.5 sm:p-5 overflow-x-auto'}`}>
+              <Fit on={theater && !fills}>
               <Suspense
                 fallback={
-                  <div className="py-20 text-xs arcade-muted font-semibold">
+                  <div data-wait className="py-20 text-xs text-center arcade-muted font-semibold">
                     {ar ? 'جاري التحميل...' : 'Loading...'}
                   </div>
                 }
@@ -382,8 +427,8 @@ export default function App() {
                 {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
                 {activeGame === 'ludo' && <LudoGame lang={lang} />}
                 {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
-                {activeGame === 'tank_duel' && <TankDuelGame lang={lang} />}
               </Suspense>
+              </Fit>
             </div>
           </div>
         )}
@@ -430,7 +475,6 @@ export default function App() {
         if (!guideGame) return null;
         const gestures: Record<ArcadeGameId, string[]> = {
           ludo: ['🎲', '👆', '2–4P'],
-          tank_duel: ['WASD / ◄▲▼►', 'Space / Enter', '2P'],
           battleship: ['👆 3D', 'R ↻', '8×8 / 10×10'],
           stack: ['👆', 'Space'],
           game2048: ['👆 ↔↕', '◄▲▼►'],

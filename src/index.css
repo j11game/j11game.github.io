@@ -272,6 +272,27 @@ body.theme-terracotta {
   font-variant-numeric: tabular-nums;
 }
 
+/* Games that draw themselves at any size: tall on a phone, the whole window on a computer */
+.pp-fill {
+  width: 100%;
+  max-width: 40rem;
+  height: max(420px, calc(100dvh - 8.6rem));
+  margin-inline: auto;
+  border-radius: 1.4rem;
+  overflow: hidden;
+}
+.theater .pp-fill {
+  max-width: none;
+  height: 100%;
+}
+
+.pp-temple { width: 100%; max-width: 40rem; margin-inline: auto; }
+.pp-scene { aspect-ratio: 1 / 1; max-height: calc(100dvh - 13rem); }
+.theater .pp-temple { max-width: none; height: 100%; }
+.theater .pp-scene { aspect-ratio: auto; max-height: none; flex: 1; min-height: 0; }
+.temple-won { animation: temple-won 1.2s ease-out both; }
+@keyframes temple-won { 0%, 40% { opacity: 0; transform: translateY(14px); } }
+
 /* Tactile card back (zero images, geometric guilloché weave) */
 .card-back-pattern {
   background-color: var(--card-back);
@@ -319,6 +340,39 @@ body.theme-terracotta {
   0%, 100% { transform: translateY(0) scale(1); }
   50% { transform: translateY(-7px) scale(1.08); }
 }
+
+/* Losing: grey, slow, rain */
+.pp-loss {
+  background: rgba(16, 24, 34, 0.72);
+  backdrop-filter: grayscale(1) blur(2px);
+  animation: sad-fade 1.6s ease-out both;
+  overflow: hidden;
+}
+.pp-loss::before {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  background: repeating-linear-gradient(100deg, transparent 0 46px, rgba(170, 200, 230, 0.16) 46px 47px);
+  mask-image: repeating-linear-gradient(#000 0 34px, transparent 34px 90px);
+  animation: sad-rain 1.5s linear infinite;
+  pointer-events: none;
+}
+.pp-loss > * {
+  position: relative;
+  animation: sad-sink 1.5s cubic-bezier(0.3, 0.7, 0.4, 1) both;
+}
+.pp-gray {
+  filter: grayscale(0.9) brightness(0.7);
+  transition: filter 1.8s;
+}
+.sad-nod { animation: sad-nod 4s ease-in-out infinite; }
+.sad-tear { animation: sad-tear 2.6s ease-in infinite; }
+.sad-word { animation: sad-sink 0.9s 0.3s both; }
+@keyframes sad-fade { from { opacity: 0; } }
+@keyframes sad-rain { to { transform: translate(-16px, 90px); } }
+@keyframes sad-sink { from { transform: translateY(-46px); opacity: 0; } }
+@keyframes sad-nod { 50% { transform: translateY(4px) rotate(-5deg); } }
+@keyframes sad-tear { 0% { transform: none; opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(18px); opacity: 0; } }
 
 @keyframes victory-spin {
   from { transform: rotate(0deg); }

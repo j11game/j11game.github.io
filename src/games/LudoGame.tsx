@@ -3,6 +3,7 @@ import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, clearGameState, recordGameStats } from '../utils/storage';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import { RotateCcw, Dices, Bot, User, Sparkles } from 'lucide-react';
 
 interface LudoGameProps {
@@ -190,7 +191,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
       const allHome = nextTokens[p].every((s) => s === 56);
 
       if (allHome) {
-        soundFx.playVictory('ludo');
+        if (!st.bots[p]) soundFx.playVictory('ludo');
         // Ranked only for one person against computers: on a shared phone nobody knows who won
         if (st.activePlayers.filter((x) => !st.bots[x]).length === 1) {
           recordGameStats('ludo', st.bots[p] ? 0 : (st.activePlayers.length - 1) * 100 + nextCaptures[p] * 25, !st.bots[p]);
@@ -608,7 +609,8 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
           )}
         </svg>
 
-        {state.winner !== null && (
+        {state.winner !== null && state.bots[state.winner] && <Defeat gameId="ludo" headline={ar ? `فاز ${PLAYER_META[state.winner].nameAr}!` : `${PLAYER_META[state.winner].nameEn} wins!`} onReplay={() => startPreset(state.activePlayers.length === 2 ? '2p' : state.activePlayers.length === 3 ? '3p' : '1v3')} replayLabel={ar ? 'جولة جديدة' : 'Play again'} />}
+        {state.winner !== null && !state.bots[state.winner] && (
           <VictoryOverlay
             gameId="ludo"
             headline={ar ? `فاز ${PLAYER_META[state.winner].nameAr}!` : `${PLAYER_META[state.winner].nameEn} Wins!`}

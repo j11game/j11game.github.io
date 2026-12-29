@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { RotateCcw, Monitor, Users, Wifi, Trophy, Crown } from 'lucide-react';
+import { RotateCcw, Monitor, Users, Wifi, Crown } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import { useWinReveal } from '../hooks/useWinReveal';
 import { useLink } from '../hooks/useLink';
 import { bestMove, type Rules } from '../engine/search';
@@ -173,8 +174,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
 
   // Offline P2P sync
   useEffect(() => {
-    return btManager.onMessage((msg) => {
-      if (msg.game !== 'checkers') return;
+    return btManager.listen('checkers', (msg) => {
       if (msg.type === 'MOVE' && msg.payload) executeMove(msg.payload as Move, true);
       if (msg.type === 'RESET') {
         setMustContinueFrom(null);
@@ -252,9 +252,10 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     }
   }
   const winStepMs = winnerPieces.length > 6 ? 180 : 300;
+  const iLost = !!state.winner && (state.winner as unknown) !== 'draw' && state.mode !== 'local' && state.winner !== (state.mode === 'p2p' ? link.me : 1);
   const { revealedCount, showModal } = useWinReveal(Boolean(state.winner), winnerPieces.length, {
     stepMs: winStepMs,
-    holdMs: 850,
+    holdMs: 850, sad: iLost,
   });
 
   return (
@@ -411,17 +412,7 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
           replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
         />
       )}
-      {showModal && state.winner && state.mode !== 'local' && state.winner !== (state.mode === 'p2p' ? link.me : 1) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
-            <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-extrabold">{state.mode === 'p2p' ? (ar ? 'فاز صاحبك' : 'Your friend wins') : ar ? 'فاز الكمبيوتر' : 'Computer Wins'}</h3>
-            <button type="button" onClick={() => reset()} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
-              {ar ? 'مباراة جديدة' : 'Play Again'}
-            </button>
-          </div>
-        </div>
-      )}
+      {showModal && iLost && <Defeat gameId="checkers" headline={state.mode === 'p2p' ? (ar ? 'فاز صاحبك' : 'Your friend wins') : ar ? 'فاز الكمبيوتر' : 'Computer wins'} onReplay={() => reset()} replayLabel={ar ? 'مباراة جديدة' : 'Play again'} />}
     </div>
   );
 };

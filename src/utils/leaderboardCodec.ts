@@ -1,7 +1,7 @@
 /**
  * PocketPlay Micro-Binary Global Leaderboard Codec ("PPLB" v1)
  *
- * Packs ALL 23 games + Overall Planet Champion leaderboard + 32-bucket logarithmic
+ * Packs all games + Overall Planet Champion leaderboard + 32-bucket logarithmic
  * score histograms for millions-scale offline rank estimation into a single ~3-6 KB
  * binary file (lb.bin), with:
  *   - Shared deduplicated UTF-8 player dictionary (name + 2-letter country + 32-bit ID)
@@ -10,6 +10,7 @@
  *   - Zero external dependencies (runs identically on Cloudflare Workers & browsers)
  */
 
+/** The place in this list is the number of the game on the server and never changes. '' = not a game. */
 export const CANONICAL_GAME_IDS = [
   'stack',
   'game2048',
@@ -33,14 +34,19 @@ export const CANONICAL_GAME_IDS = [
   'oracle_runes',
   'ludo',
   'battleship',
-  'tank_duel',
+  '', // the tank game, taken out
+  '', // 23 is the overall table
+  'basra',
+  'tripeaks',
 ] as const;
 
 export type CanonicalGameId = (typeof CANONICAL_GAME_IDS)[number];
 
-export const GAME_COUNT = CANONICAL_GAME_IDS.length; // 23
-export const OVERALL_TABLE_IDX = GAME_COUNT; // 23 (24th table = Overall Planet Champion)
-export const TOTAL_TABLES = GAME_COUNT + 1; // 24
+export const GAME_COUNT = CANONICAL_GAME_IDS.length;
+export const OVERALL_TABLE_IDX = 23;
+export const TOTAL_TABLES = GAME_COUNT;
+export const RANKED_GAME_IDS = CANONICAL_GAME_IDS.filter(Boolean);
+export const isGame = (idx: number): boolean => Boolean(CANONICAL_GAME_IDS[idx]);
 
 /** Reference mastery score per game for fair cross-game Overall Planet Points (0..1000/game) */
 export const GAME_MASTER_SCALE: readonly number[] = [
@@ -66,7 +72,10 @@ export const GAME_MASTER_SCALE: readonly number[] = [
   800,    // oracle_runes
   450,    // ludo
   450,    // battleship
-  900,    // tank_duel
+  0,
+  0,
+  300,    // basra
+  800,    // tripeaks
 ];
 
 /** Realistic anti-cheat upper bounds per game */
@@ -94,19 +103,22 @@ export const GAME_MAX_SCORE: readonly number[] = [
   1000,    // oracle_runes
   1000,    // ludo
   1500,    // battleship
-  900,     // tank_duel
+  0,
+  0,
+  300,     // basra
+  1000,    // tripeaks
 ];
 
 export function gameIdToIndex(gameId: string): number {
-  return (CANONICAL_GAME_IDS as readonly string[]).indexOf(gameId);
+  return gameId ? (CANONICAL_GAME_IDS as readonly string[]).indexOf(gameId) : -1;
 }
 
 /**
- * Computes a fair normalized score (0..1000 per game, up to 23,000 total)
+ * Computes a fair normalized score (0..1000 per game)
  * so every game contributes meaningfully to the Overall Planet Leaderboard.
  */
 export function computeGameMasteryPoints(gameIdx: number, bestScore: number, wins: number): number {
-  if (gameIdx < 0 || gameIdx >= GAME_COUNT) return 0;
+  if (!isGame(gameIdx)) return 0;
   const s = Math.max(0, Math.floor(bestScore));
   const w = Math.max(0, Math.floor(wins));
   if (s === 0 && w === 0) return 0;
@@ -123,6 +135,7 @@ export function computeOverallPlanetScore(
   let totalScore = 0;
   let totalWins = 0;
   for (const e of entries) {
+    if (!isGame(e.gameIdx)) continue;
     totalScore += computeGameMasteryPoints(e.gameIdx, e.bestScore, e.wins);
     totalWins += Math.max(0, Math.floor(e.wins));
   }
@@ -159,7 +172,7 @@ export interface LeaderboardSnapshot {
   generatedAt: number; // Unix seconds
   totalUniquePlayers: number;
   players: DictPlayer[];
-  tables: GameRankTable[]; // length 24 (0..22 = games, 23 = overall)
+  tables: GameRankTable[]; // same numbers as CANONICAL_GAME_IDS, 23 = overall
 }
 
 const MAGIC_0 = 0x50; // 'P'

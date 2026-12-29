@@ -20,8 +20,7 @@ export type ArcadeGameId =
   | 'crowd_rush'
   | 'oracle_runes'
   | 'ludo'
-  | 'battleship'
-  | 'tank_duel';
+  | 'battleship';
 
 export type RetroTheme = 'botanical' | 'alabaster' | 'obsidian' | 'terracotta';
 export type Language = 'en' | 'ar';
@@ -57,20 +56,6 @@ export const ARCADE_GAMES: GameMetadata[] = [
     descriptionEn: 'Classic 2–4 player family board game! Mix human players and smart bots, 3D dice rolls, safe star tiles, and auto-save.',
     controlsInfoAr: 'اضغط النرد للرمي ثم اختر الحجر المضيء للتحرك. اضغط أي لون لتبديله بين لاعب وبوت.',
     controlsInfoEn: 'Tap the dice to roll, then tap a glowing token to move. Tap any color badge to toggle Human/Bot.',
-  },
-  {
-    id: 'tank_duel',
-    titleAr: 'معركة الدبابات 2P',
-    titleEn: 'Neon Tanks 2P',
-    category: 'arcade',
-    categoryAr: 'أكشن ومهارة',
-    categoryEn: 'Arcade',
-    iconGlyph: '⛨',
-    isNew: true,
-    descriptionAr: 'معركة دبابات بشاشة مقسومة للاعبَين على نفس الهاتف أو ضد البوت! خرائط مولّدة بالمعادلات، طلقات مرتدة من الجدران، وترقيات.',
-    descriptionEn: 'Split-screen 2-player tank battle on one phone or vs smart bot! Procedural ricochet arenas, destructible crates, and power-ups.',
-    controlsInfoAr: 'للموبايل: أزرار متقابلة للاعبَين على نفس الشاشة. للكمبيوتر: WASD + مسافة، والأسهم + Enter.',
-    controlsInfoEn: 'Touch: face-to-face dual pads on one screen. Desktop: WASD + Space (P1) and Arrows + Enter (P2).',
   },
   {
     id: 'battleship',
@@ -124,10 +109,10 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryEn: 'Puzzles',
     iconGlyph: '⛨',
     isNew: true,
-    descriptionAr: 'اللعبة الكلاسيكية النادرة كاملة بـ 26 مرحلة (A–Z)! احمل كتل الرخام لبناء السلالم واضغط المفتاح قبل انتهاء عداد الـ 5 دقائق. الحل يُفتح بعد 10 محاولات.',
-    descriptionEn: 'Classic 1996 Soleau puzzle with all 26 chambers (A–Z)! Lift violet marble blocks, flip rune switches, and beat the 5-minute chamber timer. Solution unlocks after 10 attempts.',
-    controlsInfoAr: 'بالماوس/اللمس: انقر الحجرة المضيئة ↑ لرفعها، وعند حملها انقر المربع المضيء ↓ (أو مرتين أمام اللاعب) لوضعها. بالكيبورد: ◄ ► لتوجيه الوجه والمشي، ↑ أو ↓ للرفع والوضع.',
-    controlsInfoEn: 'Mouse/Touch: tap a glowing ↑ stone to lift, and tap the glowing ↓ target (or double-tap in front) to drop. Keyboard: ◄ ► to turn & walk, ↑ or ↓ to lift/drop.',
+    descriptionAr: 'ستين غرفة من أسهل خطوة لأصعب لغز، وكل غرفة بتنفتح بعد اللي قبلها. احمل الحجار وابني درج وافتح البوابات، وانتبه لا تنحشر!',
+    descriptionEn: 'Sixty rooms from the first step to the hardest puzzle, each one opens the next. Carry stones, build stairs, open gates, and do not get trapped!',
+    controlsInfoAr: 'اكبس وين بدك تمشي، واكبس على الحجرة لتحملها وعلى مكانها لتنزّلها. بالكيبورد: ◄ ► للمشي، ▲ أو المسافة للحمل والتنزيل، Z تراجع، R من الأول.',
+    controlsInfoEn: 'Press where to walk, press a stone to lift it and a place to put it down. Keyboard: ◄ ► walk, ▲ or Space lift and put down, Z undo, R restart.',
   },
   {
     id: 'game2048',
@@ -166,10 +151,10 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryEn: 'Arcade',
     iconGlyph: '▬',
     isNew: true,
-    descriptionAr: 'طوب مجسم بألوان متدرجة وارتداد فيزيائي دقيق وترقيات للكرة والمضرب.',
-    descriptionEn: 'Beveled brick breaker with specular shading, angled paddle bounce, spark bursts, and power-ups.',
-    controlsInfoAr: 'اسحب بالإصبع لتحريك المضرب، أو استخدم الأسهم ◄ ►.',
-    controlsInfoEn: 'Drag directly to steer the paddle, or use Left/Right arrows.',
+    descriptionAr: '300 مرحلة ثلاثية الأبعاد، بينزل منها 15 نوع هدية: الذهبي والأخضر بيربّح، والأسود أبو الأشواك بيخسّر. زعيم كل 10 مراحل.',
+    descriptionEn: '300 levels in 3D with 15 kinds of falling gifts: gold and green help, the black spiky ones hurt. A boss every 10 levels.',
+    controlsInfoAr: 'حرّك الماوس أو اسحب إصبعك أو استخدم الأسهم، واكبس لترمي الطابة.',
+    controlsInfoEn: 'Move the mouse, drag, or use the arrows. Press to launch the ball.',
   },
   {
     id: 'sudoku',
@@ -194,8 +179,8 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryEn: 'Puzzles',
     iconGlyph: '∿',
     isNew: true,
-    descriptionAr: 'اربط النقاط المتشابهة بمسارات مجوفة مضيئة دون أن تتقاطع واملأ كامل اللوحة.',
-    descriptionEn: 'Connect matching glowing glass nodes with non-crossing paths across 5×5 to 7×7 boards.',
+    descriptionAr: '300 مرحلة، كل وحدة مفحوصة وإلها حل. وصّل كل لونين متشابهين بدون ما تتقاطع الخطوط.',
+    descriptionEn: '300 levels, every one checked and solvable. Join the matching colours without crossing.',
     controlsInfoAr: 'اسحب بإصبعك من نقطة ملونة إلى مثيلتها لمدّ المسار.',
     controlsInfoEn: 'Drag from one colored node to its matching pair to route a pipe.',
   },
@@ -224,10 +209,10 @@ export const ARCADE_GAMES: GameMetadata[] = [
     iconGlyph: '⠿',
     isNew: true,
     supportsP2P: true,
-    descriptionAr: 'لوح مثقب ثلاثي الأبعاد مع سقوط أقراص لامعة، 3 مستويات كمبيوتر، ولاعبَين أو ربط أوفلاين.',
-    descriptionEn: 'Sculpted slotted board with animated glossy discs, 3 computer levels, pass-and-play, and P2P.',
-    controlsInfoAr: 'انقر فوق أي عمود لإسقاط قرصك وتكوين 4 متتالية.',
-    controlsInfoEn: 'Tap any column to drop a disc and connect four in a row.',
+    descriptionAr: 'لوح ثلاثي الأبعاد حقيقي. ضد الكمبيوتر بـ 3 مستويات، أو لاعبين، أو عالواي فاي.',
+    descriptionEn: 'A real 3D board. Against the computer on 3 levels, two players, or over Wi-Fi.',
+    controlsInfoAr: 'اكبس وين ما كان على العامود وبتنزل القطعة فيه. بالكيبورد: 1 لـ 7، أو الأسهم والمسافة.',
+    controlsInfoEn: 'Press anywhere on a column to drop your disc. Keyboard: 1 to 7, or arrows and Space.',
   },
   {
     id: 'xo',
@@ -294,8 +279,8 @@ export const ARCADE_GAMES: GameMetadata[] = [
     iconGlyph: 'U',
     isNew: true,
     supportsP2P: true,
-    descriptionAr: 'أونو لـ 2 أو 3 أو 4 لاعبين مع إعدادات الشروط المختلف عليها وربط بلوتوث أوفلاين.',
-    descriptionEn: 'UNO for 2, 3, or 4 players with customizable house rules and offline Bluetooth/P2P sync.',
+    descriptionAr: 'أونو لـ 2 أو 3 أو 4 لاعبين مع إعدادات الشروط المختلف عليها وربط واي فاي بدون نت.',
+    descriptionEn: 'UNO for 2, 3, or 4 players with customizable house rules and offline Wi-Fi play.',
     controlsInfoAr: 'العب ورقة بنفس اللون أو الرقم، واضغط UNO عند بقاء ورقة واحدة.',
     controlsInfoEn: 'Play matching color or number, and tap UNO with one card left.',
   },
@@ -320,10 +305,10 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryAr: 'أكشن ومهارة',
     categoryEn: 'Arcade',
     iconGlyph: '▲',
-    descriptionAr: 'مقاتلة متجهة ناعمة مع سحب مباشر باللمس، إطلاق تلقائي، قنابل وترقيات أسلحة.',
-    descriptionEn: 'Smooth vector combat shooter with direct touch drag, auto-fire toggle, bombs, and upgrades.',
-    controlsInfoAr: 'اسحب الطائرة بالإصبع مباشرة، واضغط B أو الزر لإطلاق القنبلة.',
-    controlsInfoEn: 'Drag your jet directly, press Space to fire, B for screen bomb.',
+    descriptionAr: '300 مهمة ثلاثية الأبعاد فوق 8 عوالم، وزعيم كل 10 مهمات. لمّ الذهب والأسلحة والمساعدين.',
+    descriptionEn: '300 missions in 3D over 8 worlds with a boss every 10. Collect gold, weapons and wingmen.',
+    controlsInfoAr: 'عالكمبيوتر حرّك الماوس، وكبسة اليمين أو المسافة قنبلة. عالموبايل اسحب إصبعك وين ما كان.',
+    controlsInfoEn: 'On a computer move the mouse; right click or Space drops a bomb. On a phone drag anywhere.',
   },
   {
     id: 'snake',

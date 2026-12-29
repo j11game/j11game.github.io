@@ -4,6 +4,7 @@ import { saveGameState, loadGameState, recordGameStats } from '../utils/storage'
 import { RotateCcw, Trophy, Flag, Bomb, Smile, Frown } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 
 interface Cell {
   r: number;
@@ -383,26 +384,7 @@ export const MinesweeperGame: React.FC<MinesweeperProps> = ({ lang }) => {
       )}
 
       {/* Defeat Modal */}
-      {state.isGameOver && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 text-center">
-          <div className="arcade-mother-board rounded-lg p-6 max-w-sm w-full shadow-2xl">
-            <Bomb className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--arcade-danger)' }} />
-            <h3 className="text-xl font-bold mb-2">
-              {ar ? 'انفجر لغم!' : 'Hit a Mine!'}
-            </h3>
-            <p className="text-xs arcade-muted mb-4">
-              {ar ? 'حاول مجدداً وتفادَ الألغام بالاستعانة بالأرقام.' : 'Try again and use the numbers to deduce safe tiles.'}
-            </p>
-            <button
-              type="button"
-              onClick={() => resetGame()}
-              className="arcade-btn-primary w-full py-2.5 rounded text-sm"
-            >
-              {ar ? 'إعادة المحاولة' : 'Try Again'}
-            </button>
-          </div>
-        </div>
-      )}
+      {state.isGameOver && <Defeat gameId="minesweeper" headline={ar ? 'انفجر لغم!' : 'You hit a mine!'} subline={ar ? 'الأرقام بتقلك كم لغم حوالين المربع.' : 'The numbers tell how many mines touch a tile.'} onReplay={() => resetGame()} />}
     </div>
   );
 };

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { RotateCcw, Monitor, Users, Trophy } from 'lucide-react';
+import { RotateCcw, Monitor, Users } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { sharp } from '../engine/sharp';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import { recordGameStats } from '../utils/storage';
 
 type Mode = 'cpu' | '2p';
@@ -395,15 +396,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
             replayLabel={ar ? 'مباراة جديدة' : 'Rematch'}
           />
         )}
-        {winner === 'top' && mode === 'cpu' && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 backdrop-blur-sm text-white p-6 text-center space-y-4">
-            <Trophy className="w-12 h-12 text-amber-300" />
-            <h3 className="text-xl font-extrabold">{ar ? 'فاز الكمبيوتر' : 'Computer Wins'}</h3>
-            <button type="button" onClick={() => resetMatch()} className="arcade-btn-primary px-6 py-2.5 rounded-xl text-sm">
-              {ar ? 'مباراة جديدة' : 'Rematch'}
-            </button>
-          </div>
-        )}
+        {winner === 'top' && mode === 'cpu' && <Defeat gameId="air_hockey" headline={ar ? 'فاز الكمبيوتر' : 'Computer wins'} onReplay={() => resetMatch()} replayLabel={ar ? 'مباراة جديدة' : 'Rematch'} />}
       </div>
     </div>
   );

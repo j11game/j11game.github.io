@@ -15,6 +15,7 @@ import { saveGameState, loadGameState, recordGameStats } from '../utils/storage'
 import { btManager } from '../utils/bluetooth';
 import { useResult } from '../hooks/useResult';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import { useWinReveal } from '../hooks/useWinReveal';
 
 type UnoColor = 'red' | 'blue' | 'green' | 'yellow';
@@ -53,6 +54,8 @@ interface UnoState {
   winner: number | null;
   rules: UnoRules;
   lastEvent: string;
+  /** Two linked phones share this game. */
+  duo?: boolean;
 }
 
 const DEFAULT_RULES: UnoRules = {
@@ -450,22 +453,31 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     }
   }, [state, isHost]);
 
-  // Host broadcasts live state over P2P/Bluetooth
+  // A new link starts a fresh game of two. The guest asks for the cards as soon as the game is open.
+  useEffect(() => {
+    if (!p2pConnected) return;
+    if (isHost) setState((s) => (s.duo && s.winner === null ? s : { ...createInitialState(2, s.rules), duo: true }));
+    else btManager.send({ game: 'uno', type: 'JOIN' });
+  }, [p2pConnected, isHost]);
+
+  // The host's phone holds the game and shows it to the other one over the Wi-Fi
   useEffect(() => {
     if (p2pConnected && isHost) {
       btManager.send({ game: 'uno', type: 'STATE', payload: state });
     }
   }, [state, p2pConnected, isHost]);
 
-  // Listen for P2P/Bluetooth messages
   useEffect(() => {
-    return btManager.onMessage((msg) => {
-      if (msg.game !== 'uno') return;
+    return btManager.listen('uno', (msg) => {
       if (msg.type === 'STATE' && !isHost && msg.payload) {
         setState(msg.payload as UnoState);
       } else if (isHost && msg.type === 'PLAY') {
         const d = msg.payload as { cardId: number; color?: UnoColor };
         setState((prev) => applyPlayLogic(prev, 1, d.cardId, d.color));
+      } else if (isHost && msg.type === 'JOIN') {
+        setState((prev) => ({ ...prev }));
+      } else if (isHost && msg.type === 'AGAIN') {
+        setState((prev) => (prev.winner === null ? prev : { ...createInitialState(prev.playerCount, prev.rules), duo: true }));
       } else if (isHost && msg.type === 'DRAW') {
         setState((prev) => applyDrawLogic(prev, 1));
       } else if (isHost && msg.type === 'UNO') {
@@ -578,9 +590,13 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     (nextCount: 2 | 3 | 4 = state.playerCount, nextRules: UnoRules = state.rules) => {
       soundFx.playBeep(520, 0.06, 'triangle');
       setWildPickerCardId(null);
-      setState(createInitialState(nextCount, nextRules));
+      if (!isHost) {
+        btManager.send({ game: 'uno', type: 'AGAIN' });
+        return;
+      }
+      setState({ ...createInitialState(nextCount, nextRules), duo: p2pConnected });
     },
-    [state.playerCount, state.rules]
+    [state.playerCount, state.rules, isHost, p2pConnected]
   );
 
   // Host runs CPU turns for seats that aren't controlled by humans
@@ -632,13 +648,12 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
 
   const seatLabel = (seat: number) => {
     if (seat === mySeat) return ar ? 'أنت' : 'You';
-    if (p2pConnected && seat === 1) return ar ? 'صديق' : 'Friend';
+    if (p2pConnected && seat < 2) return ar ? 'صاحبك' : 'Friend';
     return ar ? `كمبيوتر ${seat}` : `CPU ${seat}`;
   };
 
   return (
     <div className="w-full max-w-2xl mx-auto flex flex-col gap-3 select-none" dir={ar ? 'rtl' : 'ltr'}>
-      {/* Top Bar: Players (2/3/4), Rules Settings, Bluetooth P2P, Reset */}
       <div className="arcade-panel flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl text-xs">
         <div className="flex items-center gap-1.5">
           <div className="arcade-well flex items-center gap-1 p-1 rounded-xl" dir="ltr">
@@ -661,6 +676,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
           <button
             type="button"
             onClick={() => setShowRules(true)}
+            disabled={!isHost}
             className="arcade-btn px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1"
             title={ar ? 'شروط اللعب' : 'House Rules'}
           >
@@ -676,10 +692,10 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
             className={`px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1 ${
               p2pConnected ? 'arcade-btn-primary' : 'arcade-btn'
             }`}
-            title={ar ? 'ربط أوفلاين' : 'Offline link'}
+            title={ar ? 'العبوا عالواي فاي بدون نت' : 'Play over Wi-Fi, no internet'}
           >
             <Wifi className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{p2pConnected ? (ar ? 'متصل' : 'Linked') : ar ? 'بلوتوث' : 'P2P'}</span>
+            <span>{p2pConnected ? (ar ? 'متصل' : 'Linked') : ar ? 'واي فاي' : 'Wi-Fi'}</span>
           </button>
           <button
             type="button"
@@ -1013,20 +1029,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
         />
       )}
 
-      {showModal && state.winner !== null && state.winner !== mySeat && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="arcade-mother-board rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
-            <h3 className="text-xl font-extrabold">
-              {`${seatLabel(state.winner)} ${ar ? 'فاز!' : 'Wins!'}`}
-            </h3>
-            {isHost && (
-              <button type="button" onClick={() => restart()} className="arcade-btn-primary w-full py-2.5 rounded-2xl text-sm font-black">
-                {ar ? 'جولة جديدة' : 'Play Again'}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {showModal && state.winner !== null && state.winner !== mySeat && <Defeat gameId="uno" headline={`${seatLabel(state.winner)} ${ar ? 'فاز!' : 'wins!'}`} onReplay={() => restart()} replayLabel={ar ? 'جولة جديدة' : 'Play again'} />}
     </div>
   );
 };
