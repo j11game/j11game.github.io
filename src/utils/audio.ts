@@ -1122,6 +1122,8 @@ class SoundSynthesizer {
 
       case 'solitaire':
       case 'basra':
+      case 'tarneeb':
+      case 'trix':
         // Sparkling Concert Harp & Celesta Cascade
         this.playScore([
           { f: 523.25, t: 0.0, d: 0.35, v: 0.20, voice: 'pluck', pan: -0.5 },
