@@ -46,6 +46,9 @@ class OfflineP2PManager {
   private dc: RTCDataChannel | null = null;
   private peerId = Math.random().toString(36).slice(2, 8);
   private msgListeners = new Set<MessageListener>();
+  private players = new Map<string, MessageListener>();
+  /** Messages for a game that is still opening on this phone wait here, so none is ever lost. */
+  private boxes = new Map<string, P2PMessage[]>();
   private statusListeners = new Set<StatusListener>();
   private lastCandidateInfo: CandidateInfo = { hasDirectIp: false, onlyMdns: false, count: 0 };
 
@@ -103,6 +106,7 @@ class OfflineP2PManager {
   }
 
   private updateStatus(partial: Partial<P2PStatus>) {
+    if (partial.connected && !this.status.connected) this.boxes.clear();
     this.status = { ...this.status, ...partial };
     void this.keepAwake(this.status.mode === 'webrtc');
     this.statusListeners.forEach((fn) => fn(this.status));
@@ -111,11 +115,28 @@ class OfflineP2PManager {
   private emitMessage(msg: P2PMessage) {
     if (msg.from === this.peerId) return;
     this.msgListeners.forEach((fn) => fn(msg));
+    const game = this.players.get(msg.game);
+    if (game) game(msg);
+    else if (msg.game !== 'system') this.boxes.set(msg.game, [...(this.boxes.get(msg.game) || []), msg].slice(-60));
   }
 
   public onMessage(fn: MessageListener): () => void {
     this.msgListeners.add(fn);
     return () => this.msgListeners.delete(fn);
+  }
+
+  /** Listens for one game, starting with whatever arrived before it was ready. */
+  public listen(game: string, fn: MessageListener): () => void {
+    const t = setTimeout(() => {
+      this.players.set(game, fn);
+      const waiting = this.boxes.get(game) || [];
+      this.boxes.delete(game);
+      waiting.forEach(fn);
+    });
+    return () => {
+      clearTimeout(t);
+      if (this.players.get(game) === fn) this.players.delete(game);
+    };
   }
 
   public onStatus(fn: StatusListener): () => void {
