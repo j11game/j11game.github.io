@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { btManager, P2PStatus } from '../utils/bluetooth';
 import { soundLink, SoundProtocolMode } from '../utils/soundLink';
 import { soundFx } from '../utils/audio';
+import { buildFlightFile, shareFlightFile } from '../utils/flightFile';
 import {
   Wifi,
   Camera,
@@ -32,14 +33,8 @@ interface BluetoothConnectorProps {
   onConsumeInitialCode?: () => void;
 }
 
-type LinkModeTab = 'sound' | 'pc_lan' | 'qr' | 'code';
+type LinkModeTab = 'qr' | 'code' | 'sound' | 'pc_lan';
 type SoundPhase = 'idle' | 'creating' | 'sending_offer' | 'waiting_reply' | 'listening_offer' | 'sending_reply' | 'connecting';
-
-function detectIsDesktopDevice(): boolean {
-  if (typeof window === 'undefined') return false;
-  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '')) return false;
-  return window.innerWidth >= 768 || Boolean(window.matchMedia?.('(pointer: fine)').matches);
-}
 
 const QrCanvas: React.FC<{ value: string; size?: number }> = ({ value, size = 220 }) => {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -78,7 +73,9 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
   initialCode,
   onConsumeInitialCode,
 }) => {
-  const [tab, setTab] = useState<LinkModeTab>(() => (detectIsDesktopDevice() ? 'pc_lan' : 'sound'));
+  const [tab, setTab] = useState<LinkModeTab>('qr');
+  const [more, setMore] = useState(false);
+  const [flightFile, setFlightFile] = useState<File | null>(null);
   const [soundMode, setSoundMode] = useState<SoundProtocolMode>('audible');
   const [soundPhase, setSoundPhase] = useState<SoundPhase>('idle');
   const [micLevel, setMicLevel] = useState<number>(0);
@@ -127,11 +124,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
   }, [stopCamera]);
 
   useEffect(() => {
-    if (isOpen) {
-      setTab(detectIsDesktopDevice() ? 'pc_lan' : 'sound');
-    } else {
-      stopAllMedia();
-    }
+    if (!isOpen) stopAllMedia();
     return () => stopAllMedia();
   }, [isOpen, stopAllMedia]);
 
@@ -139,6 +132,17 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
     setFeedback(text);
     setFeedbackTone(tone);
   }, []);
+
+  // The file for a friend without the games is ready before it is asked for: sharing must follow the tap at once.
+  useEffect(() => {
+    setFlightFile(null);
+    if (!offerCode) return;
+    let alive = true;
+    buildFlightFile(offerCode).then((f) => alive && setFlightFile(f)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [offerCode]);
 
   // Happy chime when connected
   useEffect(() => {
@@ -288,7 +292,6 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
     async (raw: string, hint?: 'offer' | 'answer') => {
       const cleaned = btManager.extractCodeFromText(raw);
       if (!cleaned) return;
-      stopAllMedia();
       setBusy(true);
       setFeedback('');
       try {
@@ -300,8 +303,8 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           soundFx.playBeep(680, 0.07, 'triangle');
           setMsg(
             ar
-              ? 'ممتاز! الآن أرسل كود الرد للمضيف (أو دعه يمسح الـ QR)'
-              : 'Done! Now send this reply to the Host (or scan QR)',
+              ? 'ضل خطوة: خلي المضيف يصوّر هالمربع'
+              : 'One step left: let the host scan this square',
             'ok'
           );
         } else {
@@ -316,6 +319,8 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           'warn'
         );
       } finally {
+        // The camera stays on until here: while it runs the browser reveals the real local address.
+        stopAllMedia();
         setBusy(false);
       }
     },
@@ -327,7 +332,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
     if (isOpen && initialCode) {
       const code = initialCode;
       onConsumeInitialCode?.();
-      setTab('code');
+      setTab('qr');
       handleProcessCode(code, 'offer');
     }
   }, [isOpen, initialCode, onConsumeInitialCode, handleProcessCode]);
@@ -403,11 +408,14 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
     setFeedback('');
     setAnswerCode('');
     try {
+      // Camera first: it reads the friend's reply, and with it allowed the browser shares the real
+      // hotspot address instead of a hidden name that phones often cannot find.
+      if (tab === 'qr') await startScanner('answer');
       const code = await btManager.createWebRTCOffer();
       setOfferCode(code);
       soundFx.playBeep(580, 0.05, 'triangle');
       const cand = btManager.getLastCandidateInfo();
-      if (cand.onlyMdns) {
+      if (cand.onlyMdns && tab === 'code') {
         setMsg(
           ar
             ? 'ملاحظة: متصفحك أخفى الـ IP المحلي (mDNS). إذا لم يتصل على نقطة الاتصال، استخدم كاميرا QR أو الصوت أو مشغّل غرف PC.'
@@ -444,8 +452,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
     stopAllMedia();
     setFeedback('');
     if (!navigator.mediaDevices?.getUserMedia) {
-      setTab('sound');
-      setMsg(ar ? 'الكاميرا غير متاحة — استخدم الربط بالصوت.' : 'Camera unavailable — try Sound link.', 'warn');
+      setMsg(ar ? 'الكاميرا مو متاحة هون. جرب «طرق ثانية» تحت.' : 'No camera here. Try “Other ways” below.', 'warn');
       return;
     }
     setScanning(mode);
@@ -474,8 +481,10 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
           const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
           const found = jsQRFn(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
-          if (found?.data) {
-            handleProcessCode(found.data, mode);
+          const code = found?.data ? btManager.extractCodeFromText(found.data) : '';
+          // Skip foreign codes, and never let the host scan an invitation by mistake
+          if (code.startsWith('PP') && btManager.isOfferCode(code) === (mode === 'offer')) {
+            handleProcessCode(code, mode);
             return;
           }
         }
@@ -484,7 +493,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
       rafRef.current = requestAnimationFrame(tick);
     } catch {
       stopCamera();
-      setMsg(ar ? 'تم رفض الكاميرا — استخدم الربط بالصوت.' : 'Camera blocked — try Sound link.', 'warn');
+      setMsg(ar ? 'الكاميرا مو مسموحة. اسمح فيها، أو جرب «طرق ثانية» تحت.' : 'Camera blocked. Allow it, or try “Other ways” below.', 'warn');
     }
   };
 
@@ -538,7 +547,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
       }}
     >
       <div
-        className="arcade-mother-board w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto"
+        className="arcade-mother-board w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-3.5 max-h-[94vh] overflow-y-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -555,10 +564,10 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-extrabold leading-tight truncate">
-                {ar ? 'ربط مباشر بدون إنترنت' : 'Offline Direct Link'}
+                {ar ? 'العبوا سوا بدون إنترنت' : 'Play together, no internet'}
               </h2>
               <p className="text-[11px] arcade-muted truncate">
-                {ar ? 'يدعم واي فاي ونقطة الاتصال (IPv4 و IPv6)' : 'Works on Wi-Fi & Hotspot (IPv4 & IPv6)'}
+                {ar ? 'الجوالين على نفس الواي فاي أو نقطة الاتصال' : 'Both phones on one Wi-Fi or hotspot'}
               </p>
             </div>
           </div>
@@ -610,8 +619,13 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           )}
         </div>
 
-        {/* 4 Clean Pairing Tabs: auto-defaults to PC Room on desktop & Sound on mobile */}
-        {!status.connected && !scanning && (
+        {/* Everyone starts with the camera. The other ways stay one tap away. */}
+        {!status.connected && !scanning && !offerCode && !answerCode && !more && (
+          <button type="button" onClick={() => setMore(true)} className="w-full py-2 text-xs font-bold arcade-muted underline cursor-pointer">
+            {ar ? 'طرق ثانية (بدون كاميرا)' : 'Other ways (no camera)'}
+          </button>
+        )}
+        {!status.connected && !scanning && more && (
           <div className="grid grid-cols-4 gap-1 arcade-well p-1 rounded-2xl text-[11px] font-bold">
             <button
               type="button"
@@ -908,11 +922,38 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
         )}
 
         {/* Live Camera Scanner */}
+        {offerCode && !status.connected && tab === 'qr' && (
+          <div className="text-center space-y-2">
+            <p className="text-sm font-bold">{ar ? '1. خلي صاحبك يصوّر هالمربع' : '1. Your friend scans this square'}</p>
+            <QrCanvas value={inviteLink || offerCode} size={232} />
+            {flightFile && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await shareFlightFile(flightFile);
+                  if (res !== 'cancelled')
+                    setMsg(ar ? 'لما يفتح الملف بيطلعله مربع. صوّره من هون.' : 'When they open the file a square appears. Scan it here.');
+                }}
+                className="arcade-btn w-full py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4" style={{ color: 'var(--arcade-cool)' }} />
+                {ar ? 'ما عنده الألعاب؟ ابعتله ياها مع الدعوة' : 'No games on their phone? Send them with the invitation'}
+              </button>
+            )}
+            <p className="text-sm font-bold pt-1">{ar ? '2. صوّر المربع يلي طلع عنده' : '2. Scan the square on their phone'}</p>
+            {!scanning && (
+              <button type="button" onClick={() => startScanner('answer')} className="arcade-btn-primary w-full py-3 rounded-xl text-sm font-black flex items-center justify-center gap-1.5 cursor-pointer">
+                <Camera className="w-4 h-4" />
+                {ar ? 'افتح الكاميرا' : 'Open the camera'}
+              </button>
+            )}
+          </div>
+        )}
         {scanning && (
           <div className="space-y-2 text-center">
-            <div className="relative rounded-2xl overflow-hidden bg-black aspect-[4/3] border-2" style={{ borderColor: 'var(--arcade-primary)' }}>
+            <div className={`relative rounded-2xl overflow-hidden bg-black border-2 ${scanning === 'answer' ? 'aspect-video' : 'aspect-[4/3]'}`} style={{ borderColor: 'var(--arcade-primary)' }}>
               <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
-              <div className="absolute inset-8 border-2 border-white/70 rounded-2xl pointer-events-none" />
+              <div className="absolute inset-y-4 left-1/2 -translate-x-1/2 aspect-square border-2 border-white/70 rounded-2xl pointer-events-none" />
             </div>
             <button
               type="button"
@@ -924,60 +965,31 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           </div>
         )}
 
-        {/* === TAB 2: CAMERA QR (PHONES & PC↔PHONE) === */}
-        {!scanning && !status.connected && tab === 'qr' && (
-          <div className="space-y-3">
-            {!offerCode && !answerCode && (
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleCreateOffer}
-                  className="arcade-btn-primary py-4 px-3 rounded-2xl flex flex-col items-center justify-center gap-2 text-xs font-black active:scale-95 transition-transform"
-                >
-                  <QrCode className="w-7 h-7" />
-                  <span>{ar ? '1. إنشاء غرفة' : '1. Host Room'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => startScanner('offer')}
-                  className="arcade-btn py-4 px-3 rounded-2xl flex flex-col items-center justify-center gap-2 text-xs font-black active:scale-95 transition-transform"
-                >
-                  <Camera className="w-7 h-7" style={{ color: 'var(--arcade-cool)' }} />
-                  <span>{ar ? '2. امسح كود الغرفة' : '2. Scan Host QR'}</span>
-                </button>
-              </div>
-            )}
-
-            {offerCode && (
-              <div className="arcade-well rounded-2xl p-4 text-center space-y-3">
-                <p className="text-xs font-bold">
-                  {ar
-                    ? 'خلّي صديقك يضغط «امسح كود الغرفة» ويوجه كاميرته هنا'
-                    : 'Ask your friend to scan this QR code'}
-                </p>
-                <QrCanvas value={offerCode} />
-                <button
-                  type="button"
-                  onClick={() => startScanner('answer')}
-                  className="arcade-btn-primary w-full py-2.5 rounded-xl text-xs font-black flex items-center justify-center gap-1.5"
-                >
-                  <Camera className="w-4 h-4" />
-                  <span>{ar ? 'امسح رد الصديق' : 'Scan Reply QR'}</span>
-                </button>
-              </div>
-            )}
-
-            {answerCode && (
-              <div className="arcade-well rounded-2xl p-4 text-center space-y-3">
-                <p className="text-xs font-bold">
-                  {ar ? 'الآن المضيف يمسح هذا الكود!' : 'Now the Host scans this QR!'}
-                </p>
-                <QrCanvas value={answerCode} />
-              </div>
-            )}
+        {/* === CAMERA === */}
+        {!scanning && !status.connected && tab === 'qr' && !offerCode && !answerCode && (
+          <div className="space-y-3 -order-1">
+            <div className="grid grid-cols-2 gap-2.5">
+              <button type="button" disabled={busy} onClick={handleCreateOffer} className="arcade-btn-primary py-5 px-3 rounded-2xl flex flex-col items-center gap-2 text-sm font-black cursor-pointer">
+                <QrCode className="w-8 h-8" />
+                {ar ? 'أنا بعزم' : 'I invite'}
+              </button>
+              <button type="button" disabled={busy} onClick={() => startScanner('offer')} className="arcade-btn py-5 px-3 rounded-2xl flex flex-col items-center gap-2 text-sm font-black cursor-pointer">
+                <Camera className="w-8 h-8" style={{ color: 'var(--arcade-cool)' }} />
+                {ar ? 'أنا معزوم' : 'I join'}
+              </button>
+            </div>
+            <p className="text-xs arcade-muted leading-relaxed text-center">
+              {ar
+                ? 'بالطيارة: واحد يشغّل نقطة الاتصال والثاني يشبك عليها. بالبيت: نفس الراوتر بيكفي حتى لو النت مقطوع.'
+                : 'On a plane: one phone turns on its hotspot, the other joins it. At home the same router is enough, even with no internet.'}
+            </p>
+          </div>
+        )}
+        {answerCode && !status.connected && tab === 'qr' && (
+          <div className="text-center space-y-2">
+            <p className="text-sm font-bold">{ar ? 'خلي صاحبك يصوّر هالمربع من جواله' : 'Your friend scans this square'}</p>
+            <QrCanvas value={answerCode} size={250} />
+            <p className="text-xs arcade-muted">{ar ? 'تأكد إنك على نفس الواي فاي أو نقطة الاتصال.' : 'Make sure you are on the same Wi-Fi or hotspot.'}</p>
           </div>
         )}
 
@@ -1086,7 +1098,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
         )}
 
         {/* Quick same-device 2-tab link */}
-        <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between gap-2 text-xs">
+        {more && !status.connected && <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 font-bold">
             <Layers className="w-4 h-4 arcade-accent shrink-0" />
             <span>{ar ? 'نفس الجهاز (تبويبان)' : 'Same device (2 tabs)'}</span>
@@ -1099,14 +1111,22 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
               {ar ? 'انضمام' : 'Join'}
             </button>
           </div>
-        </div>
+        </div>}
+
+        {status.connected && (
+          <button type="button" onClick={onClose} className="arcade-btn-primary w-full py-3.5 rounded-2xl text-sm font-black cursor-pointer">
+            {ar ? 'اختاروا لعبة: بتنفتح عند الاثنين' : 'Pick a game: it opens on both phones'}
+          </button>
+        )}
 
         {/* Honest crisp note about IPv6 mobile hotspots */}
-        <p className="text-[10px] arcade-muted text-center leading-relaxed">
-          {ar
-            ? 'يدعم IPv4 و IPv6 ونقطة اتصال الموبايل بالكامل بدون إنترنت. ملاحظة: بعض الموبايلات تفعّل عزل الأجهزة (AP Isolation) على نقطة الاتصال؛ إن لم يكتمل الاتصال أوقف العزل من إعدادات نقطة الاتصال.'
-            : 'Supports IPv4, IPv6, and phone hotspots 100% offline. Note: some phones enable AP Isolation on hotspots; disable it in hotspot settings if direct links are blocked.'}
-        </p>
+        {(offerCode || answerCode) && !status.connected && (
+          <p className="text-[11px] arcade-muted text-center leading-relaxed">
+            {ar
+              ? 'ما شبك؟ اعكسوا الأدوار: يلي مشغّل نقطة الاتصال هو يعزم. وبعض الراوترات بتعزل الأجهزة عن بعض، ساعتها استعملوا نقطة اتصال جوال.'
+              : 'Not linking? Swap: the phone with the hotspot invites. Some routers keep devices apart; use a phone hotspot then.'}
+          </p>
+        )}
 
         {feedback && (
           <p

@@ -10,7 +10,7 @@ interface OfflineBadgeProps {
 }
 
 export const OfflineBadge: React.FC<OfflineBadgeProps> = ({ lang, onClick }) => {
-  const { state, cachedFiles } = useOfflineReadiness();
+  const { state } = useOfflineReadiness();
   const ar = lang === 'ar';
   const count = ARCADE_GAMES.length;
 
@@ -38,12 +38,7 @@ export const OfflineBadge: React.FC<OfflineBadgeProps> = ({ lang, onClick }) => 
         ? 'var(--arcade-cool)'
         : 'var(--arcade-primary)';
 
-  const tooltip =
-    state === 'ready' && cachedFiles > 0
-      ? ar
-        ? `تم تخزين ${count} لعبة (${cachedFiles} ملفاً محلياً) — أغلق النت واطلع الطائرة بأمان!`
-        : `${count} games cached (${cachedFiles} local files) — safe to switch on Airplane Mode!`
-      : label;
+  const tooltip = label;
 
   return (
     <button
