@@ -7,7 +7,7 @@ import { Stage } from './stage';
  * hidden so it costs no battery. `draw` always sees the latest props and state.
  */
 export function useStage(draw: (g: Stage, dt: number) => void) {
-  const ref = useRef<HTMLCanvasElement>(null);
+  const ref = useRef<HTMLCanvasElement>(null), pen = useRef<HTMLCanvasElement>(null);
   const [ok, setOk] = useState(true);
   const latest = useRef(draw);
   latest.current = draw;
@@ -21,6 +21,7 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
       setOk(false);
       return;
     }
+    g.fancy = matchMedia('(pointer:fine)').matches || (navigator.hardwareConcurrency || 4) >= 8;
     let raf = 0, last = 0, slow = 0, quality = Math.min(2, window.devicePixelRatio || 1);
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
@@ -28,15 +29,25 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
       last = now;
       // Weak phones: fewer pixels rather than fewer frames.
       slow = gap > 0.03 && gap < 0.3 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 45 && quality > 0.8) {
-        quality *= 0.8;
+      if (slow > 45) {
+        if (g.fancy) g.fancy = false;
+        else if (quality > 0.8) quality *= 0.8;
         slow = 0;
       }
-      const w = Math.round(canvas.clientWidth * quality), h = Math.round(canvas.clientHeight * quality);
+      const box = canvas.getBoundingClientRect(), q = Math.min(quality, Math.sqrt(3.3e6 / (box.width * box.height + 1))), w = Math.round(box.width * q), h = Math.round(box.height * q);
       if (!w || !h) return;
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
+      }
+      const top = pen.current;
+      if (top) {
+        if (top.width !== w || top.height !== h) {
+          top.width = w;
+          top.height = h;
+        }
+        g.pen = top.getContext('2d');
+        g.pen?.clearRect(0, 0, w, h);
       }
       const dt = Math.min(0.05, gap);
       g.aspect = w / h;
@@ -56,7 +67,7 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
       g.free();
     };
   }, []);
-  return { ref, ok };
+  return { ref, pen, ok };
 }
 
 /** Pick any level reached so far. Shared by every game with levels. */

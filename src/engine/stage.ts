@@ -4,7 +4,7 @@
  * skies are pure formulas, and glows are soft sprites added on top.
  */
 export type Vec3 = [number, number, number];
-export const BOX = 0, BALL = 1, CONE = 2, TUBE = 3;
+export const BOX = 0, BALL = 1, CONE = 2, TUBE = 3, /** a square tile with a round hole */ TILE = 4;
 
 export interface Look {
   /** Sky at the top, at the horizon (also the fog) and the light bounced from the ground. */
@@ -16,6 +16,8 @@ export interface Look {
   /** Distance where the fog swallows everything. */
   far: number;
   stars?: number;
+  /** Real shadows inside this circle: centre x, y, z and radius. */
+  shadow?: [number, number, number, number];
 }
 export interface Land {
   /** height, bumpiness, sea level, how wide the flat valley is */
@@ -39,13 +41,18 @@ const SOLID_V = HEAD + `layout(location=0)in vec3 p;layout(location=1)in vec3 n;
 layout(location=4)in vec4 c;layout(location=5)in vec4 q;out vec3 w,l,ln,hs;out vec4 col;flat out mat3 R;
 void main(){vec3 x=vec3(a.x,b.x,c.x),y=vec3(a.y,b.y,c.y),z=vec3(a.z,b.z,c.z);hs=vec3(length(x),length(y),length(z));
 R=mat3(x/hs.x,y/hs.y,z/hs.z);l=p*hs;ln=n/hs;hs*=.5;w=x*p.x+y*p.y+z*p.z+vec3(a.w,b.w,c.w);col=q;gl_Position=VP*vec4(w,1);}`;
-const SOLID_F = HEAD + SKY + END + `in vec3 w,l,ln,hs;in vec4 col;flat in mat3 R;uniform float bev;
+const SOLID_F = HEAD + SKY + END + `in vec3 w,l,ln,hs;in vec4 col;flat in mat3 R;uniform float bev,shade;uniform mat4 SM;uniform highp sampler2DShadow map;
+float seen(vec3 p){if(shade==0.)return 1.;vec3 q=(SM*vec4(p,1)).xyz*.5+.5;float s=0.;
+for(int i=0;i<9;i++)s+=texture(map,vec3(q.xy+(vec2(i%3,i/3)-1.)*.0011,q.z));return s/9.;}
 void main(){vec3 m=normalize(ln);if(bev>0.){float b=min(bev,min(hs.x,min(hs.y,hs.z))*.6);
 m=normalize(m+sign(l)*smoothstep(b,0.,hs-abs(l))*.75);}
-vec3 n=normalize(R*m),v=normalize(eye-w),c=col.rgb*col.rgb;float d=max(dot(n,sun),0.);
+vec3 n=normalize(R*m),v=normalize(eye-w),c=col.rgb*col.rgb;float d=max(dot(n,sun),0.),metal=max(-col.a,0.);d*=seen(w+normalize(R*ln)*shade);
 vec3 r=c*(mix(gnd,top*.7+fog*.5,n.y*.5+.5)*.75+lit*d*1.15);
 r+=lit*pow(max(dot(n,normalize(sun+v)),0.),48.)*.55+air(reflect(-v,n))*(.05+.35*pow(1.-max(dot(n,v),0.),4.));
-done(mix(r,c*3.,col.a),w);}`;
+vec3 e=reflect(-v,n);r=mix(r,c*(air(e)*1.5+.25+1.6*smoothstep(.1,.9,sin(e.x*5.+e.y*7.+1.)*.5+.5)*max(e.y,.15))+r*.35,metal);
+done(mix(r,c*3.,max(col.a,0.)),w);}`;
+const DARK_F = `#version 300 es
+void main(){}`;
 
 const LAND_V = HEAD + `layout(location=0)in vec2 g;uniform vec4 T;uniform vec3 S;uniform float run;out vec3 w;out float h;
 float H(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
@@ -69,25 +76,24 @@ c+=stars*step(.988,r)*smoothstep(.5,.1,length(fract(n*90.)-.5))*(.6+.4*sin(time*
 c=c/(1.+c*.22);o=vec4(sqrt(c),1);}`;
 
 const GLOW_V = HEAD + `layout(location=2)in vec4 a;layout(location=3)in vec4 b;uniform vec3 X,Y;out vec2 u;out vec4 col;
-void main(){u=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;col=b;gl_Position=VP*vec4(a.xyz+(X*u.x+Y*u.y)*a.w,1);}`;
+void main(){u=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;col=b;gl_Position=VP*vec4(a.xyz+(X*u.x+Y*u.y)*a.w,1);gl_Position.z-=.0015*a.w*gl_Position.w/length(a.xyz+1.);}`;
 const GLOW_F = HEAD + `in vec2 u;in vec4 col;out vec4 o;void main(){float r=max(0.,1.-dot(u,u));
 o=vec4((col.rgb*r*r+r*r*r*r*r*.7)*col.a,0);}`;
+
+/** Last touch on strong devices: bright things shine over their surroundings, corners get darker. */
+const LAST_V = `#version 300 es
+out vec2 u;void main(){u=vec2(gl_VertexID&1,gl_VertexID>>1)*2.;gl_Position=vec4(u*2.-1.,0,1);}`;
+const LAST_F = `#version 300 es
+precision highp float;uniform sampler2D pic;in vec2 u;out vec4 o;void main(){vec3 c=texture(pic,u).rgb,b=vec3(0);vec2 s=1./vec2(textureSize(pic,0));
+for(int l=2;l<7;l++)for(int i=0;i<4;i++)b+=max(textureLod(pic,u+(vec2(i&1,i>>1)-.5)*s*exp2(float(l)),float(l)).rgb-.8,0.);
+c+=b*.07;c*=1.-.5*pow(length(u-.5),2.5);o=vec4(c,1);}`;
 
 export const hex = (c: string): Vec3 => {
   const n = parseInt(c.slice(1), 16);
   return [(n >> 16) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
 };
 
-/** Repeatable random numbers: the same seed always builds the same level on every phone. */
-export function seeded(seed: number): () => number {
-  let a = (seed * 0x9e3779b1) | 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { seeded } from './seeded';
 
 function solid(kind: number): Float32Array {
   const v: number[] = [];
@@ -102,8 +108,17 @@ function solid(kind: number): Float32Array {
       };
       quad(pt(-1, -1), pt(1, -1), pt(1, 1), pt(-1, 1));
     }
+  } else if (kind === TILE) {
+    const M = 32, at = (i: number, out: boolean, z: number, n: number[]) => {
+      const a = (i / M) * Math.PI * 2, x = Math.cos(a), y = Math.sin(a), k = out ? 0.5 / Math.max(Math.abs(x), Math.abs(y)) : 0.41;
+      return [x * k, y * k, z / 2, ...(n.length ? n : [-x, -y, 0])];
+    };
+    for (let i = 0; i < M; i++) {
+      for (const z of [-1, 1]) quad(at(i, false, z, [0, 0, z]), at(i, true, z, [0, 0, z]), at(i + 1, true, z, [0, 0, z]), at(i + 1, false, z, [0, 0, z]));
+      quad(at(i, false, -1, []), at(i, false, 1, []), at(i + 1, false, 1, []), at(i + 1, false, -1, []));
+    }
   } else {
-    const M = 14, rows = kind === BALL ? 8 : 1;
+    const M = 24, rows = kind === BALL ? 12 : 1;
     const pt = (i: number, j: number) => {
       const a = (i / M) * Math.PI * 2, t = j / rows;
       if (kind === BALL) {
@@ -151,7 +166,14 @@ export class Stage {
   private inst: WebGLBuffer;
   private landVao: WebGLVertexArrayObject;
   private glowVao: WebGLVertexArrayObject;
-  private lists: number[][] = [[], [], [], []];
+  private lists: number[][] = [[], [], [], [], []];
+  private map: WebGLTexture;
+  private mapFbo: WebGLFramebuffer;
+  private late: { fbo: WebGLFramebuffer; out: WebGLFramebuffer; pic: WebGLTexture; parts: WebGLRenderbuffer[]; w: number; h: number } | null = null;
+  /** Shine and extra smooth edges. Switched off when the device is too slow for it. */
+  fancy = false;
+  /** Flat drawing on top of the picture, for words and little signs. */
+  pen: CanvasRenderingContext2D | null = null;
   private glows: number[] = [];
   private base: number[] | null = null;
   private vp: M4 = new Float32Array(16);
@@ -165,11 +187,22 @@ export class Stage {
   aspect = 1;
 
   constructor(public canvas: HTMLCanvasElement) {
-    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'low-power' });
+    const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: matchMedia('(pointer:fine)').matches ? 'high-performance' : 'low-power' });
     if (!gl) throw new Error('webgl2');
     this.gl = gl;
     this.inst = gl.createBuffer()!;
-    for (const k of [BOX, BALL, CONE, TUBE]) {
+    this.map = gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.map);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, 2048, 2048);
+    for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+    this.mapFbo = gl.createFramebuffer()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.mapFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.map, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE0);
+    for (const k of [BOX, BALL, CONE, TUBE, TILE]) {
       const data = solid(k), vao = gl.createVertexArray()!;
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -240,6 +273,7 @@ export class Stage {
     v3('lit', l.light);
     if (u.far) gl.uniform1f(u.far, l.far);
     if (u.time) gl.uniform1f(u.time, this.time);
+    if (u.map) gl.uniform1i(u.map, 1);
     return { u, v3 };
   }
 
@@ -265,6 +299,53 @@ export class Stage {
     this.glows.length = 0;
     this.ground = null;
     this.base = null;
+  }
+
+  /**
+   * Where to stand so that all `points` are in the picture, whatever its shape. `pad` keeps part of the
+   * sides, top and bottom free. Gives the eye and the point to look at.
+   */
+  frame(points: Vec3[], dir: Vec3, fov: number, pad: [number, number, number] = [0.03, 0.03, 0.03]): [Vec3, Vec3] {
+    const z = unit(dir), x = unit(cross([0, 1, 0], z)), y = cross(z, x), f = 1 / Math.tan(fov / 2);
+    const fx = this.aspect < 1 ? f : f / this.aspect, fy = this.aspect < 1 ? f * this.aspect : f;
+    const p = points.map((q) => [x, y, z].map((a) => a[0] * q[0] + a[1] * q[1] + a[2] * q[2]));
+    const far = (g: (q: number[]) => number) => Math.max(...p.map((q) => q[2] + g(q)));
+    const top = (s: number) => far((q) => ((q[1] - s) * fy) / (1 - pad[1] * 2)), low = (s: number) => far((q) => ((s - q[1]) * fy) / (1 - pad[2] * 2));
+    let a = -99, b = 99;
+    for (let i = 0; i < 26; i++) top((a + b) / 2) > low((a + b) / 2) ? (a = (a + b) / 2) : (b = (a + b) / 2);
+    const d = Math.max(top(a), far((q) => (Math.abs(q[0]) * fx) / (1 - pad[0] * 2)));
+    const at = y.map((v) => v * a) as Vec3;
+    return [at.map((v, i) => v + z[i] * d) as Vec3, at];
+  }
+
+  /** From the game to the picture: 0..1 across, 0..1 down, and how big one unit looks there. */
+  project(x: number, y: number, z: number): [number, number, number] {
+    const m = this.vp, w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    return [(m[0] * x + m[4] * y + m[8] * z + m[12]) / w / 2 + 0.5, 0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w / 2, Math.hypot(m[0], m[4], m[8]) / w / 2];
+  }
+
+  /** From the picture (0..1 across, 0..1 down) to the flat ground at height `y`: the place under the mouse. */
+  aim(u: number, v: number, y = 0): [number, number] {
+    const m = this.iv, a = u * 2 - 1, b = 1 - v * 2, d = [0, 1, 2].map((i) => m[i] * a + m[4 + i] * b + m[12 + i] - this.eye[i]), k = (y - this.eye[1]) / Math.min(-0.02, d[1]);
+    return [this.eye[0] + d[0] * k, this.eye[2] + d[2] * k];
+  }
+
+  /** Writes a word or a sign at a place in the game. */
+  say(text: string, x: number, y: number, z: number, size: number, color = '#fff', alpha = 1) {
+    const c = this.pen;
+    if (!c) return;
+    const [px, py, k] = this.project(x, y, z), w = c.canvas.width;
+    c.globalAlpha = Math.max(0, Math.min(1, alpha));
+    c.font = `800 ${Math.max(4, size * k * w)}px Changa, "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineWidth = Math.max(2, size * k * w * 0.14);
+    c.lineJoin = 'round';
+    c.strokeStyle = '#0009';
+    if (/\w/.test(text)) c.strokeText(text, px * w, py * c.canvas.height);
+    c.fillStyle = color;
+    c.fillText(text, px * w, py * c.canvas.height);
+    c.globalAlpha = 1;
   }
 
   /** Everything drawn inside `parts` moves, turns and scales as one body. */
@@ -297,8 +378,27 @@ export class Stage {
   }
 
   end(bevel = 0.1) {
-    const gl = this.gl;
-    gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    const gl = this.gl, { width, height } = this.canvas, spot = this.look.shadow, sm = new Float32Array(16);
+    if (spot) {
+      const z = unit(this.look.sun), x = unit(cross([0, 1, 0.01], z)), y = cross(z, x), k = 1 / spot[3];
+      [x, y, z].forEach((a, r) => {
+        const s = r < 2 ? k : -k / 2;
+        for (let c = 0; c < 3; c++) sm[c * 4 + r] = a[c] * s;
+        sm[12 + r] = -(a[0] * spot[0] + a[1] * spot[1] + a[2] * spot[2]) * s;
+      });
+      sm[15] = 1;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.mapFbo);
+      gl.viewport(0, 0, 2048, 2048);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      const { u } = this.use('dark', SOLID_V, DARK_F);
+      gl.uniformMatrix4fv(u.VP, false, sm);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(2, 4);
+      this.solids(() => {});
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.fancy ? this.canvasFor(width, height) : null);
+    gl.viewport(0, 0, width, height);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.depthMask(false);
     gl.bindVertexArray(this.glowVao);
@@ -319,13 +419,9 @@ export class Stage {
       gl.drawArrays(gl.TRIANGLES, 0, 56 * 90 * 6);
     }
     const s = this.use('solid', SOLID_V, SOLID_F);
-    this.lists.forEach((l, i) => {
-      if (!l.length) return;
-      gl.bindVertexArray(this.meshes[i].vao);
-      this.put(l);
-      gl.uniform1f(s.u.bev, i === BOX ? bevel : 0);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, this.meshes[i].n, l.length / 16);
-    });
+    gl.uniformMatrix4fv(s.u.SM, false, sm);
+    gl.uniform1f(s.u.shade, spot ? spot[3] * 0.0025 : 0);
+    this.solids((i) => gl.uniform1f(s.u.bev, i === BOX ? bevel : 0));
     if (this.glows.length) {
       const { v3 } = this.use('glow', GLOW_V, GLOW_F);
       v3('X', this.side); v3('Y', this.up);
@@ -338,6 +434,62 @@ export class Stage {
       gl.depthMask(true);
       gl.disable(gl.BLEND);
     }
+    if (this.fancy && this.late) {
+      const { fbo, out, pic } = this.late;
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, out);
+      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.bindTexture(gl.TEXTURE_2D, pic);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      this.use('last', LAST_V, LAST_F);
+      gl.disable(gl.DEPTH_TEST);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.enable(gl.DEPTH_TEST);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    }
+  }
+
+  private solids(before: (mesh: number) => void) {
+    this.lists.forEach((l, i) => {
+      if (!l.length) return;
+      this.gl.bindVertexArray(this.meshes[i].vao);
+      this.put(l);
+      before(i);
+      this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, this.meshes[i].n, l.length / 16);
+    });
+  }
+
+  /** A hidden canvas of the right size, drawn first and shown after the last touch. */
+  private canvasFor(w: number, h: number): WebGLFramebuffer {
+    const gl = this.gl;
+    let l = this.late;
+    if (l && l.w === w && l.h === h) return l.fbo;
+    if (l) {
+      gl.deleteFramebuffer(l.fbo);
+      gl.deleteFramebuffer(l.out);
+      gl.deleteTexture(l.pic);
+      l.parts.forEach((r) => gl.deleteRenderbuffer(r));
+    }
+    const fbo = gl.createFramebuffer()!, out = gl.createFramebuffer()!, pic = gl.createTexture()!;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    const parts = [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]].map(([format, slot]) => {
+      const r = gl.createRenderbuffer()!;
+      gl.bindRenderbuffer(gl.RENDERBUFFER, r);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, Math.min(4, gl.getParameter(gl.MAX_SAMPLES)), format, w, h);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, slot, gl.RENDERBUFFER, r);
+      return r;
+    });
+    gl.bindTexture(gl.TEXTURE_2D, pic);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, out);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, pic, 0);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.late = l = { fbo, out, pic, parts, w, h };
+    return l.fbo;
   }
 
   private put(l: number[]) {

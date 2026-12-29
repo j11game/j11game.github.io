@@ -178,7 +178,7 @@ function search(side: number, depth: number, a: number, b: number, ply: number):
 }
 
 /** Best move for `color`. Level sets how far it looks and how often it slips. */
-export function chessMove(board: (Sq | null)[][], color: 'w' | 'b', level: 'easy' | 'medium' | 'hard', ms = 700): AiMove | null {
+export function chessMove(board: (Sq | null)[][], color: 'w' | 'b', level: 'easy' | 'medium' | 'hard' | 'best', ms = 700): AiMove | null {
   B.fill(0);
   ep = -1;
   rights = 0;
@@ -201,8 +201,9 @@ export function chessMove(board: (Sq | null)[][], color: 'w' | 'b', level: 'easy
   for (let i = 0; i < 120; i++) if (!(i & 136) && B[i]) mat += score(B[i], i);
 
   const side = color === 'w' ? 1 : -1;
-  const slip = level === 'easy' ? 260 : level === 'medium' ? 45 : 6;
-  const deepest = level === 'easy' ? 1 : level === 'medium' ? 2 : 30;
+  // Easy is there to be beaten: it leaves pieces hanging and hardly ever sees a mate.
+  const slip = { easy: 850, medium: 300, hard: 45, best: 6 }[level];
+  const deepest = { easy: 1, medium: 1, hard: 2, best: 30 }[level];
   end = performance.now() + ms;
   nodes = 0;
   stop = false;
@@ -222,8 +223,9 @@ export function chessMove(board: (Sq | null)[][], color: 'w' | 'b', level: 'easy
     let a = -Infinity;
     for (const o of order) {
       const undo = make(o.m);
-      const low = level === 'hard' ? a - slip : -Infinity;
-      const v = -search(-side, d - 1, -Infinity, -low, 1);
+      const low = level === 'best' ? a - slip : -Infinity;
+      let v = -search(-side, d - 1, -Infinity, -low, 1);
+      if (level === 'easy') v = Math.min(v, 300);
       undo();
       if (stop) break;
       o.v = v + o.r;
@@ -233,7 +235,7 @@ export function chessMove(board: (Sq | null)[][], color: 'w' | 'b', level: 'easy
     order = order.sort((x, y) => y.v - x.v);
     if (a > 29000) break;
   }
-  const m = order[0].m;
+  const m = order[level === 'easy' && Math.random() < 0.25 ? Math.floor(Math.random() * order.length) : 0].m;
   const f = m & 127, t = (m >> 7) & 127;
   return { from: [f >> 4, f & 7], to: [t >> 4, t & 7] };
 }
