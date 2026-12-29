@@ -281,8 +281,8 @@ body.theme-terracotta {
   border-radius: 1.4rem;
   overflow: hidden;
 }
-[data-duel] ~ * .pp-fill { height: max(400px, calc(100dvh - 12rem)); }
-.theater .pp-fill {
+:is([data-duel], [data-demo]) ~ * .pp-fill { height: max(400px, calc(100dvh - 12rem)); }
+.theater .pp-fill.pp-fill {
   max-width: none;
   height: 100%;
 }
