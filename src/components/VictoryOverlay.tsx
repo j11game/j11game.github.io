@@ -21,43 +21,21 @@ interface VictoryOverlayProps {
   muteFanfare?: boolean;
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  rot: number;
-  vrot: number;
-  size: number;
-  color: string;
-  glyph?: string;
-  kind: 'confetti' | 'glyph' | 'ring' | 'card' | 'brick' | 'spark' | 'bubble';
-  life: number;
-  maxLife: number;
-  gravity: number;
-}
-
 interface GameVibe {
   accent: string;
   glow: string;
   badge: string;
   glyphs: string[];
   colors: string[];
-  kind: Particle['kind'];
-  gravity: number;
-  bursts: number;
 }
 
-const VIBES: Record<ArcadeGameId, GameVibe> = {
+const VIBES: Partial<Record<ArcadeGameId, GameVibe>> = {
   solitaire: {
     accent: '#fbbf24',
     glow: 'rgba(251,191,36,0.45)',
     badge: '♠',
     glyphs: ['♠', '♥', '♦', '♣'],
     colors: ['#ef4444', '#0f172a', '#fbbf24', '#ffffff'],
-    kind: 'card',
-    gravity: 260,
-    bursts: 34,
   },
   hearts: {
     accent: '#fb7185',
@@ -65,9 +43,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '♥',
     glyphs: ['♥', '❤', '✦', '♪'],
     colors: ['#f43f5e', '#fb7185', '#fda4af', '#fde047'],
-    kind: 'glyph',
-    gravity: -90,
-    bursts: 42,
   },
   chess: {
     accent: '#facc15',
@@ -75,9 +50,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '♛',
     glyphs: ['♛', '♚', '♞', '★'],
     colors: ['#fde047', '#f59e0b', '#fef9c3', '#38bdf8'],
-    kind: 'glyph',
-    gravity: 130,
-    bursts: 40,
   },
   checkers: {
     accent: '#f43f5e',
@@ -85,9 +57,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '★',
     glyphs: ['◉', '★', '●', '✦'],
     colors: ['#fb7185', '#e11d48', '#fde047', '#f8fafc'],
-    kind: 'glyph',
-    gravity: 210,
-    bursts: 42,
   },
   connect4: {
     accent: '#facc15',
@@ -95,9 +64,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '●●●●',
     glyphs: ['●', '●', '★'],
     colors: ['#ef4444', '#facc15', '#60a5fa', '#ffffff'],
-    kind: 'bubble',
-    gravity: 280,
-    bursts: 48,
   },
   air_hockey: {
     accent: '#38bdf8',
@@ -105,19 +71,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '◎',
     glyphs: ['★', '◎', '⚡', '✦'],
     colors: ['#38bdf8', '#fde047', '#fb7185', '#ffffff'],
-    kind: 'confetti',
-    gravity: 160,
-    bursts: 60,
-  },
-  breakout: {
-    accent: '#fb923c',
-    glow: 'rgba(251,146,60,0.5)',
-    badge: '▬',
-    glyphs: ['★', '✦', '●'],
-    colors: ['#f43f5e', '#fb923c', '#facc15', '#34d399', '#38bdf8'],
-    kind: 'brick',
-    gravity: 300,
-    bursts: 65,
   },
   stack: {
     accent: '#2dd4bf',
@@ -125,9 +78,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '◇',
     glyphs: ['◇', '◆', '▲', '★'],
     colors: ['#2dd4bf', '#34d399', '#a3e635', '#facc15', '#fb923c', '#fb7185'],
-    kind: 'confetti',
-    gravity: -60,
-    bursts: 54,
   },
   game2048: {
     accent: '#fbbf24',
@@ -135,9 +85,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '2048',
     glyphs: ['2K', '★', '✦', '8'],
     colors: ['#fde047', '#f59e0b', '#fb923c', '#fef08a', '#ffffff'],
-    kind: 'glyph',
-    gravity: 120,
-    bursts: 46,
   },
   sudoku: {
     accent: '#34d399',
@@ -145,9 +92,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '⊞',
     glyphs: ['✦', '◈', '★', '9'],
     colors: ['#34d399', '#6ee7b7', '#fde047', '#a7f3d0'],
-    kind: 'bubble',
-    gravity: -75,
-    bursts: 38,
   },
   flow: {
     accent: '#38bdf8',
@@ -155,9 +99,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '∿',
     glyphs: ['●', '∿', '✦'],
     colors: ['#f43f5e', '#38bdf8', '#facc15', '#34d399', '#c084fc'],
-    kind: 'bubble',
-    gravity: -55,
-    bursts: 52,
   },
   minesweeper: {
     accent: '#f43f5e',
@@ -165,9 +106,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '⚑',
     glyphs: ['⚑', '★', '✦', '◈'],
     colors: ['#f43f5e', '#fde047', '#34d399', '#38bdf8'],
-    kind: 'glyph',
-    gravity: 165,
-    bursts: 44,
   },
   memory: {
     accent: '#fde047',
@@ -175,29 +113,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '✦',
     glyphs: ['★', '✦', '♦', '♥', '●'],
     colors: ['#fde047', '#fb7185', '#38bdf8', '#34d399', '#c084fc'],
-    kind: 'glyph',
-    gravity: 110,
-    bursts: 50,
-  },
-  tetris: {
-    accent: '#c084fc',
-    glow: 'rgba(192,132,252,0.5)',
-    badge: '▙',
-    glyphs: ['■', '◆', '★'],
-    colors: ['#a855f7', '#06b6d4', '#facc15', '#22c55e', '#ef4444', '#3b82f6'],
-    kind: 'brick',
-    gravity: 220,
-    bursts: 70,
-  },
-  plane_shooter: {
-    accent: '#fde047',
-    glow: 'rgba(253,224,71,0.48)',
-    badge: '▲',
-    glyphs: ['▲', '★', '✦', '⚡'],
-    colors: ['#fde047', '#38bdf8', '#fb923c', '#ffffff'],
-    kind: 'spark',
-    gravity: 120,
-    bursts: 64,
   },
   snake: {
     accent: '#a3e635',
@@ -205,9 +120,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '●',
     glyphs: ['●', '★', '◆'],
     colors: ['#a3e635', '#22c55e', '#f43f5e', '#fde047'],
-    kind: 'confetti',
-    gravity: 170,
-    bursts: 56,
   },
   xo: {
     accent: '#38bdf8',
@@ -215,9 +127,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '✕◯',
     glyphs: ['✕', '◯', '★', '✦'],
     colors: ['#38bdf8', '#fbbf24', '#34d399', '#fb7185', '#ffffff'],
-    kind: 'glyph',
-    gravity: 150,
-    bursts: 48,
   },
   uno: {
     accent: '#ef4444',
@@ -225,19 +134,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: 'UNO',
     glyphs: ['+2', '+4', '⇄', '⊘', '★'],
     colors: ['#ef4444', '#3b82f6', '#22c55e', '#facc15', '#ffffff'],
-    kind: 'card',
-    gravity: 220,
-    bursts: 44,
-  },
-  crowd_rush: {
-    accent: '#38bdf8',
-    glow: 'rgba(56,189,248,0.55)',
-    badge: '×2',
-    glyphs: ['×2', '+10', '⚡', '★'],
-    colors: ['#38bdf8', '#4ade80', '#facc15', '#fb7185', '#ffffff'],
-    kind: 'confetti',
-    gravity: 190,
-    bursts: 68,
   },
   oracle_runes: {
     accent: '#facc15',
@@ -245,9 +141,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '⛨',
     glyphs: ['◆', '★', '✦', '⛨'],
     colors: ['#facc15', '#a78bfa', '#38bdf8', '#fef08a', '#ffffff'],
-    kind: 'brick',
-    gravity: 175,
-    bursts: 52,
   },
   ludo: {
     accent: '#facc15',
@@ -255,9 +148,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '🎲',
     glyphs: ['🎲', '👑', '★', '✦'],
     colors: ['#ef4444', '#22c55e', '#eab308', '#3b82f6', '#ffffff'],
-    kind: 'confetti',
-    gravity: 210,
-    bursts: 64,
   },
   battleship: {
     accent: '#38bdf8',
@@ -265,9 +155,6 @@ const VIBES: Record<ArcadeGameId, GameVibe> = {
     badge: '⚓',
     glyphs: ['⚓', '💥', '★', '🌊'],
     colors: ['#38bdf8', '#22d3ee', '#ef4444', '#facc15', '#ffffff'],
-    kind: 'spark',
-    gravity: 185,
-    bursts: 56,
   },
 };
 
@@ -286,7 +173,7 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
   muteFanfare = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const vibe = VIBES[gameId] || VIBES.memory;
+  const vibe = VIBES[gameId] || VIBES.memory!;
   const rankState = useGlobalRank();
   const [justNamed, setJustNamed] = useState<string | null>(null);
   const numericScore =
@@ -305,180 +192,78 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
   }, [gameId, muteFanfare]);
 
   useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-    };
-    resize();
-    window.addEventListener('resize', resize);
-
-    const particles: Particle[] = [];
-    const spawnBurst = (cx: number, cy: number, count: number, power = 1) => {
-      for (let i = 0; i < count; i++) {
-        const ang = Math.random() * Math.PI * 2;
-        const spd = (110 + Math.random() * 340) * power;
-        const col = vibe.colors[Math.floor(Math.random() * vibe.colors.length)];
-        const glyph = vibe.glyphs[Math.floor(Math.random() * vibe.glyphs.length)];
-        const maxLife = 1.6 + Math.random() * 1.4;
-        particles.push({
-          x: cx,
-          y: cy,
-          vx: Math.cos(ang) * spd,
-          vy: vibe.gravity < 0 ? -(120 + Math.random() * 240) : Math.sin(ang) * spd - 140,
-          rot: Math.random() * Math.PI * 2,
-          vrot: (Math.random() - 0.5) * 8,
-          size: vibe.kind === 'card' ? 22 : vibe.kind === 'glyph' ? 18 + Math.random() * 14 : 7 + Math.random() * 9,
-          color: col,
-          glyph,
-          kind: vibe.kind,
-          life: maxLife,
-          maxLife,
-          gravity: vibe.gravity,
-        });
-      }
-      // Expanding celebration shockwave ring
-      particles.push({
-        x: cx,
-        y: cy,
-        vx: 0,
-        vy: 0,
-        rot: 0,
-        vrot: 0,
-        size: 16,
-        color: vibe.accent,
-        kind: 'ring',
-        life: 0.9,
-        maxLife: 0.9,
-        gravity: 0,
-      });
-    };
-
-    const W = canvas.width;
-    const H = canvas.height;
-    // Initial triple firework salvo
-    spawnBurst(W * 0.5, H * 0.42, vibe.bursts, 1.15);
-    const t1 = window.setTimeout(() => spawnBurst(W * 0.25, H * 0.35, Math.round(vibe.bursts * 0.6), 0.95), 260);
-    const t2 = window.setTimeout(() => spawnBurst(W * 0.75, H * 0.35, Math.round(vibe.bursts * 0.6), 0.95), 520);
-    const interval = window.setInterval(() => {
-      spawnBurst(
-        canvas.width * (0.2 + Math.random() * 0.6),
-        canvas.height * (vibe.gravity < 0 ? 0.85 : 0.28 + Math.random() * 0.25),
-        Math.round(vibe.bursts * 0.4),
-        0.85
-      );
-    }, 1400);
-
-    let raf = 0;
-    let last = performance.now();
+    const canvas = canvasRef.current, ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    document.body.dataset.party = '1';
+    // A small picture stretched over the window: ribbons do not need every pixel
+    const k = Math.min(1, 900 / Math.max(window.innerWidth, window.innerHeight));
+    const W = (canvas.width = Math.round(window.innerWidth * k)), H = (canvas.height = Math.round(window.innerHeight * k)), u = Math.max(W, H) / 900;
+    // Every sign is painted once and then only copied
+    const signs = vibe.glyphs.slice(0, 4).map((text, i) => {
+      const c = document.createElement('canvas'), q = c.getContext('2d')!;
+      c.width = c.height = 40;
+      q.font = '900 26px sans-serif';
+      q.textAlign = 'center';
+      q.textBaseline = 'middle';
+      q.fillStyle = vibe.colors[i % vibe.colors.length];
+      q.fillText(text, 20, 21);
+      return c;
+    });
+    // Two fountains from the corners, then a slow golden rain, all known beforehand
+    const bits = Array.from({ length: 120 }, (_, i) => {
+      const side = i % 2 ? 1 : -1, rain = i >= 80, a = 0.5 + Math.random() * 0.75, v = (560 + Math.random() * 520) * u;
+      return {
+        x: rain ? Math.random() * W : W / 2 + (side * W) / 2, y: rain ? -20 : H * 0.92, t: rain ? -0.5 - Math.random() * 1.8 : -Math.random() * 0.35,
+        vx: rain ? 0 : -side * Math.cos(a) * v, vy: rain ? 95 * u : -Math.sin(a) * v, turn: 3 + Math.random() * 6, sway: Math.random() * 6,
+        size: (6 + Math.random() * 7) * u, color: rain ? vibe.accent : vibe.colors[i % vibe.colors.length], sign: i % 7 === 0 ? signs[(i / 7) % signs.length | 0] : null,
+      };
+    });
+    let raf = 0, last = performance.now(), time = 0;
     const tick = (now: number) => {
-      const dt = Math.min(0.035, (now - last) / 1000);
+      const dt = Math.min(0.04, (now - last) / 1000);
       last = now;
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const pt = particles[i];
-        pt.life -= dt;
-        if (pt.life <= 0) {
-          particles.splice(i, 1);
-          continue;
+      time += dt;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+      ctx.globalAlpha = Math.min(1, Math.max(0, 4.6 - time));
+      for (const b of bits) {
+        if ((b.t += dt) < 0) continue;
+        const air = Math.exp(-1.5 * dt);
+        b.vx *= air;
+        b.vy = b.vy * air + 250 * u * dt;
+        b.x += (b.vx + Math.sin(b.t * 2.4 + b.sway) * 34 * u) * dt;
+        b.y += b.vy * dt;
+        if (b.y > H + 30) continue;
+        // A strip of paper turning in the air gets thin, then shows its other, darker side
+        const flip = Math.cos(b.t * b.turn + b.sway), tilt = Math.sin(b.t * 1.7 + b.sway) * 0.8, c = Math.cos(tilt), s = Math.sin(tilt);
+        ctx.setTransform(c, s, -s * flip, c * flip, b.x, b.y);
+        if (b.sign) ctx.drawImage(b.sign, -b.size * 1.4, -b.size * 1.4, b.size * 2.8, b.size * 2.8);
+        else {
+          ctx.fillStyle = b.color;
+          ctx.fillRect(-b.size / 2, -b.size * 0.9, b.size, b.size * 1.8);
+          if (flip < 0) {
+            ctx.fillStyle = '#0004';
+            ctx.fillRect(-b.size / 2, -b.size * 0.9, b.size, b.size * 1.8);
+          }
         }
-        const alpha = Math.min(1, (pt.life / pt.maxLife) * 1.4);
-
-        if (pt.kind === 'ring') {
-          pt.size += dt * 420;
-          ctx.save();
-          ctx.globalAlpha = alpha * 0.7;
-          ctx.strokeStyle = pt.color;
-          ctx.lineWidth = 6 * alpha;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-          continue;
-        }
-
-        pt.vy += pt.gravity * dt;
-        pt.x += pt.vx * dt;
-        pt.y += pt.vy * dt;
-        pt.vx *= 0.985;
-        pt.rot += pt.vrot * dt;
-
-        ctx.save();
-        ctx.globalAlpha = alpha;
-        ctx.translate(pt.x, pt.y);
-        ctx.rotate(pt.rot);
-
-        if (pt.kind === 'card') {
-          ctx.fillStyle = '#fffdf8';
-          ctx.strokeStyle = '#cbd5e1';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.roundRect(-pt.size * 0.65, -pt.size * 0.9, pt.size * 1.3, pt.size * 1.8, 4);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = pt.color === '#ffffff' ? '#ef4444' : pt.color;
-          ctx.font = `900 ${Math.round(pt.size)}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(pt.glyph || '♠', 0, 1);
-        } else if (pt.kind === 'glyph') {
-          ctx.fillStyle = pt.color;
-          ctx.font = `900 ${Math.round(pt.size)}px sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(pt.glyph || '★', 0, 0);
-        } else if (pt.kind === 'brick' || pt.kind === 'confetti') {
-          ctx.fillStyle = pt.color;
-          ctx.fillRect(-pt.size * 0.6, -pt.size * 0.35, pt.size * 1.2, pt.size * 0.7);
-          ctx.fillStyle = 'rgba(255,255,255,0.35)';
-          ctx.fillRect(-pt.size * 0.5, -pt.size * 0.3, pt.size, pt.size * 0.2);
-        } else if (pt.kind === 'bubble') {
-          ctx.fillStyle = pt.color;
-          ctx.beginPath();
-          ctx.arc(0, 0, pt.size * 0.7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.5)';
-          ctx.beginPath();
-          ctx.arc(-pt.size * 0.2, -pt.size * 0.2, pt.size * 0.22, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          // Star spark
-          ctx.fillStyle = pt.color;
-          ctx.fillRect(-pt.size * 0.8, -pt.size * 0.2, pt.size * 1.6, pt.size * 0.4);
-          ctx.fillRect(-pt.size * 0.2, -pt.size * 0.8, pt.size * 0.4, pt.size * 1.6);
-        }
-
-        ctx.restore();
       }
-
-      raf = requestAnimationFrame(tick);
+      if (time < 4.6) raf = requestAnimationFrame(tick);
+      else ctx.clearRect(0, 0, W, H);
     };
     raf = requestAnimationFrame(tick);
-
     return () => {
       cancelAnimationFrame(raf);
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearInterval(interval);
-      window.removeEventListener('resize', resize);
+      delete document.body.dataset.party;
     };
   }, [vibe]);
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      style={{
-        background: `radial-gradient(circle at 50% 45%, ${vibe.glow} 0%, rgba(4,10,14,0.82) 72%)`,
-        backdropFilter: 'blur(3px)',
-      }}
+      style={{ background: `radial-gradient(circle at 50% 45%, ${vibe.glow} 0%, rgba(4,10,14,0.84) 72%)` }}
     >
       {/* Full-screen procedural celebration canvas */}
-      <canvas ref={canvasRef} className="fixed inset-0 pointer-events-none" />
+      <canvas ref={canvasRef} className="fixed inset-0 w-full h-full pointer-events-none" />
 
       {/* Joyful springing victory medallion */}
       <div
@@ -486,27 +271,23 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
         style={{
           background: 'linear-gradient(160deg, var(--arcade-surface-alt) 0%, var(--arcade-surface) 100%)',
           border: `2px solid ${vibe.accent}`,
-          boxShadow: `0 0 60px ${vibe.glow}, 0 24px 50px rgba(0,0,0,0.6)`,
+          boxShadow: '0 12px 28px #0009',
           animation: 'victory-pop 0.48s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
         }}
       >
-        {/* Rotating sunbeam rays inside medallion */}
         <div
-          className="absolute -inset-24 pointer-events-none opacity-15"
-          style={{
-            background: `repeating-conic-gradient(${vibe.accent} 0deg 14deg, transparent 14deg 30deg)`,
-            animation: 'victory-spin 16s linear infinite',
-          }}
+          className="absolute inset-x-0 -top-16 h-64 pointer-events-none"
+          style={{ background: `radial-gradient(closest-side, ${vibe.glow}, transparent)` }}
         />
 
         <div className="relative z-10 flex flex-col items-center gap-3 max-h-[calc(100dvh/var(--z,1)-5rem)] overflow-y-auto">
           <div
-            className="w-20 h-20 rounded-full flex items-center justify-center text-4xl font-black shadow-2xl"
+            className="w-20 h-20 rounded-full flex items-center justify-center text-4xl font-black"
             style={{
               background: `linear-gradient(145deg, #fffbe6 0%, ${vibe.accent} 100%)`,
               color: '#1a1206',
-              boxShadow: `0 0 36px ${vibe.glow}`,
-              animation: 'victory-bounce 1.2s ease-in-out infinite',
+              boxShadow: `0 0 24px ${vibe.glow}`,
+              animation: 'victory-cup 0.9s 0.15s cubic-bezier(0.3, 1.5, 0.5, 1) both',
             }}
           >
             <Trophy className="w-10 h-10" />
