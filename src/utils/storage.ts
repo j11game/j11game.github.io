@@ -4,10 +4,16 @@
  */
 
 import { GAME_MAX_SCORE, gameIdToIndex } from './leaderboardCodec';
+import { seeded } from '../engine/seeded';
 
 const STORAGE_PREFIX = 'retro_arcade_80s_';
 
+/** While this is set, that game plays apart from the player's own progress: a match against a friend. */
+export const sandbox: { play: null | { game: string; seed: number; start: unknown; done: (score: number, win: boolean) => void } } = { play: null };
+const luck = Math.random;
+
 export function saveGameState<T>(gameKey: string, state: T): void {
+  if (sandbox.play?.game === gameKey) return;
   try {
     const key = `${STORAGE_PREFIX}state_${gameKey}`;
     localStorage.setItem(key, JSON.stringify(state));
@@ -19,6 +25,12 @@ export function saveGameState<T>(gameKey: string, state: T): void {
 }
 
 export function loadGameState<T>(gameKey: string): T | null {
+  if (sandbox.play?.game === gameKey) {
+    // The board a game builds right after this is the same one on both phones
+    Math.random = seeded(sandbox.play.seed);
+    queueMicrotask(() => (Math.random = luck));
+    return sandbox.play.start as T | null;
+  }
   try {
     const key = `${STORAGE_PREFIX}state_${gameKey}`;
     const data = localStorage.getItem(key);
@@ -58,6 +70,7 @@ export function getArcadeStats(): ArcadeStats {
 }
 
 export function recordGameStats(gameKey: string, score: number = 0, isWin: boolean = false): void {
+  if (sandbox.play?.game === gameKey) return void sandbox.play.done(score, isWin);
   score = Math.min(score, GAME_MAX_SCORE[gameIdToIndex(gameKey)] || score);
   try {
     const stats = getArcadeStats();
