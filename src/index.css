@@ -355,6 +355,13 @@ body.theme-terracotta {
 .pc.dim .card-front { background: linear-gradient(#0006, #0006), var(--card-face); }
 .pc.glow .card-front { box-shadow: 0 0 0 2.5px #ffd76a, 0 0 16px 3px #ffc94499; }
 @media (hover: hover) { .pc.can:hover .card-front { box-shadow: 0 0 0 1.5px #ffd76a, 0 8px 14px #0007; } }
+/* Cards held in a fan show number and suit in the same corner */
+.pc-s.court { display: none; }
+.pp-fan .pc-s { display: inline; transform: translateX(-36px) scale(1.25); transform-origin: 86px 17px; }
+.pp-fan .pc-n { transform: translateX(-29px); }
+body[data-deck='sham'] .pp-fan .pc-n { transform: translateX(-20px); }
+body[data-deck='sham'] .pp-fan .pc-s { transform: translateX(-20px); }
+body[data-deck='big'] .pp-fan .pc-n { transform: translateX(-10px); }
 .velvet .pp-stage { z-index: 1200; }
 .pc-spot { position: absolute; border-radius: 6px; border: 1.5px solid #f1dca555; color: #f1dca577; background: #0000001f; display: flex; align-items: center; justify-content: center; }
 

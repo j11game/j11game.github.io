@@ -54,6 +54,8 @@ const UnoGame = lazy(() => import('./games/UnoGame').then((m) => ({ default: m.U
 const CrowdRushGame = lazy(() => import('./games/CrowdRushGame').then((m) => ({ default: m.CrowdRushGame })));
 const OracleRunesGame = lazy(() => import('./games/OracleRunesGame').then((m) => ({ default: m.OracleRunesGame })));
 const BasraGame = lazy(() => import('./games/BasraGame').then((m) => ({ default: m.BasraGame })));
+const TarneebGame = lazy(() => import('./games/TarneebGame').then((m) => ({ default: m.TarneebGame })));
+const TrixGame = lazy(() => import('./games/TrixGame').then((m) => ({ default: m.TrixGame })));
 const TriPeaksGame = lazy(() => import('./games/TriPeaksGame').then((m) => ({ default: m.TriPeaksGame })));
 const BattleshipGame = lazy(() => import('./games/BattleshipGame').then((m) => ({ default: m.BattleshipGame })));
 
@@ -73,7 +75,7 @@ function migrateLegacyTheme(val: string | null): RetroTheme {
 }
 
 /** These draw themselves at any size. All other games are enlarged until they fit. */
-const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush', 'solitaire', 'basra', 'tripeaks']);
+const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush', 'solitaire', 'basra', 'tripeaks', 'tarneeb', 'trix']);
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
@@ -313,7 +315,9 @@ export default function App() {
         {activeGame === 'crowd_rush' && <CrowdRushGame lang={lang} />}
         {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
         {activeGame === 'basra' && <BasraGame lang={lang} />}
-        {activeGame === 'tripeaks' && <TriPeaksGame lang={lang} />}
+        {activeGame === 'tarneeb' && <TarneebGame lang={lang} />}
+                    {activeGame === 'trix' && <TrixGame lang={lang} />}
+                    {activeGame === 'tripeaks' && <TriPeaksGame lang={lang} />}
         {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
       </Suspense>
       </Fit>
@@ -507,6 +511,8 @@ export default function App() {
           solitaire: ['👆 ♠♥', 'A→K'],
           hearts: ['👆 ♥', '4P'],
           basra: ['👆', '3+4 = 7', 'J ★'],
+          tarneeb: ['👆', '♠♥♦♣', '4P'],
+          trix: ['👆 👑', 'J ⇅', '4P'],
           tripeaks: ['👆', '7 → 6 / 8'],
           tetris: ['◄ ►', '↑ ↻', 'Space ↓'],
           plane_shooter: ['👆 ↔↕', 'Space', 'B 💣'],
