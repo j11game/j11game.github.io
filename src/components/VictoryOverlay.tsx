@@ -44,6 +44,20 @@ const VIBES: Partial<Record<ArcadeGameId, GameVibe>> = {
     glyphs: ['★', '♦', '♠', '✦'],
     colors: ['#fbbf24', '#ef4444', '#ffffff', '#34d399'],
   },
+  tarneeb: {
+    accent: '#38bdf8',
+    glow: 'rgba(56,189,248,0.45)',
+    badge: '♠',
+    glyphs: ['♠', '♥', '♦', '♣'],
+    colors: ['#38bdf8', '#fbbf24', '#ffffff', '#f43f5e'],
+  },
+  trix: {
+    accent: '#fbbf24',
+    glow: 'rgba(251,191,36,0.45)',
+    badge: '♛',
+    glyphs: ['♛', '♚', '♥', '♦'],
+    colors: ['#fbbf24', '#f43f5e', '#ffffff', '#a78bfa'],
+  },
   hearts: {
     accent: '#fb7185',
     glow: 'rgba(251,113,133,0.48)',

@@ -20,7 +20,9 @@ export type ArcadeGameId =
   | 'oracle_runes'
   | 'battleship'
   | 'basra'
-  | 'tripeaks';
+  | 'tripeaks'
+  | 'tarneeb'
+  | 'trix';
 
 export type RetroTheme = 'botanical' | 'alabaster' | 'obsidian' | 'terracotta';
 export type Language = 'en' | 'ar';
@@ -235,6 +237,34 @@ export const ARCADE_GAMES: GameMetadata[] = [
     descriptionEn: 'Take the card on the table that matches yours, or a few that add up to it. Clear the whole table and it is a basra: 10 points! Jacks and the 7 of diamonds take everything. First to 50 wins.',
     controlsInfoAr: 'اكبس ورقة من إيدك، واللعبة بتاخد أحسن شي لحالها. بالمستوى السهل الورقة اللي بتاخد بتضوي.',
     controlsInfoEn: 'Tap a card in your hand and it takes the best catch by itself. On easy, cards that can catch are lit.',
+  },
+  {
+    id: 'tarneeb',
+    titleAr: 'طرنيب',
+    titleEn: 'Tarneeb',
+    category: 'cards',
+    categoryAr: 'ألعاب الورق',
+    categoryEn: 'Cards',
+    iconGlyph: '♠',
+    isNew: true,
+    descriptionAr: 'إنت وشريكك ضد التنين. اطلب كم أكلة بتاخدوا، وسمّي الطرنيب، وكسّرهم! الشروط على كيفكم: 31 أو 41 أو 61، أقل طلب، الكبوت، وكمان السوري 41.',
+    descriptionEn: 'You and your partner against the other two. Bid how many tricks you will take, name the trumps and win! Your own house rules: play to 31, 41 or 61, lowest bid, all thirteen, and the Syrian forty-one.',
+    controlsInfoAr: 'اختار طلبك ونوع الطرنيب، وبعدها اكبس الورقة اللي بدك ياها. الورق اللي ما بيصير تلعبه بيعتم. كبسة «الشروط» فيها كل شي.',
+    controlsInfoEn: 'Choose your bid and trumps, then tap the card to play. Cards you may not play turn dark. Everything can be set under “Rules”.',
+  },
+  {
+    id: 'trix',
+    titleAr: 'تركس',
+    titleEn: 'Trix',
+    category: 'cards',
+    categoryAr: 'ألعاب الورق',
+    categoryEn: 'Cards',
+    iconGlyph: '♛',
+    isNew: true,
+    descriptionAr: 'كل واحد إله مملكة وبيختار لعبها: الشيخ، البنات، الديناري، اللطوش، والتركس. شروطكم إنتو: كل واحد لحاله أو شراكة، عادي أو كومبلكس، مع تدبيل أو بلا، وكم مملكة.',
+    descriptionEn: 'Everyone owns a kingdom and chooses its games: the king, the queens, the diamonds, the slaps and trix. Your own rules: alone or partners, classic or complex, doubling or not, and how many kingdoms.',
+    controlsInfoAr: 'بمملكتك اختار اللعبة. بأربع ألعاب اهرب من العقوبات، وبالتركس خلّص ورقك أول واحد: بيبلّش من الشب طالع ونازل.',
+    controlsInfoEn: 'In your kingdom you choose the game. In four of them stay away from the penalties; in trix get rid of your cards first, from the jack up and down.',
   },
   {
     id: 'tripeaks',

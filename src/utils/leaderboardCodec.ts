@@ -38,6 +38,8 @@ export const CANONICAL_GAME_IDS = [
   '', // 23 is the overall table
   'basra',
   'tripeaks',
+  'tarneeb',
+  'trix',
 ] as const;
 
 export type CanonicalGameId = (typeof CANONICAL_GAME_IDS)[number];
@@ -76,6 +78,8 @@ export const GAME_MASTER_SCALE: readonly number[] = [
   0,
   300,    // basra
   800,    // tripeaks
+  300,    // tarneeb
+  300,    // trix
 ];
 
 /** Realistic anti-cheat upper bounds per game */
@@ -107,6 +111,8 @@ export const GAME_MAX_SCORE: readonly number[] = [
   0,
   300,     // basra
   1000,    // tripeaks
+  300,     // tarneeb
+  300,     // trix
 ];
 
 export function gameIdToIndex(gameId: string): number {

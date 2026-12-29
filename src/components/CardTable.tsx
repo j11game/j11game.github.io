@@ -108,7 +108,7 @@ export const CardTable: React.FC<Props> = ({ need, lay, spots, onTap, onSpot, gr
     }
   };
   return (
-    <div ref={box} className="velvet flex-1 min-h-0 w-full" dir="ltr" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { press.current = null; setDrag(null); }}>
+    <div ref={box} className="velvet flex-1 min-h-0 w-full" style={{ '--u': `${Math.max(u, 1)}px` } as React.CSSProperties} dir="ltr" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { press.current = null; setDrag(null); }}>
       <div className="absolute" style={{ left: pad, top: pad }}>
         {places.map((s) => !s.hidden && (
           <div key={s.id} data-spot={s.id} className={`pc-spot ${onSpot ? 'cursor-pointer' : ''}`} onClick={() => onSpot?.(s.id)} style={{ left: s.x * u, top: s.y * u, width: u, height: u * TALL, fontSize: u * 0.4 }}>{s.label}</div>

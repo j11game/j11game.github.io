@@ -1,0 +1,242 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Play as PlayIcon, SlidersHorizontal } from 'lucide-react';
+import type { ArcadeGameId } from '../types/arcade';
+import { soundFx } from '../utils/audio';
+import { loadGameState, recordMatch, saveGameState, sandbox, type MatchLevel } from '../utils/storage';
+import { useResult } from '../hooks/useResult';
+import { useTable } from '../hooks/useTable';
+import { cardNo, cleanRules, face, type Play, type Rule, type Rules } from '../games/tricks';
+import { CardTable, type Laid } from './CardTable';
+import { DeckPicker } from './DeckPicker';
+
+/** What a game for four people has to answer; everything else around the table is shared. */
+export interface FourGame<S> {
+  id: ArcadeGameId;
+  all: Rule[];
+  base: Rules;
+  fresh: (rules: Rules) => S;
+  /** Who has to do something now */
+  waiting: (s: S) => number[];
+  /** What happens by itself after a while */
+  auto: (s: S) => [ms: number, then: (s: S) => S] | null;
+  think: (s: S, seat: number, level: number) => S;
+  act: (s: S, seat: number, type: string, payload: any) => S;
+  winners: (s: S) => number[] | null;
+  partners: (r: Rules) => boolean;
+}
+type Table = Play & { rules: Rules };
+const key = (id: string) => `pocketplay_rules_${id}`;
+
+export function useFour<S extends Table>(g: FourGame<S>) {
+  const mineRules = () => {
+    let r: Rules | null = null;
+    try { r = JSON.parse(localStorage.getItem(key(g.id)) || 'null'); } catch { /* the usual rules */ }
+    return cleanRules(g.all, g.base, r);
+  };
+  const load = () => {
+    const s = loadGameState<S>(g.id);
+    return s?.hands?.length === 4 && s.rules && !g.winners(s) ? s : null;
+  };
+  const fresh = () => g.fresh(mineRules());
+  const [state, setState] = useState<S>(() => load() || fresh());
+  const [sheet, setSheet] = useState<'new' | 'rules' | null>(() => (load() ? null : 'new'));
+  const { linked, host, seat, ask } = useTable<S>(g.id, state, setState, fresh, () => load() || fresh(), (type, payload, from) => {
+    if (type === 'NEW') setState(g.fresh(payload || state.rules));
+    else if (type === 'RULES') setState((s) => ({ ...s, rules: cleanRules(g.all, g.base, { ...s.rules, level: payload?.level }) }));
+    else if (type === 'NEXT') setState((s) => (g.waiting(s).length ? s : g.auto(s)?.[1](s) || s));
+    else setState((s) => g.act(s, from * s.rules.seats, type, payload));
+  });
+  const { rules } = state, mine = seat * rules.seats, over = g.winners(state);
+  const human = (i: number) => i === 0 || (linked && i === rules.seats);
+  const friends = g.partners(rules), together = friends && rules.seats === 2;
+
+  // The host's phone keeps the time and plays for whoever is not a person
+  useEffect(() => {
+    if (!host || over || (sheet && !linked)) return;
+    const auto = g.auto(state), who = g.waiting(state).find((i) => !human(i));
+    if (!auto && who === undefined) return;
+    const t = window.setTimeout(() => {
+      if (auto) return setState(auto[1]);
+      // Your own partner is never the weakest player at the table
+      const mate = friends && human((who! + 2) % 4);
+      setState(g.think(state, who!, Math.max(rules.level, mate ? 1 : 0)));
+    }, auto ? auto[0] : 600);
+    return () => window.clearTimeout(t);
+  }, [state, host, linked, sheet]);
+  useEffect(() => {
+    if (!linked) saveGameState(g.id, state);
+  }, [state, linked]);
+  useEffect(() => {
+    if (linked) setSheet(null);
+  }, [linked]);
+
+  // A new deal starts as one pack in the middle and flies to the four players
+  const held = state.hands.reduce((n, h) => n + h.length, 0), deal = useRef('');
+  if (held === 52) deal.current = state.hands[0].join();
+  const [spread, setSpread] = useState('');
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setSpread(deal.current);
+      if (held === 52) for (let i = 0; i < 6; i++) window.setTimeout(() => soundFx.playCardFlip(), i * 90);
+    }, 380);
+    return () => window.clearTimeout(t);
+  }, [deal.current]);
+  const old = useRef(held);
+  useEffect(() => {
+    if (held < old.current) soundFx.playCardPlace();
+    old.current = held;
+  }, [held]);
+  // Cards that were won leave towards their winner
+  const gone = useRef<{ trick: number[]; to: Record<number, number> }>({ trick: [], to: {} });
+  if (held === 52) gone.current.to = {};
+  if (gone.current.trick.length === 4 && !state.trick.length) gone.current.trick.forEach((c) => (gone.current.to[c] = state.lead));
+  gone.current.trick = state.trick;
+
+  const won = Boolean(over?.includes(mine) || (friends && over?.includes((mine + 2) % 4)));
+  useResult(over, () => recordMatch(g.id, linked && !together ? 'p2p' : 'cpu', (['easy', 'medium', 'hard'] as MatchLevel[])[rules.level], won));
+  const start = (r: Rules, again: boolean) => {
+    if (!sandbox.play) localStorage.setItem(key(g.id), JSON.stringify(r));
+    setSheet(null);
+    ask(again ? 'NEW' : 'RULES', r);
+  };
+  return { g, state, ask, linked, mine, human, over, won, sheet, setSheet, start, dealt: spread === deal.current, gone: gone.current.to, partners: friends };
+}
+export type Four<S extends Table> = ReturnType<typeof useFour<S>>;
+
+const BOTS = [['إنت', 'أبو خليل', 'أم سمير', 'أبو العبد'], ['You', 'Abu Khalil', 'Um Samir', 'Abu Abed']];
+/** Everyone sees themselves at the bottom; the next player sits at the right. */
+export const placeOf = (i: number, mine: number) => (i - mine + 4) % 4;
+export const nameOf = (f: Four<any>, i: number, ar: boolean) => (f.human(i) && i !== f.mine ? (ar ? 'صاحبك' : 'Friend') : BOTS[ar ? 0 : 1][placeOf(i, f.mine)]);
+const SPOTS: React.CSSProperties[] = [
+  { left: 'max(6px, calc(50% - var(--u) * 5.7))', bottom: 'calc(var(--u) * 2.2 + 10px)' },
+  { right: 4, top: '22%' },
+  { left: '50%', top: 4, translate: '-50% 0' },
+  { left: 4, top: '22%' },
+];
+export const TEAM = ['#38bdf8', '#fb7185'], ALONE = ['#38bdf8', '#fbbf24', '#34d399', '#fb7185'];
+
+/** Lays everything the four games have in common: hands, the trick, and the cards that are gone. */
+export function layFour(f: Four<any>, w: number, h: number, o: { can: number[]; by?: number; open?: number[]; lift?: number[] }): Laid[] {
+  const { state, mine, dealt } = f, s = state as Table, out: Laid[] = [], seen = new Set<number>();
+  const add = (c: number, up: boolean, at: Omit<Laid, 'card'>) => {
+    seen.add(c);
+    out.push(dealt ? { card: face(c, up), ...at } : { card: face(c, false), x: w / 2 - 0.5 + (seen.size % 13) * 0.004, y: h * 0.36 - seen.size * 0.004, z: seen.size });
+  };
+  s.hands.forEach((hand, i) => {
+    const at = placeOf(i, mine), n = hand.length, wait = held(s) === 52;
+    if (at === 0) {
+      const one = Math.min(0.78, (w - 1) / Math.max(1, n - 1)), two = one < 0.56, cut = two ? Math.ceil(n / 2) : n;
+      hand.forEach((c, k) => {
+        const top = two && k < cut, row = two ? (top ? cut : n - cut) : n, j = k - (top || !two ? 0 : cut), step = Math.min(0.78, (w - 1) / Math.max(1, row - 1)), mid = j - (row - 1) / 2;
+        const may = o.can.includes(c), up = may || o.lift?.includes(c);
+        add(c, true, { x: w / 2 - 0.5 + mid * step, y: h - 1.36 - (top ? 0.74 : 0) + mid * mid * 0.008 - (up ? 0.1 : 0), z: 60 + k, tilt: mid * 0.9, delay: wait ? k * 45 : 0, can: may, dim: o.can.length > 0 && !may, glow: o.lift?.includes(c) });
+      });
+    } else hand.forEach((c, k) => {
+      const mid = k - (n - 1) / 2, side = at === 2 ? 0.24 : Math.min(0.2, (h * 0.42) / 13), shown = Boolean(o.open?.includes(c));
+      add(c, shown, at === 2
+        ? { x: w / 2 - 0.5 + mid * side, y: -0.86 + (shown ? 0.4 : 0), z: 20 + k, tilt: -mid, delay: wait ? 120 + k * 45 : 0 }
+        : { x: at === 1 ? w - 0.34 - (shown ? 0.4 : 0) : -0.66 + (shown ? 0.4 : 0), y: h * 0.25 + mid * side, z: 20 + k, tilt: shown ? 0 : at === 1 ? -90 : 90, delay: wait ? 60 * at + k * 45 : 0 });
+    });
+  });
+  const cx = w / 2 - 0.5, cy = Math.max(0.75, (h - 1.65) / 2 - 0.68);
+  s.trick.forEach((c, k) => {
+    const at = placeOf((s.lead + k) % 4, mine);
+    add(c, true, { x: cx + [0, 0.74, 0, -0.74][at], y: cy + [0.6, 0.05, -0.55, -0.05][at], z: 200 + k, tilt: [2, 8, -3, -7][at] + (c % 5) - 2, glow: o.by !== undefined && o.by >= 0 && (s.lead + k) % 4 === o.by });
+  });
+  for (const id in f.gone) {
+    const at = placeOf(f.gone[id], mine), c = Number(id);
+    if (!seen.has(c)) add(c, false, { x: cx + [0, w * 0.8, 0, -w * 0.8][at], y: [h + 0.6, h * 0.3, -2.4, h * 0.3][at], z: 210, tilt: c % 9, slow: 520 });
+  }
+  return out;
+}
+const held = (s: Table) => s.hands.reduce((n, h) => n + h.length, 0);
+
+/** The table itself: bar on top, four people around, cards in between, and the window with the rules. */
+export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard, children }: {
+  f: Four<S>;
+  ar: boolean;
+  lay: (w: number, h: number) => Laid[];
+  /** The line under a name, and what else is worth seeing about that player */
+  chip: (i: number) => React.ReactNode;
+  bar: React.ReactNode;
+  turn: number[];
+  onCard: (c: number) => boolean | void;
+  children?: React.ReactNode;
+}) {
+  const { mine, state } = f;
+  return (
+    <div className="pp-fill pp-cards pp-fan flex flex-col gap-1.5 p-1.5" dir={ar ? 'rtl' : 'ltr'}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" data-new onClick={() => f.setSheet('new')} className="arcade-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold"><PlayIcon className="w-3.5 h-3.5" />{ar ? 'جديدة' : 'New'}</button>
+        <button type="button" data-rules onClick={() => f.setSheet('rules')} className="arcade-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold"><SlidersHorizontal className="w-3.5 h-3.5" />{ar ? 'الشروط' : 'Rules'}</button>
+        <DeckPicker ar={ar} />
+        {bar}
+      </div>
+      <CardTable need={[5.75, 5.7]} lay={lay} onTap={(id) => (state.hands[mine].includes(cardNo(id)) ? onCard(cardNo(id)) : undefined)}>
+        {[0, 1, 2, 3].map((i) => {
+          const at = placeOf(i, mine), on = turn.includes(i), c = f.partners ? TEAM[(i - mine + 4) % 2] : ALONE[at];
+          return (
+            <div key={i} data-seat={at} className="absolute z-[500] pointer-events-none rounded-xl px-2 py-0.5 text-center text-[11px] sm:text-sm font-bold text-white leading-tight whitespace-nowrap transition-shadow" style={{ ...SPOTS[at], background: '#10141fd9', border: `1.5px solid ${c}`, boxShadow: on ? `0 0 0 2px ${c}, 0 0 16px ${c}` : undefined }}>
+              <div style={{ color: c }}>{nameOf(f, i, ar)}</div>
+              {chip(i)}
+            </div>
+          );
+        })}
+        {children}
+      </CardTable>
+      {f.sheet && <RuleSheet f={f} ar={ar} />}
+    </div>
+  );
+}
+
+/** A question or a result in the middle of the table; it leaves your own cards free. */
+export const Middle: React.FC<{ title?: React.ReactNode; children: React.ReactNode }> = ({ title, children }) => (
+  <div className="absolute inset-x-0 top-0 z-[1100] flex items-end sm:items-center justify-center p-2 pointer-events-none" style={{ bottom: 'calc(var(--u) * 2.1)' }}>
+    <div className="arcade-mother-board pointer-events-auto rounded-2xl p-3 w-full max-w-[21rem] text-center space-y-2 shadow-2xl">
+      {title && <div className="font-extrabold text-sm sm:text-base">{title}</div>}
+      {children}
+    </div>
+  </div>
+);
+
+/** What everybody won or lost in this hand. */
+export function Board<S extends Table>({ f, ar, rows, note }: { f: Four<S>; ar: boolean; rows: [name: string, hand: number, all: number, color: string][]; note?: React.ReactNode }) {
+  return (
+    <Middle title={note}>
+      <div data-sum className="text-sm space-y-1 font-num">
+        {rows.map(([name, hand, all, color]) => (
+          <div key={name} className="grid grid-cols-3 items-center rounded-lg px-2 py-1 font-bold" style={{ background: `${color}22` }}>
+            <span className="text-start" style={{ color }}>{name}</span>
+            <span dir="ltr" style={{ color: hand < 0 ? 'var(--arcade-danger)' : undefined }}>{hand > 0 ? `+${hand}` : hand}</span>
+            <span dir="ltr" className="text-lg font-extrabold leading-none">{all}</span>
+          </div>
+        ))}
+      </div>
+      <button type="button" data-next onClick={() => f.ask('NEXT')} className="arcade-btn-primary w-full py-2 rounded-xl font-extrabold">{ar ? 'كمّل' : 'Go on'}</button>
+    </Middle>
+  );
+}
+
+const RuleSheet = <S extends Table>({ f, ar }: { f: Four<S>; ar: boolean }) => {
+  const [r, setR] = useState<Rules>(f.state.rules), now = f.state.rules, fresh = f.sheet === 'new' || f.g.all.some(({ key: k }) => k !== 'level' && r[k] !== now[k]);
+  return (
+    <div className="fixed inset-0 z-[45] flex items-center justify-center bg-black/70 p-3" dir={ar ? 'rtl' : 'ltr'} onClick={() => f.setSheet(null)}>
+      <div data-sheet className="arcade-mother-board rounded-3xl p-4 w-full max-w-md max-h-full flex flex-col gap-3" role="dialog" onClick={(e) => e.stopPropagation()}>
+        <h3 className="text-xl font-extrabold text-center">{ar ? 'شو الشروط؟' : 'House rules'}</h3>
+        <div className="overflow-y-auto space-y-2.5 min-h-0 pe-1">
+          {f.g.all.filter((x) => (!x.when || x.when(r)) && (x.key !== 'seats' || f.linked)).map((x) => (
+            <div key={x.key} className="flex flex-wrap items-center justify-between gap-1.5">
+              <span className="text-sm font-bold">{ar ? x.ar : x.en}</span>
+              <div className="flex gap-1">
+                {x.pick.map(([v, a, e]) => (
+                  <button key={v} type="button" data-rule={`${x.key}=${v}`} aria-pressed={r[x.key] === v} onClick={() => { soundFx.playBeep(520, 0.04, 'triangle'); setR({ ...r, [x.key]: v }); }} className={`${r[x.key] === v ? 'arcade-btn-primary' : 'arcade-btn'} px-3 py-1.5 rounded-lg text-xs font-extrabold`}>{ar ? a : e}</button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <button type="button" data-ok onClick={() => f.start(r, fresh)} className="arcade-btn-primary w-full py-3 rounded-2xl font-extrabold shrink-0">{!fresh ? (ar ? 'كمّل اللعبة' : 'Back to the game') : f.sheet === 'new' ? (ar ? 'يلا نلعب' : 'Play') : ar ? 'لعبة جديدة بهالشروط' : 'New game with these rules'}</button>
+      </div>
+    </div>
+  );
+};

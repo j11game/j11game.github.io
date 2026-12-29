@@ -28,6 +28,12 @@ interface Script { start?: () => unknown; run: (h: Helper) => Promise<void> }
 const card = (id: string, faceUp = true) => ({ id, suit: id[0], value: Number(id.slice(1)), faceUp });
 const cards = (s: string, up = true) => s.split(' ').filter(Boolean).map((c) => card(c, up));
 const grid = <T,>(rows: number, cols: number, f: (r: number, c: number) => T) => Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => f(r, c)));
+/** Four hands for the games of four: mine, and the rest shared out fairly */
+const four = (mine: number[]) => {
+  const rest = Array.from({ length: 52 }, (_, i) => i).filter((c) => !mine.includes(c));
+  return [mine, ...[0, 1, 2].map((p) => rest.filter((_, i) => i % 3 === p).sort((a, b) => Math.floor(a / 13) - Math.floor(b / 13) || b - a))];
+};
+const zero = [0, 0, 0, 0];
 const PAINT = ['red', 'blue', 'green', 'yellow'];
 const SCENE = '.pp-fill > div';
 
@@ -285,6 +291,49 @@ const SCRIPTS: Record<ArcadeGameId, Script> = {
       await h.tap(c('H11'));
       await h.wait(1500);
       await h.say('إذا فضّيت الطاولة بغير الشب، هي باصرة: 10 نقاط', 'Clear the table without a jack and it is a basra: 10 points');
+    },
+  },
+  tarneeb: {
+    start: () => ({
+      rules: { kind: 0, goal: 41, min: 7, once: 0, force: 0, open: 0, none: 0, kaboot: 1, level: 1, seats: 2 }, phase: 'bid', dealer: 0, turn: 0, bids: [-1, 0, 0, 0], bidder: -1, trump: null,
+      hands: four([12, 11, 10, 9, 7, 25, 24, 14, 38, 29, 50, 44, 41]), trick: [], lead: 1, voids: zero, took: zero, scores: [0, 0], gain: [], round: 1, winner: null,
+    }),
+    run: async (h) => {
+      const c = (id: string) => `[data-card="${id}"] .pc-turn`;
+      await h.wait(900);
+      await h.say('كم أكلة بتقدر تاخد إنت وشريكك؟ ورقك قوي: اطلب 8', 'How many tricks can you and your partner take? Strong cards: bid 8');
+      await h.tap('[data-bid="8"]');
+      await h.say('طلبك أعلى طلب، فإنت بتسمّي الطرنيب. أكتر شي عندك بستوني', 'Yours is the highest bid, so you name the trumps. Spades are your longest');
+      await h.tap('[data-suit="0"]');
+      await h.say('الورقة الأعلى بتاكل. ابدا بالأص', 'The highest card takes the trick. Lead the ace');
+      await h.tap(c('S1'));
+      await h.wait(4300);
+      await h.tap(c('H1'));
+      await h.say('لازم تلعب من نفس النوع. وإذا ما معك، الطرنيب بياكل كلشي!', 'Follow the suit. If you have none, a trump beats everything!');
+      await h.wait(2600);
+    },
+  },
+  trix: {
+    start: () => ({
+      rules: { team: 0, mix: 0, kings: 4, dbl: 1, lock: 1, must: 0, level: 1, seats: 2 }, phase: 'pick', king: 0, over: 0, left: [0, 1, 2, 3, 4], game: -1, turn: 0, open: [], asked: 0, took: zero, bad: [[], [], [], []], pts: zero, scores: zero,
+      rows: [[-1, -1], [-1, -1], [-1, -1], [-1, -1]], out: [], passed: -1, winners: null, hands: four([12, 11, 10, 9, 8, 22, 21, 20, 35, 34, 48, 49, 47]), trick: [], lead: 0, voids: zero,
+    }),
+    run: async (h) => {
+      const c = (id: string) => `[data-card="${id}"] .pc-turn`;
+      await h.wait(900);
+      await h.say('هي مملكتك. بأول أربع ألعاب اللي بياكل بيخسر نقاط', 'This is your kingdom. In the first four games, taking cards costs points');
+      await h.say('والتركس بيربّح! معك شباب كتير، اختاره', 'And trix pays! You hold many jacks, so choose it');
+      await h.tap('[data-pick="4"]');
+      await h.say('الشب بيفتح النوع', 'A jack opens its suit');
+      await h.tap(c('S11'));
+      for (let i = 0; i < 4; i++) {
+        for (let k = 0; k < 30 && !h.$('.pc.can'); k++) await h.wait(250);
+        if (i === 1) h.say('وبعده بينزل ورقة ورقة: فوق للأص، وتحت للتنين', 'Then card by card: up to the ace and down to the two');
+        const next = [...document.querySelectorAll<HTMLElement>('.pc.can')].sort((a, b) => Number(b.dataset.card![0] === 'S') - Number(a.dataset.card![0] === 'S'))[0];
+        if (next) await h.tap(c(next.dataset.card!));
+        await h.wait(500);
+      }
+      await h.say('أول واحد بيخلّص ورقه بياخد 200!', 'The first to run out of cards gets 200!');
     },
   },
   tripeaks: {
