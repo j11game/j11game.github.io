@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, clearGameState, recordGameStats } from '../utils/storage';
+import { useTable } from '../hooks/useTable';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 import { RotateCcw, Dices, Bot, User, Sparkles } from 'lucide-react';
@@ -23,6 +24,8 @@ interface LudoState {
   sixStreak: number;
   captures: Record<PlayerId, number>;
   lastNote: string;
+  /** How many throws so far and the last one, for the phone that did not throw */
+  thrown?: [number, number];
 }
 
 const PLAYER_META: Record<
@@ -91,13 +94,15 @@ function canMoveToken(step: number, dice: number): boolean {
   return step + dice <= 56;
 }
 
-function createInitialState(preset: '1v3' | '2p' | '3p' | '4p'): LudoState {
+type Preset = '1v3' | '2p' | '3p' | '4p' | 'duo';
+
+function createInitialState(preset: Preset): LudoState {
   const activePlayers: PlayerId[] =
     preset === '2p' ? [0, 2] : preset === '3p' ? [0, 1, 2] : [0, 1, 2, 3];
   const bots: Record<PlayerId, boolean> =
     preset === '1v3'
       ? { 0: false, 1: true, 2: true, 3: true }
-      : { 0: false, 1: false, 2: false, 3: false };
+      : { 0: false, 1: preset === 'duo', 2: false, 3: preset === 'duo' };
   return {
     activePlayers,
     bots,
@@ -129,13 +134,31 @@ const DICE_PIPS: Record<number, [number, number][]> = {
 export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
   const ar = lang === 'ar';
   const [state, setState] = useState<LudoState>(() => loadGameState<LudoState>('ludo') || createInitialState('1v3'));
+  const { linked, host, seat, ask } = useTable<LudoState>('ludo', state, setState, () => createInitialState('2p'), () => loadGameState<LudoState>('ludo') || createInitialState('1v3'), (type, payload, from) => {
+    if (type === 'NEW') return setState(createInitialState(payload));
+    if (linked && currentPlayer !== from * 2) return;
+    if (type === 'ROLL') triggerRoll();
+    else if (type === 'MOVE') setState((prev) => (prev.phase === 'move' ? moveToken(payload, prev) : prev));
+  });
+  const mine = (seat * 2) as PlayerId;
   const [rolling, setRolling] = useState(false);
   const [displayDice, setDisplayDice] = useState<number>(state.dice || 6);
   const rollTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    saveGameState('ludo', state);
-  }, [state]);
+    if (!linked) saveGameState('ludo', state);
+  }, [state, linked]);
+
+  // The other phone threw: the dice turns here too
+  const throws = state.thrown?.[0];
+  useEffect(() => {
+    if (host || !throws) return;
+    setDisplayDice(state.thrown![1]);
+    setRolling(true);
+    soundFx.playBeep(520, 0.04, 'triangle');
+    const t = window.setTimeout(() => setRolling(false), 320);
+    return () => window.clearTimeout(t);
+  }, [throws, host]);
 
   useEffect(() => () => {
     if (rollTimerRef.current !== null) window.clearTimeout(rollTimerRef.current);
@@ -294,7 +317,8 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
         const finalVal = 1 + Math.floor(Math.random() * 6);
         setDisplayDice(finalVal);
         setRolling(false);
-        setState((prev) => {
+        setState((was) => {
+          const prev: LudoState = { ...was, thrown: [(was.thrown?.[0] || 0) + 1, finalVal] };
           const p = prev.activePlayers[prev.turnIdx % prev.activePlayers.length];
           const nextStreak = finalVal === 6 ? prev.sixStreak + 1 : 0;
           if (nextStreak >= 3) {
@@ -346,7 +370,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
 
   // Bot automation
   useEffect(() => {
-    if (state.winner !== null || !isBotTurn || rolling) return;
+    if (!host || state.winner !== null || !isBotTurn || rolling) return;
     if (state.phase === 'roll') {
       const t = window.setTimeout(triggerRoll, 460);
       return () => window.clearTimeout(t);
@@ -357,13 +381,16 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
       }, 420);
       return () => window.clearTimeout(t);
     }
-  }, [state, isBotTurn, rolling, triggerRoll, moveToken, chooseBestBotMove]);
+  }, [state, isBotTurn, rolling, triggerRoll, moveToken, chooseBestBotMove, host]);
 
-  const startPreset = (preset: '1v3' | '2p' | '3p' | '4p') => {
+  const startPreset = (preset: Preset) => {
     soundFx.playBeep(560, 0.05, 'triangle');
-    clearGameState('ludo');
-    setState(createInitialState(preset));
+    if (!linked) clearGameState('ludo');
+    ask('NEW', preset);
   };
+  const again = () => startPreset(linked ? (state.activePlayers.length === 2 ? '2p' : 'duo') : state.activePlayers.length === 2 ? '2p' : state.activePlayers.length === 3 ? '3p' : '1v3');
+  const myTurn = !isBotTurn && (!linked || currentPlayer === mine);
+  const nameOf = (p: PlayerId) => (linked && !(p % 2) ? (p === mine ? (ar ? 'إنت' : 'You') : ar ? 'صاحبك' : 'Friend') : ar ? PLAYER_META[p].nameAr : PLAYER_META[p].nameEn);
 
   const togglePlayerBot = (p: PlayerId) => {
     soundFx.playBeep(480, 0.04, 'triangle');
@@ -385,7 +412,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
   for (const p of state.activePlayers) {
     state.tokens[p].forEach((step, slotIdx) => {
       const [r, c] = getTokenCoords(p, slotIdx, step);
-      const movable = p === currentPlayer && !isBotTurn && movableTokens.includes(slotIdx);
+      const movable = p === currentPlayer && myTurn && movableTokens.includes(slotIdx);
       tokenEntries.push({ player: p, slotIdx, step, r, c, movable });
     });
   }
@@ -405,7 +432,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
       {/* Mode & Player Controls */}
       <div className="w-full flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-1 flex-wrap">
-          {([
+          {(linked ? ([['2p', ar ? 'أنا وياه' : 'Me & you'], ['duo', ar ? 'معنا كمبيوترين' : '+ 2 computers']] as const) : [
             ['1v3', ar ? '1 ضد 3' : '1 vs 3'],
             ['2p', ar ? '2 لاعبين' : '2P'],
             ['3p', ar ? '3 لاعبين' : '3P'],
@@ -424,7 +451,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
 
         <button
           type="button"
-          onClick={() => startPreset(state.activePlayers.length === 2 ? '2p' : state.activePlayers.length === 3 ? '3p' : '1v3')}
+          onClick={again}
           className="arcade-btn px-2.5 py-1.5 rounded-xl font-bold flex items-center gap-1 cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
@@ -442,7 +469,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
             <button
               key={p}
               type="button"
-              onClick={() => togglePlayerBot(p)}
+              onClick={() => linked || togglePlayerBot(p)}
               title={ar ? 'اضغط للتبديل بين لاعب وبوت' : 'Tap to toggle Human / Bot'}
               className="px-2.5 py-1.5 rounded-xl border flex items-center justify-between text-xs font-extrabold transition-all cursor-pointer"
               style={{
@@ -454,7 +481,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
             >
               <span className="flex items-center gap-1.5">
                 {state.bots[p] ? <Bot className="w-3.5 h-3.5" /> : <User className="w-3.5 h-3.5" />}
-                <span>{ar ? m.nameAr : m.nameEn}</span>
+                <span>{nameOf(p)}</span>
               </span>
               <span className="font-num opacity-90">{homeCount}/4</span>
             </button>
@@ -576,7 +603,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
                 <g
                   key={`tk-${entry.player}-${entry.slotIdx}`}
                   onClick={() => {
-                    if (entry.movable) setState((prev) => moveToken(entry.slotIdx, prev));
+                    if (entry.movable) ask('MOVE', entry.slotIdx);
                   }}
                   style={{ cursor: entry.movable ? 'pointer' : 'default' }}
                 >
@@ -609,13 +636,13 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
           )}
         </svg>
 
-        {state.winner !== null && state.bots[state.winner] && <Defeat gameId="ludo" headline={ar ? `فاز ${PLAYER_META[state.winner].nameAr}!` : `${PLAYER_META[state.winner].nameEn} wins!`} onReplay={() => startPreset(state.activePlayers.length === 2 ? '2p' : state.activePlayers.length === 3 ? '3p' : '1v3')} replayLabel={ar ? 'جولة جديدة' : 'Play again'} />}
-        {state.winner !== null && !state.bots[state.winner] && (
+        {state.winner !== null && (state.bots[state.winner] || (linked && state.winner !== mine)) && <Defeat gameId="ludo" headline={ar ? `فاز ${nameOf(state.winner)}!` : `${nameOf(state.winner)} wins!`} onReplay={again} replayLabel={ar ? 'جولة جديدة' : 'Play again'} />}
+        {state.winner !== null && !state.bots[state.winner] && (!linked || state.winner === mine) && (
           <VictoryOverlay
             gameId="ludo"
-            headline={ar ? `فاز ${PLAYER_META[state.winner].nameAr}!` : `${PLAYER_META[state.winner].nameEn} Wins!`}
+            headline={linked ? (ar ? 'فزت عليه!' : 'You win!') : ar ? `فاز ${PLAYER_META[state.winner].nameAr}!` : `${PLAYER_META[state.winner].nameEn} Wins!`}
             subline={ar ? 'مباراة عائلية رائعة!' : 'Champion of the board!'}
-            onReplay={() => startPreset(state.activePlayers.length === 2 ? '2p' : state.activePlayers.length === 3 ? '3p' : '1v3')}
+            onReplay={again}
             replayLabel={ar ? 'جولة جديدة' : 'Play Again'}
           />
         )}
@@ -627,7 +654,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
           <div className="flex items-center gap-2 text-xs font-extrabold">
             <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: curMeta.hex }} />
             <span className="truncate">
-              {ar ? `دور ${curMeta.nameAr}` : `${curMeta.nameEn}'s Turn`}
+              {linked && myTurn ? (ar ? 'دورك!' : 'Your turn!') : ar ? `دور ${nameOf(currentPlayer)}` : `${nameOf(currentPlayer)}'s Turn`}
               {isBotTurn ? (ar ? ' (بوت)' : ' (Bot)') : ''}
             </span>
           </div>
@@ -638,8 +665,8 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
 
         <button
           type="button"
-          disabled={rolling || state.phase !== 'roll' || isBotTurn || state.winner !== null}
-          onClick={triggerRoll}
+          disabled={rolling || state.phase !== 'roll' || !myTurn || state.winner !== null}
+          onClick={() => ask('ROLL')}
           className="arcade-btn-primary px-4 py-2.5 rounded-2xl flex items-center gap-2.5 font-black text-sm active:scale-95 transition-transform disabled:opacity-50 cursor-pointer shrink-0"
         >
           <svg viewBox="0 0 100 100" className={`w-8 h-8 rounded-lg shadow bg-white ${rolling ? 'animate-spin' : ''}`}>
@@ -649,7 +676,7 @@ export const LudoGame: React.FC<LudoGameProps> = ({ lang }) => {
             ))}
           </svg>
           <span className="flex items-center gap-1">
-            {state.phase === 'move' && !isBotTurn ? (
+            {state.phase === 'move' && myTurn ? (
               <>
                 <Sparkles className="w-4 h-4" />
                 <span>{ar ? 'حرّك' : 'Move'}</span>

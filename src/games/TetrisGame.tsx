@@ -520,7 +520,7 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
         </div>
 
         <div className="flex items-center gap-3 tabular-nums">
-          <span><span className="arcade-muted">{ar ? 'النقاط:' : 'Score:'} </span><strong className="arcade-accent">{state.score}</strong></span>
+          <span><span className="arcade-muted">{ar ? 'النقاط:' : 'Score:'} </span><strong className="arcade-accent" data-score>{state.score}</strong></span>
           <span><span className="arcade-muted">{ar ? 'الأسطر:' : 'Lines:'} </span><strong dir="ltr">{state.lines}{state.stage ? ` / ${state.goal}` : ''}</strong></span>
           <span><span className="arcade-muted">{state.stage ? (ar ? 'مرحلة:' : 'Stage:') : ar ? 'سرعة:' : 'Speed:'} </span><strong>{state.stage || state.level}</strong></span>
         </div>
@@ -563,7 +563,7 @@ export const TetrisGame: React.FC<TetrisProps> = ({ lang }) => {
             {state.stage > 0 && (
               <LevelPicker level={state.stage} reached={state.reached} last={LAST} onPick={(n) => play(n, true)} label={ar ? `امسح ${state.goal} أسطر` : `Clear ${state.goal} lines`} />
             )}
-            <button type="button" onClick={() => setState((p) => ({ ...p, isPaused: false }))} className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer">
+            <button type="button" onClick={() => setState((p) => ({ ...p, isPaused: false }))} data-start className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer">
               <Play className="w-5 h-5" />
               {ar ? 'يلا نلعب' : 'Play'}
             </button>

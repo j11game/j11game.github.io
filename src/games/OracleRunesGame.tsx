@@ -67,6 +67,13 @@ export const OracleRunesGame: React.FC<{ lang: Language }> = ({ lang }) => {
     setSave((p) => ({ ...p, n: level }));
     reset(level, next);
   };
+  /** Who has played before goes straight to the first real room. The lessons stay open. */
+  const skip = () => {
+    soundFx.playBeep(620, 0.07, 'triangle');
+    setSave((p) => ({ ...p, done: Math.max(p.done, LESSONS), n: LESSONS + 1 }));
+    reset(LESSONS + 1);
+  };
+  const learning = n <= LESSONS && save.done < LESSONS;
   const countTry = (level: number) => setSave((p) => ({ ...p, tries: { ...p.tries, [level]: (p.tries[level] || 0) + 1 } }));
 
   function undo() {
@@ -521,6 +528,11 @@ export const OracleRunesGame: React.FC<{ lang: Language }> = ({ lang }) => {
             </button>
           </div>
         )}
+        {phase === 'play' && learning && !hud.demo && (
+          <div className="absolute inset-x-0 top-[3.7rem] flex justify-center pointer-events-none">
+            <button type="button" data-skip className={small} onPointerDown={(e) => e.stopPropagation()} onClick={skip}>{ar ? 'بعرف ألعب، تخطّى التعليم' : 'I know how to play, skip the lessons'}</button>
+          </div>
+        )}
         {phase === 'play' && hint && !hud.demo && (
           <div className="absolute inset-x-0 bottom-3 flex justify-center px-3 pointer-events-none">
             <p className="px-4 py-2 rounded-2xl bg-black/70 border border-amber-300/50 text-sm sm:text-base font-bold text-center text-amber-100" data-hint>{hint[ar ? 0 : 1]}</p>
@@ -533,6 +545,7 @@ export const OracleRunesGame: React.FC<{ lang: Language }> = ({ lang }) => {
             <LevelPicker level={n} reached={reached} last={LAST} onPick={(k) => go(k, 'ready')} label={wing[ar ? 2 : 3]} />
             {stars > 0 && <Stars k={stars} />}
             <button type="button" data-start className="arcade-btn-primary px-10 py-3.5 rounded-2xl font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => reset(n)}><Play className="w-5 h-5" />{ar ? 'ادخل الغرفة' : 'Enter'}</button>
+            {learning && <button type="button" data-skip className="arcade-btn px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer" onClick={skip}>{ar ? 'بعرف ألعب، تخطّى التعليم' : 'I know how to play, skip the lessons'}</button>}
           </div>
         )}
         {phase === 'stuck' && <div className="absolute inset-x-0 bottom-[12%] text-center text-4xl sm:text-6xl font-extrabold text-red-300 sad-word" data-stuck style={{ textShadow: '0 3px 14px #000' }}>{ar ? 'انحشرت!' : 'Trapped!'}</div>}

@@ -20,7 +20,9 @@ export type ArcadeGameId =
   | 'crowd_rush'
   | 'oracle_runes'
   | 'ludo'
-  | 'battleship';
+  | 'battleship'
+  | 'basra'
+  | 'tripeaks';
 
 export type RetroTheme = 'botanical' | 'alabaster' | 'obsidian' | 'terracotta';
 export type Language = 'en' | 'ar';
@@ -35,7 +37,6 @@ export interface GameMetadata {
   categoryEn: string;
   iconGlyph: string;
   isNew?: boolean;
-  supportsP2P?: boolean;
   descriptionAr: string;
   descriptionEn: string;
   controlsInfoAr: string;
@@ -66,7 +67,6 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryEn: 'Strategy',
     iconGlyph: '⚓',
     isNew: true,
-    supportsP2P: true,
     descriptionAr: 'معركة بحرية ثلاثية الأبعاد 3D! خصّص أسطولك (حاملات، بوارج، غواصات، مدمّرات، زوارق سريعة) على بحر 8×8 أو 10×10 مع قذائف وانفجارات متحركة.',
     descriptionEn: 'Isometric 3D naval warfare! Customize your fleet (carriers, battleships, submarines, destroyers & speedboats) on 8×8 or 10×10 oceans with 3D shells & VFX.',
     controlsInfoAr: 'خصّص سفنك أو اختر نموذجاً جاهزاً، رتّبها على البحر 3D، ثم انقر على رادار العدو لإطلاق القذائف.',
@@ -193,7 +193,6 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryEn: 'Strategy',
     iconGlyph: '◉',
     isNew: true,
-    supportsP2P: true,
     descriptionAr: 'رقعة مجسمة مع تخصيص الألوان، أكل إجباري وقفز متسلسل، 3 مستويات كمبيوتر، وربط أوفلاين.',
     descriptionEn: 'Tactile draughts with forced multi-jumps, 3 computer levels, local 2-player, and offline P2P.',
     controlsInfoAr: 'اضغط على حجرك لإظهار المربعات المتاحة ثم انقر الوجهة.',
@@ -208,7 +207,6 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryEn: 'Strategy',
     iconGlyph: '⠿',
     isNew: true,
-    supportsP2P: true,
     descriptionAr: 'لوح ثلاثي الأبعاد حقيقي. ضد الكمبيوتر بـ 3 مستويات، أو لاعبين، أو عالواي فاي.',
     descriptionEn: 'A real 3D board. Against the computer on 3 levels, two players, or over Wi-Fi.',
     controlsInfoAr: 'اكبس وين ما كان على العامود وبتنزل القطعة فيه. بالكيبورد: 1 لـ 7، أو الأسهم والمسافة.',
@@ -223,7 +221,6 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryEn: 'Strategy',
     iconGlyph: '✕',
     isNew: true,
-    supportsP2P: true,
     descriptionAr: 'إكس أو مطوّرة بأحجام 3×3 حتى 6×6، و3 مستويات صعوبة ضد الكمبيوتر أو لاعبين.',
     descriptionEn: 'Upgraded XO from classic 3×3 up to 6×6 grids with Easy, Medium, Hard AI and 2P.',
     controlsInfoAr: 'اختر حجم اللوحة والمستوى ثم انقر مربعك لتكوين الصف المطلوب.',
@@ -237,7 +234,6 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryAr: 'طاولة واستراتيجية',
     categoryEn: 'Strategy',
     iconGlyph: '♞',
-    supportsP2P: true,
     descriptionAr: 'شطرنج كامل بتخصيص ألوان الرقعة والحجار، 3 مستويات ضد الكمبيوتر، ولاعبَين أوفلاين.',
     descriptionEn: 'Complete chess with customizable board & piece colors, 3 computer levels, and offline P2P.',
     controlsInfoAr: 'انقر على القطعة لعرض الحركات المسموحة ثم انقر المربع الهدف.',
@@ -251,10 +247,38 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryAr: 'ألعاب الورق',
     categoryEn: 'Cards',
     iconGlyph: '♠',
-    descriptionAr: 'أوراق لعب واضحة بأرقام كبيرة معتدلة بدون انعكاس، مع تراجع وحفظ تلقائي كامل.',
-    descriptionEn: 'Klondike solitaire with oversized upright playing cards, undo history, and auto-save.',
-    controlsInfoAr: 'انقر الورقة للنقل التلقائي إلى خانات الأساس أو رتبها تنازلياً.',
-    controlsInfoEn: 'Tap a card to auto-move to Foundations or stack alternating columns.',
+    descriptionAr: 'رتّب كل نوع من الأص للختيار فوق. وعلى الطاولة نزّل الورق بالترتيب، لون أحمر على أسود. وفيك تغيّر شكل الورق.',
+    descriptionEn: 'Build every suit from ace to king at the top. On the table, go down in order, red on black. You can change how the cards look.',
+    controlsInfoAr: 'اكبس الورقة بتروح لحالها لأحسن مكان، أو اسحبها بإيدك. «دلّني» بتساعدك إذا علقت.',
+    controlsInfoEn: 'Tap a card and it goes to its best place, or drag it yourself. “Hint” helps when you are stuck.',
+  },
+  {
+    id: 'basra',
+    titleAr: 'باصرة',
+    titleEn: 'Basra',
+    category: 'cards',
+    categoryAr: 'ألعاب الورق',
+    categoryEn: 'Cards',
+    iconGlyph: '★',
+    isNew: true,
+    descriptionAr: 'لعبة السهرات: خود من الأرض الورقة اللي متل ورقتك، أو كم ورقة مجموعهم قد ورقتك. إذا نضّفت الأرض كلها بتكون باصرة بعشر نقاط! الشب والسبعة الديناري بياخدوا كلشي. أول واحد بيوصل للخمسين بيفوز.',
+    descriptionEn: 'Take the card on the table that matches yours, or a few that add up to it. Clear the whole table and it is a basra: 10 points! Jacks and the 7 of diamonds take everything. First to 50 wins.',
+    controlsInfoAr: 'اكبس ورقة من إيدك، واللعبة بتاخد أحسن شي لحالها. بالمستوى السهل الورقة اللي بتاخد بتضوي.',
+    controlsInfoEn: 'Tap a card in your hand and it takes the best catch by itself. On easy, cards that can catch are lit.',
+  },
+  {
+    id: 'tripeaks',
+    titleAr: 'فوق وتحت',
+    titleEn: 'Up & Down',
+    category: 'cards',
+    categoryAr: 'ألعاب الورق',
+    categoryEn: 'Cards',
+    iconGlyph: '⇅',
+    isNew: true,
+    descriptionAr: 'شيل كل الورق! كل مرة خود ورقة أكبر أو أصغر بواحد من ورقتك. كل ما طوّلت السلسلة زادت النقاط. 300 مرحلة وكلها إلها حل.',
+    descriptionEn: 'Clear all the cards! Take any open card one higher or one lower than yours. Longer runs score more. 300 stages, every one can be solved.',
+    controlsInfoAr: 'اكبس ورقة مكشوفة أكبر أو أصغر بواحد. إذا ما في، اسحب ورقة جديدة من تحت.',
+    controlsInfoEn: 'Tap an open card one higher or lower. If there is none, draw a new card below.',
   },
   {
     id: 'hearts',
@@ -278,7 +302,6 @@ export const ARCADE_GAMES: GameMetadata[] = [
     categoryEn: 'Cards',
     iconGlyph: 'U',
     isNew: true,
-    supportsP2P: true,
     descriptionAr: 'أونو لـ 2 أو 3 أو 4 لاعبين مع إعدادات الشروط المختلف عليها وربط واي فاي بدون نت.',
     descriptionEn: 'UNO for 2, 3, or 4 players with customizable house rules and offline Wi-Fi play.',
     controlsInfoAr: 'العب ورقة بنفس اللون أو الرقم، واضغط UNO عند بقاء ورقة واحدة.',

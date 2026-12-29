@@ -8,9 +8,11 @@ import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade
 import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
-import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2, Wifi, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import { Fit, useFullScreen, useWide } from './components/Theater';
 import { btManager } from './utils/bluetooth';
+import { DUELS, Duel } from './components/Duel';
+import { useLink } from './hooks/useLink';
 import { buildFlightFile, flightInvite } from './utils/flightFile';
 import { translations } from './utils/i18n';
 import { clearGameState, loadGameState } from './utils/storage';
@@ -52,6 +54,8 @@ const UnoGame = lazy(() => import('./games/UnoGame').then((m) => ({ default: m.U
 const CrowdRushGame = lazy(() => import('./games/CrowdRushGame').then((m) => ({ default: m.CrowdRushGame })));
 const OracleRunesGame = lazy(() => import('./games/OracleRunesGame').then((m) => ({ default: m.OracleRunesGame })));
 const LudoGame = lazy(() => import('./games/LudoGame').then((m) => ({ default: m.LudoGame })));
+const BasraGame = lazy(() => import('./games/BasraGame').then((m) => ({ default: m.BasraGame })));
+const TriPeaksGame = lazy(() => import('./games/TriPeaksGame').then((m) => ({ default: m.TriPeaksGame })));
 const BattleshipGame = lazy(() => import('./games/BattleshipGame').then((m) => ({ default: m.BattleshipGame })));
 
 const THEME_META_COLORS: Record<RetroTheme, string> = {
@@ -70,7 +74,7 @@ function migrateLegacyTheme(val: string | null): RetroTheme {
 }
 
 /** These draw themselves at any size. All other games are enlarged until they fit. */
-const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush']);
+const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush', 'solitaire', 'basra', 'tripeaks']);
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
@@ -168,18 +172,19 @@ export default function App() {
   }, []);
 
   // A link made from inside a game opens that game on the other phone too, and no old half-played board is mixed in.
-  const activeRef = useRef(activeGame);
+  const activeRef = useRef(activeGame), linkedAt = useRef(0);
   activeRef.current = activeGame;
   useEffect(() => {
     let was = btManager.status.connected;
     return btManager.onStatus((s) => {
       if (s.connected && !was) {
-        const here = ARCADE_GAMES.find((g) => g.id === activeRef.current && g.supportsP2P);
+        linkedAt.current = Date.now();
+        const here = ARCADE_GAMES.find((g) => g.id === activeRef.current);
         for (const g of ARCADE_GAMES) {
-          const old = g !== here && g.supportsP2P && loadGameState<{ mode?: string; gameMode?: string }>(g.id);
+          const old = g !== here && loadGameState<{ mode?: string; gameMode?: string }>(g.id);
           if (old && (old.mode === 'p2p' || old.gameMode === 'p2p')) clearGameState(g.id);
         }
-        if (here && s.role === 'host') btManager.send({ game: 'system', type: 'OPEN', payload: here.id });
+        if (here) btManager.send({ game: 'system', type: 'OPEN', payload: here.id });
       }
       was = s.connected;
     });
@@ -190,8 +195,9 @@ export default function App() {
     () =>
       btManager.onMessage((msg) => {
         if (msg.game !== 'system' || msg.type !== 'OPEN') return;
-        const g = ARCADE_GAMES.find((x) => x.id === msg.payload && x.supportsP2P);
-        if (!g) return;
+        const g = ARCADE_GAMES.find((x) => x.id === msg.payload);
+        // Linked while each was in another game: the host's game wins
+        if (!g || (Date.now() - linkedAt.current < 1500 && btManager.status.role === 'host' && activeRef.current)) return;
         setShowP2PModal(false);
         setPreviewGameId(null);
         setActiveGame(g.id);
@@ -237,7 +243,7 @@ export default function App() {
       return;
     }
     setActiveGame(gameId);
-    if (btManager.status.connected && ARCADE_GAMES.some((g) => g.id === gameId && g.supportsP2P)) {
+    if (btManager.status.connected) {
       btManager.send({ game: 'system', type: 'OPEN', payload: gameId });
     }
   };
@@ -267,6 +273,7 @@ export default function App() {
   };
 
   // On a computer a game gets the whole window; the button takes the bars away too.
+  const link = useLink();
   const wide = useWide();
   const [full, toggleFull] = useFullScreen(activeGame !== null);
   const theater = activeGame !== null && (wide || full);
@@ -389,6 +396,10 @@ export default function App() {
                   <HelpCircle className="w-3.5 h-3.5" style={{ color: 'var(--arcade-warn)' }} />
                   <span className="hidden sm:inline">{t.howToPlay}</span>
                 </button>
+                <button type="button" onClick={() => setShowP2PModal(true)} data-friend className={`${link.connected ? 'arcade-btn-primary' : 'arcade-btn'} flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold`}>
+                  <Wifi className="w-3.5 h-3.5" />
+                  <span>{ar ? 'أنا وياه' : 'Me & you'}</span>
+                </button>
                 <button type="button" onClick={toggleFull} data-full aria-label={ar ? 'ملء الشاشة' : 'Full screen'} className="arcade-btn-primary flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold">
                   <Maximize className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{ar ? 'ملء الشاشة' : 'Full screen'}</span>
@@ -396,6 +407,7 @@ export default function App() {
               </div>
             </div>}
 
+            <Duel key={activeGame} game={activeGame} on={link.connected && activeGame in DUELS} lang={lang}>{() => (
             <div className={`flex-1 flex flex-col justify-center items-center ${full ? '' : 'arcade-mother-board rounded-3xl'} ${theater ? `min-h-0 overflow-hidden ${fills ? '' : 'p-3'}` : fills ? 'p-1' : 'p-2.5 sm:p-5 overflow-x-auto'}`}>
               <Fit on={theater && !fills}>
               <Suspense
@@ -425,11 +437,14 @@ export default function App() {
                 {activeGame === 'minesweeper' && <MinesweeperGame lang={lang} />}
                 {activeGame === 'crowd_rush' && <CrowdRushGame lang={lang} />}
                 {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
+                {activeGame === 'basra' && <BasraGame lang={lang} />}
+                {activeGame === 'tripeaks' && <TriPeaksGame lang={lang} />}
                 {activeGame === 'ludo' && <LudoGame lang={lang} />}
                 {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
               </Suspense>
               </Fit>
             </div>
+            )}</Duel>
           </div>
         )}
       </main>
@@ -487,6 +502,8 @@ export default function App() {
           chess: ['👆 ♞', '2P'],
           solitaire: ['👆 ♠♥', 'A→K'],
           hearts: ['👆 ♥', '4P'],
+          basra: ['👆', '3+4 = 7', 'J ★'],
+          tripeaks: ['👆', '7 → 6 / 8'],
           tetris: ['◄ ►', '↑ ↻', 'Space ↓'],
           plane_shooter: ['👆 ↔↕', 'Space', 'B 💣'],
           snake: ['◄▲▼►', '👆'],

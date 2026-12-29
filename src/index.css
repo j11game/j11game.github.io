@@ -281,6 +281,7 @@ body.theme-terracotta {
   border-radius: 1.4rem;
   overflow: hidden;
 }
+[data-duel] ~ * .pp-fill { height: max(400px, calc(100dvh - 12rem)); }
 .theater .pp-fill {
   max-width: none;
   height: 100%;
@@ -293,28 +294,67 @@ body.theme-terracotta {
 .temple-won { animation: temple-won 1.2s ease-out both; }
 @keyframes temple-won { 0%, 40% { opacity: 0; transform: translateY(14px); } }
 
-/* Tactile card back (zero images, geometric guilloché weave) */
-.card-back-pattern {
-  background-color: var(--card-back);
-  background-image:
-    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.14), transparent 55%),
-    repeating-linear-gradient(
-      45deg,
-      transparent,
-      transparent 4px,
-      color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 4px,
-      color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 5px
-    ),
-    repeating-linear-gradient(
-      -45deg,
-      transparent,
-      transparent 4px,
-      color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 4px,
-      color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 5px
-    );
-  border: 1.5px solid var(--card-back-pattern);
-  box-shadow: 0 3px 10px -2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+/* ---- Playing cards: styles the player can choose, all from equations ---- */
+[data-deck='noir'][data-deck] { --card-face: #14161d; --card-red: #ff7d6b; --card-black: #e9c77b; --card-line: #b8914a; }
+[data-deck='sham'][data-deck] { --card-face: #fbf1da; --card-red: #a8322b; --card-black: #1d4a45; --card-line: #b07a2c; }
+[data-deck='big'][data-deck] { --card-face: #ffffff; --card-H: #d81f2a; --card-D: #1668d9; --card-C: #128a45; --card-S: #14181f; }
+[data-back='1'][data-back] {
+  --card-back: #6d1426; --card-back-pattern: #eec06a;
+  --card-art: radial-gradient(circle, #eec06a 0 1.6px, transparent 2px) 0 0 / 12px 12px, linear-gradient(45deg, transparent 47%, #eec06a77 47% 53%, transparent 53%) 0 0 / 12px 12px, linear-gradient(-45deg, transparent 47%, #eec06a77 47% 53%, transparent 53%) 0 0 / 12px 12px;
 }
+[data-back='2'][data-back] {
+  --card-back: #14305c; --card-back-pattern: #9cc7f2;
+  --card-art: radial-gradient(circle at 50% 100%, #14305c 3px, #9cc7f2aa 3px 4px, #14305c 4px 7px, #9cc7f2aa 7px 8px, transparent 8px) 0 0 / 16px 8px, radial-gradient(circle at 50% 100%, #14305c 3px, #9cc7f2aa 3px 4px, #14305c 4px 7px, #9cc7f2aa 7px 8px, transparent 8px) 8px 4px / 16px 8px;
+}
+[data-back='3'][data-back] {
+  --card-back: #0c5a45; --card-back-pattern: #f1dca5;
+  --card-art: conic-gradient(from 45deg, #ffffff1f 25%, #0003 0 50%, #f1dca555 0 75%, transparent 0) 0 0 / 11px 11px;
+}
+[data-back='4'][data-back] {
+  --card-back: #12131a; --card-back-pattern: #d8a94f;
+  --card-art: radial-gradient(circle, #d8a94f 0 7%, #12131a 8% 14%, #d8a94f 15% 17%, transparent 18%), repeating-conic-gradient(#d8a94f88 0 2deg, transparent 2deg 12deg);
+}
+.card-back-pattern {
+  background: var(--card-art, repeating-linear-gradient(45deg, transparent 0 4px, color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 4px 5px), repeating-linear-gradient(-45deg, transparent 0 4px, color-mix(in srgb, var(--card-back-pattern) 32%, transparent) 4px 5px));
+  background-color: var(--card-back);
+  border: 1.5px solid var(--card-back-pattern);
+  box-shadow: inset 0 0 0 2px var(--card-back), 0 2px 5px #0005;
+}
+.card-front {
+  background: linear-gradient(125deg, #ffffff30, transparent 40%, #0000000d), var(--card-face);
+  border: 1px solid color-mix(in srgb, var(--card-line, #8a94a0) 60%, transparent);
+  box-shadow: 0 2px 5px #0005;
+}
+
+.pp-cards { max-width: 72rem; overflow: visible; border-radius: 0; }
+/* A velvet table. Cards travel along a curve because each direction has its own rhythm. */
+.velvet {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.2rem;
+  touch-action: none;
+  user-select: none;
+  background:
+    radial-gradient(ellipse at 50% 32%, #ffffff2e, transparent 62%),
+    repeating-linear-gradient(45deg, #0000 0 2px, #0000000f 2px 3px),
+    var(--felt, #0f5f46);
+  box-shadow: inset 0 0 0 5px #3a2413, inset 0 0 0 6.5px #d8a94f, inset 0 0 60px #000a;
+}
+/* The outer box only moves sideways, so it must not catch the finger */
+.pc { position: absolute; left: 0; top: 0; pointer-events: none; transition: transform var(--t, 460ms) cubic-bezier(0.25, 0.8, 0.35, 1); }
+.pc-y { pointer-events: auto; width: 100%; height: 100%; perspective: 700px; transition: transform var(--t, 460ms) cubic-bezier(0.5, 0.05, 0.25, 1.1); transition-delay: inherit; }
+.pc-turn { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform calc(var(--t, 460ms) * 1.1) cubic-bezier(0.4, 0, 0.2, 1); transition-delay: inherit; }
+.pc-turn > * { position: absolute; inset: 0; border-radius: 7% / 5.2%; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
+.pc-turn > .card-back-pattern { transform: rotateY(180deg); }
+.pc.held, .pc.held .pc-y { transition: none; }
+.pc.held .card-front { box-shadow: 0 16px 26px #0008; }
+.pc.can .pc-y { cursor: pointer; }
+.pc.dim .card-front { background: linear-gradient(#0006, #0006), var(--card-face); }
+.pc.glow .card-front { box-shadow: 0 0 0 2.5px #ffd76a, 0 0 16px 3px #ffc94499; }
+@media (hover: hover) { .pc.can:hover .card-front { box-shadow: 0 0 0 1.5px #ffd76a, 0 8px 14px #0007; } }
+.velvet .pp-stage { z-index: 1200; }
+.pc-spot { position: absolute; border-radius: 6px; border: 1.5px solid #f1dca555; color: #f1dca577; background: #0000001f; display: flex; align-items: center; justify-content: center; }
 
 /* Custom sleek scrollbar */
 ::-webkit-scrollbar {
@@ -421,27 +461,6 @@ body.theme-terracotta {
     inset 0 1px 0 rgba(255, 255, 255, 0.92);
 }
 
-.card-gloss {
-  background: linear-gradient(
-    115deg,
-    transparent 24%,
-    rgba(255, 255, 255, 0.42) 48%,
-    rgba(255, 255, 255, 0.08) 58%,
-    transparent 74%
-  );
-  pointer-events: none;
-}
-
-@keyframes card-gloss-sweep {
-  0% { transform: translateX(-110%); opacity: 0; }
-  35% { opacity: 0.85; }
-  100% { transform: translateX(110%); opacity: 0; }
-}
-
-.card-gloss-active {
-  animation: card-gloss-sweep 460ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
 .card-3d-stage {
   perspective: 1000px;
 }
@@ -481,38 +500,6 @@ body.theme-terracotta {
   animation: card-deal-smooth 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-@keyframes card-snap-land {
-  0% { transform: scale(1.045); }
-  100% { transform: scale(1); }
-}
-
-.card-snap-land {
-  animation: card-snap-land 170ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* Smooth directional wrist-flick toss for Hearts */
-@keyframes card-toss-s {
-  0% { opacity: 0; transform: translate3d(0, 56px, 0) rotate(-6deg) scale(0.9); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(-1.5deg) scale(1); }
-}
-@keyframes card-toss-n {
-  0% { opacity: 0; transform: translate3d(0, -56px, 0) rotate(6deg) scale(0.9); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(1.5deg) scale(1); }
-}
-@keyframes card-toss-w {
-  0% { opacity: 0; transform: translate3d(-66px, 0, 0) rotate(-9deg) scale(0.9); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(-2.5deg) scale(1); }
-}
-@keyframes card-toss-e {
-  0% { opacity: 0; transform: translate3d(66px, 0, 0) rotate(9deg) scale(0.9); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0) rotate(2.5deg) scale(1); }
-}
-
-.card-toss-0 { animation: card-toss-s 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.card-toss-1 { animation: card-toss-w 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.card-toss-2 { animation: card-toss-n 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-.card-toss-3 { animation: card-toss-e 280ms cubic-bezier(0.22, 1, 0.36, 1) both; }
-
 /* Smooth glide to trick winner */
 .hearts-card-slot {
   transition:
@@ -520,19 +507,4 @@ body.theme-terracotta {
     opacity 340ms ease;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .card-3d-flip,
-  .card-deal-in,
-  .card-snap-land,
-  .card-gloss-active,
-  .card-toss-0,
-  .card-toss-1,
-  .card-toss-2,
-  .card-toss-3 {
-    animation: none !important;
-  }
-  .hearts-card-slot {
-    transition: none !important;
-  }
-}
 

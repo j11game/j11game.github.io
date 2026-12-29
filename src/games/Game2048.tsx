@@ -216,7 +216,7 @@ export const Game2048: React.FC<Props> = ({ lang }) => {
         <div className="flex items-center gap-3 font-num">
           <div className="arcade-well px-2.5 py-1 rounded-lg">
             <span className="arcade-muted text-[10px] me-1">{ar ? 'النقاط' : 'SCORE'}</span>
-            <strong className="arcade-accent text-sm">{state.score}</strong>
+            <strong className="arcade-accent text-sm" data-score>{state.score}</strong>
           </div>
           <div className="arcade-well px-2.5 py-1 rounded-lg">
             <span className="arcade-muted text-[10px] me-1">{ar ? 'الأعلى' : 'BEST'}</span>

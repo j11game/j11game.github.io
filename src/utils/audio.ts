@@ -641,8 +641,8 @@ class SoundSynthesizer {
   }
 
   /** A few notes in a row: the short way to give any event its own sound. */
-  public tune(notes: number[], step = 0.07, voice: InstrumentVoice = 'bell', v = 0.16) {
-    this.playScore(notes.map((f, i) => ({ f, t: i * step, d: step * 2.6, v, voice, pan: (i / notes.length - 0.4) * 0.5 })));
+  public tune(notes: number[], step = 0.07, voice: InstrumentVoice = 'bell', v = 0.16, wait = 0) {
+    this.playScore(notes.map((f, i) => ({ f, t: wait + i * step, d: step * 2.6, v, voice, pan: (i / notes.length - 0.4) * 0.5 })).filter((n) => n.f));
   }
 
   /** Filtered noise that fades out: the grain of every stone sound. */
@@ -1121,6 +1121,7 @@ class SoundSynthesizer {
         break;
 
       case 'solitaire':
+      case 'basra':
         // Sparkling Concert Harp & Celesta Cascade
         this.playScore([
           { f: 523.25, t: 0.0, d: 0.35, v: 0.20, voice: 'pluck', pan: -0.5 },

@@ -1,4 +1,5 @@
-import React, { useLayoutEffect, useRef, useState } from 'react';
+import React, { memo, useLayoutEffect, useRef, useState } from 'react';
+import { useDeck, type Deck } from './decks';
 
 export type CardSuit = 'S' | 'H' | 'D' | 'C';
 
@@ -51,37 +52,22 @@ export const VALUE_LABELS: Record<number, string> = {
 };
 
 // Crisp vector suit shapes on a 24x24 box (identical on all OS/browsers, zero external assets)
-export const SuitIcon: React.FC<{ suit: CardSuit; className?: string }> = ({ suit, className = 'w-3 h-3' }) => {
-  switch (suit) {
-    case 'H':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-          <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-        </svg>
-      );
-    case 'D':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-          <path d="M12 2L4.2 12 12 22l7.8-10L12 2z" />
-        </svg>
-      );
-    case 'S':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-          <path d="M12 2C9.5 6.2 3 9.7 3 14.2 3 16.9 5.1 19 7.8 19c1.6 0 2.9-.7 3.7-1.9l-.6 3.5c-.1.4.2.9.6.9h1c.4 0 .7-.4.6-.9l-.6-3.5c.8 1.2 2.1 1.9 3.7 1.9 2.7 0 4.8-2.1 4.8-4.8C21 9.7 14.5 6.2 12 2z" />
-        </svg>
-      );
-    case 'C':
-      return (
-        <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-          <circle cx="12" cy="7.2" r="4.3" />
-          <circle cx="7.4" cy="13.2" r="4.1" />
-          <circle cx="16.6" cy="13.2" r="4.1" />
-          <path d="M10.4 13.5h3.2l.8 7.6c0 .5-.4.9-.9.9h-3c-.5 0-.9-.4-.9-.9l.8-7.6z" />
-        </svg>
-      );
-  }
+const SHAPES: Record<CardSuit, React.ReactNode> = {
+  H: <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />,
+  D: <path d="M12 2L4.2 12 12 22l7.8-10L12 2z" />,
+  S: <path d="M12 2C9.5 6.2 3 9.7 3 14.2 3 16.9 5.1 19 7.8 19c1.6 0 2.9-.7 3.7-1.9l-.6 3.5c-.1.4.2.9.6.9h1c.4 0 .7-.4.6-.9l-.6-3.5c.8 1.2 2.1 1.9 3.7 1.9 2.7 0 4.8-2.1 4.8-4.8C21 9.7 14.5 6.2 12 2z" />,
+  C: (
+    <>
+      <circle cx="12" cy="7.2" r="4.3" />
+      <circle cx="7.4" cy="13.2" r="4.1" />
+      <circle cx="16.6" cy="13.2" r="4.1" />
+      <path d="M10.4 13.5h3.2l.8 7.6c0 .5-.4.9-.9.9h-3c-.5 0-.9-.4-.9-.9l.8-7.6z" />
+    </>
+  ),
 };
+export const SuitIcon: React.FC<{ suit: CardSuit; className?: string }> = ({ suit, className = 'w-3 h-3' }) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">{SHAPES[suit]}</svg>
+);
 
 // Authentic upright standard playing-card pip coordinates (viewBox 0 0 100 136)
 // Big bold rank band occupies y=0..34, pips cleanly fill y=40..124
@@ -111,28 +97,9 @@ const PIP_LAYOUTS: Record<number, [number, number][]> = {
 };
 
 // Minimalist crisp SVG suit glyph inside a 0..100 card coordinate space
-const SvgPip: React.FC<{ suit: CardSuit; cx: number; cy: number; size: number }> = ({ suit, cx, cy, size }) => {
-  const s = size / 24;
-  return (
-    <g transform={`translate(${cx - 12 * s}, ${cy - 12 * s}) scale(${s})`}>
-      {suit === 'H' && (
-        <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
-      )}
-      {suit === 'D' && <path d="M12 2L4.2 12 12 22l7.8-10L12 2z" />}
-      {suit === 'S' && (
-        <path d="M12 2C9.5 6.2 3 9.7 3 14.2 3 16.9 5.1 19 7.8 19c1.6 0 2.9-.7 3.7-1.9l-.6 3.5c-.1.4.2.9.6.9h1c.4 0 .7-.4.6-.9l-.6-3.5c.8 1.2 2.1 1.9 3.7 1.9 2.7 0 4.8-2.1 4.8-4.8C21 9.7 14.5 6.2 12 2z" />
-      )}
-      {suit === 'C' && (
-        <>
-          <circle cx="12" cy="7.2" r="4.3" />
-          <circle cx="7.4" cy="13.2" r="4.1" />
-          <circle cx="16.6" cy="13.2" r="4.1" />
-          <path d="M10.4 13.5h3.2l.8 7.6c0 .5-.4.9-.9.9h-3c-.5 0-.9-.4-.9-.9l.8-7.6z" />
-        </>
-      )}
-    </g>
-  );
-};
+const SvgPip: React.FC<{ suit: CardSuit; cx: number; cy: number; size: number }> = ({ suit, cx, cy, size }) => (
+  <svg x={cx - size / 2} y={cy - size / 2} width={size} height={size} viewBox="0 0 24 24">{SHAPES[suit]}</svg>
+);
 
 // Charming cross-free illustrated SVG character portraits for Jack (الشب), Queen (البنت), and King (الختيار)
 const CourtArtwork: React.FC<{ value: number; suit: CardSuit }> = ({ value, suit }) => (
@@ -374,23 +341,52 @@ const CourtArtwork: React.FC<{ value: number; suit: CardSuit }> = ({ value, suit
   </g>
 );
 
+const ARABIC = ['', 'أص', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩', '١٠', 'شب', 'بنت', 'شيخ'];
+const pipSize = (v: number) => (v <= 4 ? 24 : v <= 6 ? 21 : v <= 8 ? 19 : 17);
+
+/** The drawing on one card, sharp at any size. The player chooses the style, see decks.ts. */
+export const CardFace = memo<{ suit: CardSuit; value: number; deck: Deck }>(({ suit, value, deck }) => {
+  const sham = deck === 'sham', big = deck === 'big', label = sham ? ARABIC[value] : VALUE_LABELS[value];
+  return (
+    <svg viewBox="0 0 100 136" fill="currentColor" className="w-full h-full block" style={{ color: `var(--card-${suit}, var(--card-${suit === 'H' || suit === 'D' ? 'red' : 'black'}))` }} aria-hidden="true">
+      {deck === 'noir' && <path d="M6 13q7 0 7-7h74q0 7 7 7v110q-7 0-7 7H13q0-7-7-7z" fill="none" stroke="var(--card-line)" strokeWidth="1.4" />}
+      {sham && (
+        <g fill="none" stroke="var(--card-line)" strokeWidth="1.1">
+          <rect x="4" y="4" width="92" height="128" rx="5" />
+          <path d="M4 40Q19 40 19 26T4 12M96 40Q81 40 81 26T96 12M4 96q15 0 15 14t-15 14M96 96q-15 0-15 14t15 14" opacity=".55" />
+        </g>
+      )}
+      <text x={big ? 40 : 50} y={big ? 50 : 29} textAnchor="middle" fontSize={big ? (value === 10 ? 50 : 58) : sham && value > 10 ? 24 : 29} letterSpacing={value === 10 && !sham ? -3 : 0} className="font-num" fontWeight="800">{label}</text>
+      {big ? (
+        <>
+          <SvgPip suit={suit} cx={83} cy={19} size={22} />
+          <SvgPip suit={suit} cx={50} cy={96} size={60} />
+        </>
+      ) : (
+        <>
+          {value < 11 && <SvgPip suit={suit} cx={sham ? 74 : 86} cy={sham ? 21 : 17} size={14} />}
+          {value === 1 && (
+            <>
+              {sham && <path d="M50 44l11 12h16v16l12 11-12 11v16H61l-11 12-11-12H23V94L11 83l12-11V56h16z" fill="var(--card-line)" fillOpacity=".16" stroke="var(--card-line)" strokeWidth="1.6" />}
+              {deck === 'noir' && <circle cx="50" cy="83" r="34" fill="none" stroke="var(--card-line)" strokeWidth="1.2" strokeDasharray="1 4" strokeLinecap="round" />}
+              <SvgPip suit={suit} cx={50} cy={83} size={46} />
+            </>
+          )}
+          {PIP_LAYOUTS[value]?.map(([x, y], i) => <SvgPip key={i} suit={suit} cx={x} cy={y} size={pipSize(value)} />)}
+          {value > 10 && <CourtArtwork value={value} suit={suit} />}
+        </>
+      )}
+    </svg>
+  );
+});
+
 export const CardRenderer: React.FC<CardRendererProps> = ({
-  card,
-  selected = false,
-  disabled = false,
-  compact = false,
-  dealDelayMs,
-  staticView = false,
-  className = '',
-  onClick,
+  card, selected = false, disabled = false, compact = false, dealDelayMs, staticView = false, className = '', onClick,
 }) => {
-  const isRed = card.suit === 'H' || card.suit === 'D';
-  const valLabel = VALUE_LABELS[card.value] || String(card.value);
-  const isFaceUp = card.faceUp !== false;
+  const isFaceUp = card.faceUp !== false, deck = useDeck();
   const prevFaceUpRef = useRef<boolean>(isFaceUp);
   const [flipping, setFlipping] = useState(false);
 
-  // Trigger real double-sided 3D flip BEFORE paint (zero 1-frame flash!)
   useLayoutEffect(() => {
     if (!prevFaceUpRef.current && isFaceUp && !staticView) {
       setFlipping(true);
@@ -401,95 +397,16 @@ export const CardRenderer: React.FC<CardRendererProps> = ({
     prevFaceUpRef.current = isFaceUp;
   }, [isFaceUp, staticView]);
 
-  const sizeClass = compact ? 'w-full h-full' : 'w-14 sm:w-[68px] h-20 sm:h-[94px]';
-  const dealStyle =
-    dealDelayMs !== undefined ? ({ animationDelay: `${dealDelayMs}ms` } as React.CSSProperties) : undefined;
-
-  // Face-down card back
-  if (!isFaceUp) {
-    return (
-      <div
-        onClick={onClick}
-        style={dealStyle}
-        className={`card-back-pattern relative rounded-md shadow-sm select-none ${sizeClass} ${
-          dealDelayMs !== undefined ? 'card-deal-in' : ''
-        } ${className}`}
-      />
-    );
-  }
-
+  const sizeClass = compact ? 'w-full h-full' : 'w-14 sm:w-[68px] aspect-[100/136]', dealt = dealDelayMs !== undefined;
+  const style = dealt ? { animationDelay: `${dealDelayMs}ms` } : undefined;
+  if (!isFaceUp) return <div onClick={onClick} style={style} className={`card-back-pattern relative rounded-md select-none ${sizeClass} ${dealt ? 'card-deal-in' : ''} ${className}`} />;
   return (
-    <div
-      className={`card-3d-stage relative ${sizeClass} ${dealDelayMs !== undefined ? 'card-deal-in' : ''} ${className}`}
-      style={dealStyle}
-    >
-      <div
-        onClick={onClick}
-        role={onClick ? 'button' : undefined}
-        tabIndex={onClick && !disabled ? 0 : undefined}
-        aria-label={`${valLabel} of ${card.suit}`}
-        className={`relative w-full h-full ${flipping ? 'card-3d-flip' : ''}`}
-        style={{ transformStyle: 'preserve-3d' }}
-      >
-        {/* Front Face */}
-        <div
-          style={{
-            backgroundColor: 'var(--card-face)',
-            color: isRed ? 'var(--card-red)' : 'var(--card-black)',
-            borderColor: selected ? 'var(--arcade-primary)' : 'color-mix(in srgb, var(--arcade-border) 65%, #999)',
-          }}
-          className={`card-3d-face relative w-full h-full rounded-md border select-none overflow-hidden ${
-            staticView ? 'card-static' : 'card-paper'
-          } ${selected ? 'ring-2 ring-[var(--arcade-primary)] card-paper-lifted' : ''} ${
-            disabled ? 'opacity-45 cursor-not-allowed card-static' : onClick ? 'cursor-pointer' : ''
-          }`}
-        >
-          {/* Big bold upright rank number */}
-          <div className="absolute top-0 inset-x-0 flex items-center justify-center pt-1 leading-none z-10 font-mono font-extrabold tracking-tight">
-            <span className={compact ? 'text-[17px] sm:text-[21px]' : 'text-lg sm:text-[23px]'}>{valLabel}</span>
-          </div>
-
-          {/* Accurate Upright Vector Card Face */}
-          <svg
-            viewBox="0 0 100 136"
-            fill="currentColor"
-            className="w-full h-full block"
-            preserveAspectRatio="xMidYMid meet"
-            aria-hidden="true"
-          >
-            {card.value === 1 && (
-              <g>
-                <SvgPip suit={card.suit} cx={50} cy={83} size={46} />
-              </g>
-            )}
-
-            {card.value >= 2 && card.value <= 10 && (
-              <g>
-                {PIP_LAYOUTS[card.value].map(([px, py], i) => (
-                  <SvgPip
-                    key={i}
-                    suit={card.suit}
-                    cx={px}
-                    cy={py}
-                    size={card.value <= 4 ? 24 : card.value <= 6 ? 21 : card.value <= 8 ? 19 : 17}
-                  />
-                ))}
-              </g>
-            )}
-
-            {card.value >= 11 && <CourtArtwork value={card.value} suit={card.suit} />}
-          </svg>
-
-          {/* Subtle glossy light sheen sweep on flip or selection */}
-          {(flipping || selected) && (
-            <div className="card-gloss card-gloss-active absolute inset-0 z-20 rounded-md" />
-          )}
+    <div className={`card-3d-stage relative ${sizeClass} ${dealt ? 'card-deal-in' : ''} ${className}`} style={style}>
+      <div onClick={onClick} role={onClick ? 'button' : undefined} tabIndex={onClick && !disabled ? 0 : undefined} aria-label={`${VALUE_LABELS[card.value]} ${SUIT_NAMES[card.suit]}`} className={`relative w-full h-full ${flipping ? 'card-3d-flip' : ''}`} style={{ transformStyle: 'preserve-3d' }}>
+        <div className={`card-3d-face card-front relative w-full h-full rounded-md select-none overflow-hidden ${selected ? 'ring-2 ring-[var(--arcade-primary)] card-paper-lifted' : ''} ${disabled ? 'opacity-45 cursor-not-allowed' : onClick ? 'cursor-pointer' : ''}`}>
+          <CardFace suit={card.suit} value={card.value} deck={deck} />
         </div>
-
-        {/* Back Face (only visible during real 3D flip rotation!) */}
-        {flipping && (
-          <div className="card-3d-face card-3d-back card-back-pattern absolute inset-0 rounded-md" />
-        )}
+        {flipping && <div className="card-3d-face card-3d-back card-back-pattern absolute inset-0 rounded-md" />}
       </div>
     </div>
   );

@@ -239,7 +239,7 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
                 <Pencil className="w-3 h-3 opacity-60 shrink-0" />
               </button>
             )}
-            {featured.supportsP2P && (
+            {(
               <button
                 type="button"
                 onClick={onOpenP2P}
@@ -522,19 +522,6 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
                   }}
                 >
                   <Play className="w-2.5 h-2.5 fill-current ms-px" />
-                </span>
-              )}
-
-              {/* Tiny 2P corner mark */}
-              {game.supportsP2P && !isSaved && (
-                <span
-                  className="absolute top-1 end-1 px-1 rounded text-[8px] font-black leading-tight shadow"
-                  style={{
-                    backgroundColor: 'var(--arcade-cool)',
-                    color: '#05201e',
-                  }}
-                >
-                  2P
                 </span>
               )}
 

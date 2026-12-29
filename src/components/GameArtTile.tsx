@@ -491,6 +491,29 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
       );
     }
 
+    case 'basra': {
+      return (
+        <g>
+          <g transform="translate(14 22) rotate(-10)"><rect y="2" width="38" height="52" rx="5" fill="rgba(0,0,0,0.35)" /><rect width="38" height="52" rx="5" fill="var(--card-face)" stroke="#cbd5e1" /><text x="19" y="18" textAnchor="middle" fontSize="15" fontWeight="900" fill="var(--card-black)">3</text><text x="19" y="42" textAnchor="middle" fontSize="20" fill="var(--card-black)">♠</text></g>
+          <g transform="translate(66 18) rotate(9)"><rect y="2" width="38" height="52" rx="5" fill="rgba(0,0,0,0.35)" /><rect width="38" height="52" rx="5" fill="var(--card-face)" stroke="#cbd5e1" /><text x="19" y="18" textAnchor="middle" fontSize="15" fontWeight="900" fill="var(--card-red)">4</text><text x="19" y="42" textAnchor="middle" fontSize="20" fill="var(--card-red)">♥</text></g>
+          <g transform="translate(41 52) rotate(0)"><rect y="2" width="38" height="52" rx="5" fill="rgba(0,0,0,0.35)" /><rect width="38" height="52" rx="5" fill="var(--card-face)" stroke="#cbd5e1" /><text x="19" y="18" textAnchor="middle" fontSize="15" fontWeight="900" fill="var(--card-red)">7</text><text x="19" y="42" textAnchor="middle" fontSize="20" fill="var(--card-red)">♦</text></g>
+          <path d="M60 8l4.5 9.5 10.5 1.4-7.7 7.2 2 10.4-9.3-5-9.3 5 2-10.4L45 18.9l10.5-1.4z" fill="#ffd34d" stroke="#8a5a00" strokeWidth="1.5" />
+        </g>
+      );
+    }
+
+    case 'tripeaks': {
+      return (
+        <g>
+          <g transform="translate(41 12) rotate(0)"><rect y="2" width="38" height="52" rx="5" fill="rgba(0,0,0,0.35)" /><rect width="38" height="52" rx="5" fill="var(--card-back)" stroke="#cbd5e1" /><text x="19" y="18" textAnchor="middle" fontSize="15" fontWeight="900" fill="var(--card-back-pattern)"></text><text x="19" y="42" textAnchor="middle" fontSize="20" fill="var(--card-back-pattern)">✦</text></g>
+          <g transform="translate(20 34) rotate(0)"><rect y="2" width="38" height="52" rx="5" fill="rgba(0,0,0,0.35)" /><rect width="38" height="52" rx="5" fill="var(--card-face)" stroke="#cbd5e1" /><text x="19" y="18" textAnchor="middle" fontSize="15" fontWeight="900" fill="var(--card-black)">6</text><text x="19" y="42" textAnchor="middle" fontSize="20" fill="var(--card-black)">♣</text></g>
+          <g transform="translate(62 34) rotate(0)"><rect y="2" width="38" height="52" rx="5" fill="rgba(0,0,0,0.35)" /><rect width="38" height="52" rx="5" fill="var(--card-face)" stroke="#cbd5e1" /><text x="19" y="18" textAnchor="middle" fontSize="15" fontWeight="900" fill="var(--card-red)">8</text><text x="19" y="42" textAnchor="middle" fontSize="20" fill="var(--card-red)">♥</text></g>
+          <g transform="translate(41 62) rotate(0)"><rect y="2" width="38" height="52" rx="5" fill="rgba(0,0,0,0.35)" /><rect width="38" height="52" rx="5" fill="var(--card-face)" stroke="#cbd5e1" /><text x="19" y="18" textAnchor="middle" fontSize="15" fontWeight="900" fill="var(--card-red)">7</text><text x="19" y="42" textAnchor="middle" fontSize="20" fill="var(--card-red)">♦</text></g>
+          <path d="M22 100l8-10 8 10M82 92l8 10 8-10" fill="none" stroke="#ffd34d" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+        </g>
+      );
+    }
+
     case 'hearts': {
       return (
         <g>

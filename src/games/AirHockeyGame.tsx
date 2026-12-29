@@ -1,13 +1,16 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { RotateCcw, Monitor, Users } from 'lucide-react';
+import { RotateCcw, Monitor, Users, Wifi } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { sharp } from '../engine/sharp';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 import { recordGameStats } from '../utils/storage';
+import { btManager } from '../utils/bluetooth';
+import { useLink } from '../hooks/useLink';
 
-type Mode = 'cpu' | '2p';
+type Mode = 'cpu' | '2p' | 'p2p';
+type Body = [x: number, y: number, vx: number, vy: number];
 type Level = 'easy' | 'medium' | 'hard';
 
 const W = 360;
@@ -24,7 +27,8 @@ interface Props {
 export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
   const ar = lang === 'ar';
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [mode, setMode] = useState<Mode>('cpu');
+  const { connected, me } = useLink();
+  const [mode, setMode] = useState<Mode>(btManager.status.connected ? 'p2p' : 'cpu');
   const [level, setLevel] = useState<Level>('medium');
   const [scores, setScores] = useState({ top: 0, bottom: 0 });
   const [winner, setWinner] = useState<'top' | 'bottom' | null>(null);
@@ -36,6 +40,9 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
     topScore: 0,
     botScore: 0,
     mode: 'cpu' as Mode,
+    guest: false,
+    sent: 0,
+    hit: 0,
     level: 'medium' as Level,
     winner: null as 'top' | 'bottom' | null,
     sparks: [] as { x: number; y: number; vx: number; vy: number; life: number }[],
@@ -47,7 +54,8 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
   useEffect(() => {
     gRef.current.mode = mode;
     gRef.current.level = level;
-  }, [mode, level]);
+    gRef.current.guest = mode === 'p2p' && me === 2;
+  }, [mode, level, me]);
 
   const resetPuck = (toward: 'top' | 'bot') => {
     const g = gRef.current;
@@ -71,6 +79,39 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
     resetPuck('bot');
     soundFx.playBeep(500, 0.06, 'triangle');
   }, [mode]);
+
+  // Over the Wi-Fi the host's phone moves the puck. Each player sees their own side at the bottom.
+  useEffect(() => {
+    if (connected) resetMatch('p2p');
+    else if (gRef.current.mode === 'p2p') resetMatch('cpu');
+    return btManager.listen('air_hockey', ({ type, payload }) => {
+      const g = gRef.current, turn = ([x, y, vx, vy]: Body) => ({ x: W - x, y: H - y, vx: -vx, vy: -vy });
+      if (g.mode !== 'p2p') return;
+      if (type === 'NEW') return !g.guest && resetMatch('p2p');
+      if (type === 'M') return !g.guest && void Object.assign(g.top, turn(payload as Body));
+      if (type !== 'STATE' || !g.guest) return;
+      const s = payload as { p: Body; m: Body; s: [number, number]; w: typeof g.winner }, p = turn(s.p), [bottom, top] = s.s;
+      Object.assign(g.top, turn(s.m));
+      if (top !== g.topScore || bottom !== g.botScore) {
+        g.puck = p;
+        if (top + bottom) {
+          g.flash = 0.6;
+          if (bottom > g.botScore) soundFx.playMatch();
+          else soundFx.playExplosion();
+        }
+        g.topScore = top;
+        g.botScore = bottom;
+        setScores({ top, bottom });
+      } else if (performance.now() - g.hit > 120) {
+        // Just after a hit here the host has not seen it yet, so its news is old
+        const near = Math.hypot(p.x - g.puck.x, p.y - g.puck.y) < 90 ? 0.4 : 1;
+        g.puck = { ...p, x: g.puck.x + (p.x - g.puck.x) * near, y: g.puck.y + (p.y - g.puck.y) * near };
+      }
+      const w = s.w && (s.w === 'top' ? 'bottom' : 'top');
+      if (w !== g.winner) setWinner((g.winner = w));
+    });
+  }, [connected]);
+  const rematch = () => (gRef.current.guest ? void btManager.send({ game: 'air_hockey', type: 'NEW' }) : resetMatch());
 
   const toCanvas = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -101,7 +142,8 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
   };
 
   const handleMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const side = gRef.current.pointers.get(e.pointerId);
+    // A mouse guides the mallet without holding the button
+    const side = gRef.current.pointers.get(e.pointerId) || (e.pointerType === 'mouse' && gRef.current.mode !== '2p' ? 'bot' : undefined);
     if (!side) return;
     const pt = toCanvas(e);
     const pos = clampMallet(pt.x, pt.y, side);
@@ -143,6 +185,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
           p.vx = (p.vx / spd) * 780;
           p.vy = (p.vy / spd) * 780;
         }
+        if (m === gRef.current.bot) gRef.current.hit = performance.now();
         soundFx.playBeep(640, 0.03, 'triangle');
         for (let k = 0; k < 5; k++) {
           gRef.current.sparks.push({
@@ -202,6 +245,8 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
         const inGoalX = Math.abs(p.x - W / 2) < GOAL_W / 2;
         if (p.y - PUCK_R < 6) {
           if (inGoalX) {
+            if (g.guest) p.y = Math.max(p.y, -PUCK_R);
+            else {
             g.botScore += 1;
             g.flash = 0.6;
             soundFx.playMatch();
@@ -211,6 +256,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
               setWinner('bottom');
               if (g.mode === 'cpu') recordGameStats('air_hockey', { easy: 200, medium: 500, hard: 800 }[g.level] + Math.round(((WIN_SCORE - g.topScore) / WIN_SCORE) * 200), true);
             } else resetPuck('top');
+            }
           } else {
             p.y = 6 + PUCK_R;
             p.vy = Math.abs(p.vy) * 0.92;
@@ -218,6 +264,8 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
           }
         } else if (p.y + PUCK_R > H - 6) {
           if (inGoalX) {
+            if (g.guest) p.y = Math.min(p.y, H + PUCK_R);
+            else {
             g.topScore += 1;
             g.flash = 0.6;
             soundFx.playExplosion();
@@ -227,6 +275,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
               setWinner('top');
               if (g.mode === 'cpu') recordGameStats('air_hockey', g.botScore * 15, false);
             } else resetPuck('bot');
+            }
           } else {
             p.y = H - 6 - PUCK_R;
             p.vy = -Math.abs(p.vy) * 0.92;
@@ -234,13 +283,18 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
           }
         }
 
-        collideMallet(g.top);
+        if (!g.guest) collideMallet(g.top);
         collideMallet(g.bot);
 
         g.top.vx *= 0.85; g.top.vy *= 0.85;
         g.bot.vx *= 0.85; g.bot.vy *= 0.85;
       }
 
+      if (g.mode === 'p2p' && now - g.sent > 30) {
+        g.sent = now;
+        const flat = (b: typeof g.puck): Body => [b.x, b.y, b.vx, b.vy].map(Math.round) as Body;
+        btManager.send({ game: 'air_hockey', ...(g.guest ? { type: 'M', payload: flat(g.bot) } : { type: 'STATE', payload: { p: flat(g.puck), m: flat(g.bot), s: [g.topScore, g.botScore], w: g.winner } }) });
+      }
       if (g.flash > 0) g.flash -= dt * 2;
       for (const s of g.sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; }
       g.sparks = g.sparks.filter((s) => s.life > 0);
@@ -336,6 +390,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
 
       raf = window.requestAnimationFrame(tick);
     };
+    if (import.meta.env.VITE_TEST) (window as any).__puck = gRef.current;
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
   }, []);
@@ -352,6 +407,12 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
             <Users className="w-3.5 h-3.5" />
             <span>{ar ? 'لاعبان' : '2P'}</span>
           </button>
+          {connected && (
+            <button type="button" onClick={() => resetMatch('p2p')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold ${mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
+              <Wifi className="w-3.5 h-3.5" />
+              <span>{ar ? 'أنا وياه' : 'Me & you'}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 font-num">
@@ -360,7 +421,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
               {lv === 'easy' ? (ar ? 'سهل' : 'E') : lv === 'medium' ? (ar ? 'وسط' : 'M') : ar ? 'صعب' : 'H'}
             </button>
           ))}
-          <button type="button" onClick={() => resetMatch()} className="arcade-btn p-1.5 rounded-lg">
+          <button type="button" onClick={rematch} className="arcade-btn p-1.5 rounded-lg">
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -368,7 +429,7 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
 
       {/* Live Score Strip */}
       <div className="flex items-center justify-between w-full max-w-[340px] font-num text-sm px-2">
-        <span className="font-bold" style={{ color: '#fb7185' }}>{mode === 'cpu' ? (ar ? 'الكمبيوتر' : 'CPU') : ar ? 'الأعلى' : 'P2'}: {scores.top}</span>
+        <span className="font-bold" style={{ color: '#fb7185' }}>{mode === 'cpu' ? (ar ? 'الكمبيوتر' : 'CPU') : mode === 'p2p' ? (ar ? 'صاحبك' : 'Friend') : ar ? 'الأعلى' : 'P2'}: {scores.top}</span>
         <span className="text-[11px] arcade-muted">{ar ? `الأول إلى ${WIN_SCORE}` : `First to ${WIN_SCORE}`}</span>
         <span className="font-bold" style={{ color: '#38bdf8' }}>{ar ? 'أنت' : 'P1'}: {scores.bottom}</span>
       </div>
@@ -388,15 +449,15 @@ export const AirHockeyGame: React.FC<Props> = ({ lang }) => {
           className="w-full h-full block cursor-none"
         />
 
-        {winner && (winner === 'bottom' || mode !== 'cpu') && (
+        {winner && (winner === 'bottom' || mode === '2p') && (
           <VictoryOverlay
             gameId="air_hockey"
             headline={winner === 'bottom' ? (ar ? 'فزت بالمباراة! ◎' : 'VICTORY! ◎') : (ar ? 'فاز اللاعب 2! ◎' : 'PLAYER 2 WINS! ◎')}
-            onReplay={() => resetMatch()}
+            onReplay={rematch}
             replayLabel={ar ? 'مباراة جديدة' : 'Rematch'}
           />
         )}
-        {winner === 'top' && mode === 'cpu' && <Defeat gameId="air_hockey" headline={ar ? 'فاز الكمبيوتر' : 'Computer wins'} onReplay={() => resetMatch()} replayLabel={ar ? 'مباراة جديدة' : 'Rematch'} />}
+        {winner === 'top' && mode !== '2p' && <Defeat gameId="air_hockey" headline={mode === 'p2p' ? (ar ? 'صاحبك فاز هالمرة' : 'Your friend wins this time') : ar ? 'فاز الكمبيوتر' : 'Computer wins'} onReplay={rematch} replayLabel={ar ? 'مباراة جديدة' : 'Rematch'} />}
       </div>
     </div>
   );

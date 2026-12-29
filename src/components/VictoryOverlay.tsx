@@ -37,6 +37,13 @@ const VIBES: Partial<Record<ArcadeGameId, GameVibe>> = {
     glyphs: ['♠', '♥', '♦', '♣'],
     colors: ['#ef4444', '#0f172a', '#fbbf24', '#ffffff'],
   },
+  basra: {
+    accent: '#fbbf24',
+    glow: 'rgba(251,191,36,0.45)',
+    badge: '★',
+    glyphs: ['★', '♦', '♠', '✦'],
+    colors: ['#fbbf24', '#ef4444', '#ffffff', '#34d399'],
+  },
   hearts: {
     accent: '#fb7185',
     glow: 'rgba(251,113,133,0.48)',
