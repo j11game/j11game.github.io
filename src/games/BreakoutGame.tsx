@@ -1,12 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Coins, Heart, Pause, Play, RotateCcw } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { VictoryOverlay } from '../components/VictoryOverlay';
 import { loadGameState, saveGameState, recordGameStats } from '../utils/storage';
 import { BALL, BOX, CONE, TUBE, Sparks, hex, type Stage, type Vec3 } from '../engine/stage';
-import { WORLDS } from '../engine/worlds';
-import { LevelPicker, useStage } from '../engine/useStage';
+import { WORLDS, drawPortal, mixLook } from '../engine/worlds';
+import { golden } from '../engine/seeded';
+import { LevelPicker, StageBanner, useStage } from '../engine/useStage';
 import { BREAK_LAST, GOLD_BRICK, STEEL, TNT, buildBricks, type Brick } from './breakoutLevels';
 
 const GOLD = hex('#ffc22e'), WHITE = hex('#f6f9ff'), RED = hex('#ff3b30'), CYAN = hex('#43d9ff'), GREEN = hex('#3ee07a'), DARK = hex('#151b2b'), STEELY = hex('#9fb0c8'), FIRE = hex('#ff8a1e'), PINK = hex('#ff5fb0');
@@ -35,29 +35,38 @@ interface Ball { x: number; z: number; vx: number; vz: number; hold: number | nu
 interface Falling { x: number; z: number; k: number; t: number; v: number; vx: number }
 interface Word { text: string; x: number; z: number; t: number; color: string; size: number }
 interface Boss { x: number; z: number; hp: number; max: number; hit: number; cool: number }
-type Phase = 'ready' | 'play' | 'pause' | 'won' | 'over';
+type Phase = 'ready' | 'play' | 'pause' | 'over';
+interface Kit { score: number; lives: number; coins: number }
 const COIN = -1;
 
+const worldOf = (n: number) => WORLDS[(n - 1) % WORLDS.length];
 const newBall = (hold: number | null = 0): Ball => ({ x: 0, z: 0, vx: 0, vz: -1, hold, tail: [] });
-const newRun = (level: number, keep?: { score: number; lives: number; coins: number }) => ({
-  level, t: 0, x: 0, tx: 0, W: 0, L: 0, bricks: buildBricks(level), balls: [newBall()], falling: [] as Falling[], bolts: [] as { x: number; z: number }[],
+/** A stage is one wall at first, then two, then three: they drop in while the ball keeps flying. */
+const wallsOf = (n: number) => (n % 10 ? Math.round(golden(n, 2.4)) : 1);
+const newRun = (level: number, keep?: Kit) => ({
+  level, t: 0, wall: 1, born: 0, x: 0, tx: 0, W: 0, L: 0, bricks: buildBricks(level), balls: [newBall()], falling: [] as Falling[], bolts: [] as { x: number; z: number }[],
   words: [] as Word[], fuse: [] as { x: number; z: number; t: number }[], fx: {} as Partial<Record<Fx, number>>, cool: 0, wait: 0, quiet: 0, combo: 0, shake: 0, flash: 0, end: 0, run: level * 40,
   boss: (level % 10 ? null : { x: 0, z: 0, hp: 12 + Math.round(level / 5), max: 12 + Math.round(level / 5), hit: 0, cool: 3 }) as Boss | null,
-  score: keep?.score ?? 0, lives: keep?.lives ?? 3, coins: keep?.coins ?? 0,
+  score: keep?.score ?? 0, lives: Math.max(3, keep?.lives ?? 3), coins: keep?.coins ?? 0,
 });
 type Run = ReturnType<typeof newRun>;
-interface Save { v: 2; best: number; reached: number }
+interface Save { v: 2; best: number; reached: number; at?: number; kit?: Kit }
 
 export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const ar = lang === 'ar';
   const [save, setSave] = useState<Save>(() => {
     const s = loadGameState<Partial<Save>>('breakout');
-    return { v: 2, best: s?.best || 0, reached: s?.reached || 1 };
+    return { v: 2, best: s?.best || 0, reached: s?.reached || 1, at: s?.at, kit: s?.kit };
   });
-  const [level, setLevel] = useState(save.reached);
+  const [level, setLevel] = useState(save.at || save.reached);
+  const [banner, setBanner] = useState(0);
+  /** The stage you stopped at starts with what you brought to it. */
+  const fresh = (n: number) => newRun(n, n === save.at ? save.kit : undefined);
   const [phase, setPhase] = useState<Phase>('ready');
-  const [hud, setHud] = useState({ score: 0, lives: 3, coins: 0, level: save.reached, boss: 0, fx: '' });
-  const run = useRef<Run>(newRun(level));
+  const [hud, setHud] = useState({ score: 0, lives: 3, coins: 0, level, wall: '', boss: 0, fx: '' });
+  const run = useRef<Run>(null as unknown as Run);
+  if (!run.current) run.current = fresh(level);
+  const air = useRef({ mix: 1, from: WORLDS[0] });
   const phaseRef = useRef<Phase>('ready');
   phaseRef.current = phase;
   const sparks = useRef(new Sparks()), keys = useRef(new Set<string>()), aim = useRef([0.5, 1]);
@@ -68,12 +77,26 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
   }, [phase, level]);
   useEffect(() => () => soundFx.music(), []);
 
-  const start = useCallback((n: number, keep?: Run) => {
-    run.current = newRun(n, keep);
-    setLevel(n);
+  const start = () => {
+    run.current = fresh(level);
     setPhase('play');
     soundFx.playMatch();
-  }, []);
+  };
+
+  /** The next table rises through the neon frames while the paddle keeps moving. */
+  function goOn(s: Run) {
+    const n = Math.min(BREAK_LAST, s.level + 1), { score, lives, coins } = s, next = newRun(n, s);
+    Object.assign(next, { x: s.x, tx: s.tx, W: s.W, L: s.L, falling: s.falling, fx: s.fx, run: s.run, lives, flash: 1, shake: 1, wait: 3.2 });
+    air.current = { mix: 0, from: worldOf(s.level) };
+    run.current = next;
+    setSave((p) => ({
+      ...p, reached: Math.max(p.reached, n), best: Math.max(p.best, score),
+      ...(n > (p.at || 0) || (n === p.at && score > (p.kit?.score || 0)) ? { at: n, kit: { score, lives, coins } } : null),
+    }));
+    setLevel(n);
+    setBanner((b) => b + 1);
+    soundFx.tune([392, 523, 659, 784, 1047, 1319], 0.075, 'bell', 0.2);
+  }
 
   const say = (s: Run, text: string, x: number, z: number, color = '#fff', size = 1.3) => s.words.push({ text, x, z, t: 0, color, size });
   const on = (s: Run, f: Fx) => (s.fx[f] || 0) > 0;
@@ -212,7 +235,7 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
       b.z = -L / 2 + 1.7 + b.r * ch;
       b.hit -= dt;
     }
-    const ready = s.t > 1.15;
+    const ready = s.t - s.born > 1.15;
     if (s.balls.some((b) => b.hold !== null) && ready && (s.wait += dt) > 5) launch(s);
 
     // Boss: a saucer that throws its own surprises
@@ -362,23 +385,28 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
     }
     s.falling = s.falling.filter((f) => f.z < L / 2 + 2);
 
-    if (!s.end && !s.boss && !s.bricks.some((b) => b.k !== STEEL)) {
+    if (!s.end && !s.boss && s.wall < wallsOf(s.level) && !s.bricks.some((b) => b.k !== STEEL)) {
+      // The next wall of the same stage drops in and the ball never stops
+      s.bricks.forEach((b) => smash(s, b, true));
+      s.fuse = [];
+      s.bricks = buildBricks(s.level, s.wall++);
+      s.born = s.t;
+      s.score += 50;
+      say(s, ar ? `حيط ${s.wall} من ${wallsOf(s.level)}` : `WALL ${s.wall} OF ${wallsOf(s.level)}`, 0, s.L * 0.12, '#7fe9ff', wide ? 2.4 : 1.6);
+      soundFx.tune([523, 659, 784], 0.07, 'marimba', 0.2);
+    } else if (!s.end && !s.boss && !s.bricks.some((b) => b.k !== STEEL)) {
       s.end = 1.7;
       s.score += 100;
       s.flash = 1;
       s.shake = 1.6;
       s.balls.forEach((b) => sparks.current.burst(b.x, 0.5, b.z, 50, 16, 0.8, GOLD, 1.1));
       s.bricks.forEach((b) => smash(s, b, true));
-      say(s, ar ? `خلصت المرحلة ${s.level}!` : `LEVEL ${s.level} CLEAR!`, 0, -1, '#ffe27a', wide ? 3.2 : 2);
+      s.balls = [];
       soundFx.playExplosion();
       soundFx.playLineClear();
       recordGameStats('breakout', s.score, true);
-      setSave((p) => ({ ...p, best: Math.max(p.best, s.score), reached: Math.min(BREAK_LAST, Math.max(p.reached, s.level + 1)) }));
     } else if (s.end) {
-      if ((s.end -= dt) <= 0) {
-        if (s.level % 10 === 0) setPhase('won');
-        else start(Math.min(BREAK_LAST, s.level + 1), s);
-      }
+      if ((s.end -= dt) <= 0) return goOn(s);
     } else if (!s.balls.length && s.lives > 0) lose(s);
   }
 
@@ -406,7 +434,8 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
   if (import.meta.env.VITE_TEST) (window as any).__brick = { run, step, take, GIFTS, start, setPhase };
 
   const { ref, pen, ok } = useStage((g, dt) => {
-    const s = run.current, wide = g.aspect >= 1, W = wide ? 37 : 20, L = wide ? 21.5 : Math.max(26, Math.min(36, Math.round(18.5 / g.aspect)));
+    let s = run.current;
+    const wide = g.aspect >= 1, W = wide ? 37 : 20, L = wide ? 21.5 : Math.max(26, Math.min(36, Math.round(18.5 / g.aspect)));
     if (s.W !== W || s.L !== L) {
       // The phone was turned: the same game goes on in the new shape
       const kx = W / (s.W || W), kz = L / (s.L || L);
@@ -420,8 +449,10 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
       s.L = L;
     }
     const playing = phaseRef.current === 'play';
-    if (playing) step(s, dt);
-    else if (phaseRef.current !== 'pause') {
+    if (playing) {
+      step(s, dt);
+      s = run.current;
+    } else if (phaseRef.current !== 'pause') {
       s.t = phaseRef.current === 'ready' ? Math.min(3, s.t + dt) : s.t;
       const cw = (W - 0.8) / 12;
       for (const b of s.bricks) {
@@ -437,11 +468,12 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
     s.shake *= Math.exp(-5 * dt);
     s.flash = Math.max(0, s.flash - dt * 1.8);
 
-    const w = WORLDS[Math.floor((s.level - 1) / 10) % WORLDS.length], gold = on(s, 'gold'), accent = gold ? GOLD : w.prop[3], pz = home(s);
+    const w = worldOf(s.level), o = air.current, gold = on(s, 'gold'), accent = gold ? GOLD : w.prop[3], pz = home(s);
+    o.mix = Math.min(1, o.mix + dt * 0.7);
     const corner: Vec3[] = [-1, 1].flatMap((x) => [-1, 1].flatMap((z) => [0, 1.3].map((y) => [x * (W / 2 + 0.9), y, z * (L / 2 + 0.5)] as Vec3)));
     const [eye, at] = g.frame(corner, [0, 1, wide ? 0.55 : 0.3], 0.8, wide ? [0.02, 0.02, 0.02] : [0.01, 0.055, 0.01]);
     const q = () => (Math.random() - 0.5) * s.shake * 0.7;
-    g.begin([eye[0] + q(), eye[1] + q(), eye[2] + q()], at, 0.8, { ...w.look, sun: [-0.42, 1, 0.3], light: [1.25, 1.2, 1.1], far: 190, shadow: [0, 0, 0, Math.hypot(W, L) / 2 + 2] });
+    g.begin([eye[0] + q(), eye[1] + q(), eye[2] + q()], at, 0.8, { ...mixLook(o.from.look, w.look, o.mix), sun: [-0.42, 1, 0.3], light: [1.25, 1.2, 1.1], far: 190, shadow: [0, 0, 0, Math.hypot(W, L) / 2 + 2] });
     g.land({ ...w.land, y: -24, seed: s.level * 7 }, s.run, 95);
 
     // The table
@@ -457,7 +489,7 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
 
     const bw = (W - 0.8) / 12 - 0.14, bh = (wide ? 1.2 : 1.25) - 0.14;
     for (const b of s.bricks) {
-      const t = Math.min(1, Math.max(0, (s.t - b.r * 0.06 - Math.abs(b.c - 5.5) * 0.045) * 2.6)), y = (1 - t) * (1 - t) * 16 + 0.5 + Math.max(0, b.hit) * 2;
+      const t = Math.min(1, Math.max(0, (s.t - s.born - b.r * 0.06 - Math.abs(b.c - 5.5) * 0.045) * 2.6)), y = (1 - t) * (1 - t) * 16 + 0.5 + Math.max(0, b.hit) * 2;
       if (!t) continue;
       const flash = b.hit > 0 ? 0.7 : 0;
       if (b.k === TNT) {
@@ -511,6 +543,10 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
       g.glow(b.x, 0.6, b.z, 0.9, CYAN, 0.6);
     }
     for (const f of s.falling) drawGift(g, f);
+    if (s.end) {
+      drawPortal(g, 0.5, 0, W * 0.96, L * 0.96, true);
+      g.say(ar ? `المرحلة ${s.level + 1}` : `Stage ${s.level + 1}`, 0, 1, 0, wide ? 3.2 : 2.2, '#fff');
+    }
     sparks.current.draw(g, dt, 14);
     if (s.flash) g.glow(0, 2, 0, W * 0.8, GOLD, s.flash * 0.55);
     g.end(0.13);
@@ -521,7 +557,7 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
     aim.current = [x0, x1 - x0];
 
     const fx = GIFTS.filter((x) => x.time && on(s, x.id as Fx)).map((x) => `${x.good ? '+' : '-'}${x.sign} ${Math.ceil(s.fx[x.id as Fx]!)}`).join('|');
-    const next = { score: s.score, lives: s.lives, coins: s.coins, level: s.level, boss: s.boss ? Math.max(1, Math.round((s.boss.hp / s.boss.max) * 100)) : 0, fx };
+    const next = { score: s.score, lives: s.lives, coins: s.coins, level: s.level, wall: wallsOf(s.level) > 1 ? `${s.wall}/${wallsOf(s.level)}` : '', boss: s.boss ? Math.max(1, Math.round((s.boss.hp / s.boss.max) * 100)) : 0, fx };
     setHud((h) => ((Object.keys(next) as (keyof typeof next)[]).every((x) => h[x] === next[x]) ? h : next));
   });
 
@@ -555,7 +591,7 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const x = ((e.clientX - box.left) / box.width - aim.current[0]) / aim.current[1];
     s.tx = on(s, 'dizzy') ? -x : x;
   };
-  const world = WORLDS[Math.floor((level - 1) / 10) % WORLDS.length];
+  const world = worldOf(level);
 
   return (
     <div className="pp-fill select-none" dir={ar ? 'rtl' : 'ltr'}>
@@ -583,7 +619,7 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
               <div className="flex items-center gap-1 mt-1.5 font-num font-bold text-sm">
                 {Array.from({ length: Math.max(0, hud.lives) }, (_, i) => <Heart key={i} className="w-4 h-4 fill-current text-rose-400" />)}
                 <Coins className="w-4 h-4 text-amber-300 ml-2" />{hud.coins}
-                <span className="ml-2 opacity-80">{ar ? 'مرحلة' : 'Level'} {hud.level}</span>
+                <span className="ml-2 opacity-80">{ar ? 'مرحلة' : 'Level'} {hud.level}{hud.wall && <> · 🧱 {hud.wall}</>}</span>
               </div>
             </div>
             {hud.boss > 0 && <div className="flex-1 mt-2 h-3 rounded-full bg-black/50 overflow-hidden border border-white/25"><div className="h-full bg-red-500" style={{ width: `${hud.boss}%` }} /></div>}
@@ -593,34 +629,24 @@ export const BreakoutGame: React.FC<{ lang: Language }> = ({ lang }) => {
           </div>
         )}
 
+        <StageBanner n={banner} title={ar ? `المرحلة ${level}` : `Stage ${level}`} sub={ar ? world.ar : world.en} />
         {(phase === 'ready' || phase === 'pause' || phase === 'over') && ok && (
           <div className="absolute inset-0 flex flex-col items-center justify-end gap-3 p-5 sm:pb-10 text-white text-center cursor-default" style={{ background: 'linear-gradient(transparent 15%, #000d 75%)' }} onPointerDown={(e) => e.stopPropagation()}>
             <h3 className="text-3xl sm:text-5xl font-extrabold">{phase === 'over' ? (ar ? 'خلصت الأرواح!' : 'Out of lives!') : ar ? 'محطم الطوب' : 'Breakout'}</h3>
             {phase === 'over' && <div className="font-num text-2xl font-bold">{hud.score}<span className="opacity-60 text-sm"> · {ar ? 'أحسن' : 'best'} {save.best}</span></div>}
             {phase !== 'pause' && (
               <>
-                <LevelPicker level={level} reached={save.reached} last={BREAK_LAST} onPick={(n) => { run.current = newRun(n); setLevel(n); }} label={ar ? world.ar : world.en} />
+                <LevelPicker level={level} reached={save.reached} last={BREAK_LAST} onPick={(n) => { run.current = fresh(n); setLevel(n); }} label={ar ? world.ar : world.en} />
                 {phase === 'ready' && <p className="text-sm opacity-90 max-w-md">{ar ? 'الأخضر والذهبي بيربّحك، والأسود أبو الأشواك بيخسّرك فابعد عنه.' : 'Green and gold gifts help you. Stay away from the black ones with spikes.'}</p>}
               </>
             )}
-            <button type="button" data-start className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start(level))}>
+            <button type="button" data-start className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start())}>
               {phase === 'over' ? <RotateCcw className="w-5 h-5" /> : <Play className="w-5 h-5" />}
               {phase === 'pause' ? (ar ? 'كمّل' : 'Resume') : phase === 'over' ? (ar ? 'مرة ثانية' : 'Try again') : ar ? 'يلا نلعب' : 'Play'}
             </button>
           </div>
         )}
       </div>
-
-      {phase === 'won' && (
-        <VictoryOverlay
-          gameId="breakout"
-          headline={ar ? 'خلصت من الوحش!' : 'BOSS DOWN!'}
-          score={hud.score}
-          subline={`${ar ? 'مرحلة' : 'Level'} ${hud.level} / ${BREAK_LAST}`}
-          onReplay={() => start(Math.min(BREAK_LAST, level + 1), run.current)}
-          replayLabel={ar ? 'المرحلة الجاية' : 'Next level'}
-        />
-      )}
     </div>
   );
 };
