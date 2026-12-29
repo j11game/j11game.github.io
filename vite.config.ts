@@ -34,6 +34,8 @@ function offline(): Plugin {
         .replace('__F__', JSON.stringify(['', ...files]));
       fs.writeFileSync(path.join(dist, 'sw.js'), sw);
       fs.writeFileSync(path.join(dist, 'v.json'), JSON.stringify({ v: VERSION }));
+      // Phones still on version 2 look for updates in this file. Without it their update button finds nothing.
+      fs.writeFileSync(path.join(dist, 'version.json'), JSON.stringify({ v: VERSION }));
     },
   };
 }
