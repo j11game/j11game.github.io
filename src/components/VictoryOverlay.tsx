@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Globe, Plane, RotateCcw, Trophy } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { requestExitToLobby } from '../utils/storage';
+import { requestExitToLobby, sandbox } from '../utils/storage';
 import { rivalText } from '../utils/leaderboardCodec';
 import { getMyGameGlobalRank, openGlobalLeaderboard, useGlobalRank } from '../utils/globalRank';
 import { PlayerNameForm } from './PlayerNameForm';
@@ -264,6 +264,8 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
     };
   }, [vibe]);
 
+  // A demo ends with its own card
+  if (sandbox.play?.demo) return null;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"

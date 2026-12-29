@@ -8,8 +8,11 @@ import { seeded } from '../engine/seeded';
 
 const STORAGE_PREFIX = 'retro_arcade_80s_';
 
-/** While this is set, that game plays apart from the player's own progress: a match against a friend. */
-export const sandbox: { play: null | { game: string; seed: number; start: unknown; done: (score: number, win: boolean) => void } } = { play: null };
+/**
+ * While this is set, that game plays apart from the player's own progress: a match against a friend, or a demo.
+ * `eye` is what the hand of the demo looks at: where the ball, the best door or the next enemy is on the picture.
+ */
+export const sandbox: { play: null | { game: string; seed: number; start: unknown; done: (score: number, win: boolean) => void; demo?: boolean; eye?: number[] } } = { play: null };
 const luck = Math.random;
 
 export function saveGameState<T>(gameKey: string, state: T): void {
@@ -43,6 +46,7 @@ export function loadGameState<T>(gameKey: string): T | null {
 }
 
 export function clearGameState(gameKey: string): void {
+  if (sandbox.play?.game === gameKey) return;
   try {
     localStorage.removeItem(`${STORAGE_PREFIX}state_${gameKey}`);
     localStorage.removeItem(`${STORAGE_PREFIX}last_saved_${gameKey}`);

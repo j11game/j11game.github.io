@@ -5,7 +5,7 @@ import { soundFx } from '../utils/audio';
 import { sharp } from '../engine/sharp';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
-import { loadGameState, saveGameState, recordGameStats } from '../utils/storage';
+import { loadGameState, saveGameState, recordGameStats, sandbox } from '../utils/storage';
 
 interface Slab {
   x: number;
@@ -306,6 +306,7 @@ export const StackTowerGame: React.FC<Props> = ({ lang }) => {
           e.active[key] = -5.2;
           e.dir = 1;
         }
+        if (sandbox.play) sandbox.play.eye = [e.active[key] - e.stack[e.stack.length - 1][key]];
       }
 
       // Smooth camera lift

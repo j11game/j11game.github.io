@@ -8,7 +8,7 @@ import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade
 import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
-import { ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2, Wifi, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
+import { Hand, ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2, Wifi, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import { Fit, useFullScreen, useWide } from './components/Theater';
 import { btManager } from './utils/bluetooth';
 import { DUELS, Duel } from './components/Duel';
@@ -22,6 +22,7 @@ import { initGlobalRankSync } from './utils/globalRank';
 if (import.meta.env.VITE_TEST) Object.assign(window, { __bt: btManager, __file: buildFlightFile });
 
 // Lazy-load heavy offline sharing, P2P & Global Leaderboard modals only when opened
+const Demo = lazy(() => import('./components/Demo'));
 const BluetoothConnector = lazy(() =>
   import('./components/BluetoothConnector').then((m) => ({ default: m.BluetoothConnector }))
 );
@@ -92,6 +93,8 @@ export default function App() {
   const [soundEnabled, setSoundEnabled] = useState<boolean>(soundFx.enabled);
   const [showControlsModal, setShowControlsModal] = useState<boolean>(false);
   const [previewGameId, setPreviewGameId] = useState<ArcadeGameId | null>(null);
+  /** The hand shows how the open game is played */
+  const [demo, setDemo] = useState(false);
   const [showP2PModal, setShowP2PModal] = useState<boolean>(false);
   const [pendingInviteCode, setPendingInviteCode] = useState<string | null>(null);
   const [showOfflineModal, setShowOfflineModal] = useState<boolean>(false);
@@ -237,6 +240,7 @@ export default function App() {
   };
 
   const handleSelectGame = (gameId: ArcadeGameId) => {
+    setDemo(false);
     localStorage.setItem('retro_arcade_last_active_game', gameId);
     if (isReplaced()) {
       window.location.reload();
@@ -251,6 +255,7 @@ export default function App() {
   if (import.meta.env.VITE_TEST) (window as any).__open = handleSelectGame;
 
   const handleBackToLobby = () => {
+    setDemo(false);
     setActiveGame(null);
     localStorage.removeItem('retro_arcade_last_active_game');
     showToast(ar ? 'تم حفظ التقدم تلقائياً' : 'Progress auto-saved');
@@ -280,6 +285,44 @@ export default function App() {
   const fills = activeGame !== null && FILLS.has(activeGame);
 
   const currentGameMeta = ARCADE_GAMES.find((g) => g.id === activeGame);
+  const stage = () => (
+    <div className={`flex-1 flex flex-col justify-center items-center ${full ? '' : 'arcade-mother-board rounded-3xl'} ${theater ? `min-h-0 overflow-hidden ${fills ? '' : 'p-3'}` : fills ? 'p-1' : 'p-2.5 sm:p-5 overflow-x-auto'}`}>
+      <Fit on={theater && !fills}>
+      <Suspense
+        fallback={
+          <div data-wait className="py-20 text-xs text-center arcade-muted font-semibold">
+            {ar ? 'جاري التحميل...' : 'Loading...'}
+          </div>
+        }
+      >
+        {activeGame === 'stack' && <StackTowerGame lang={lang} />}
+        {activeGame === 'game2048' && <Game2048 lang={lang} />}
+        {activeGame === 'air_hockey' && <AirHockeyGame lang={lang} />}
+        {activeGame === 'breakout' && <BreakoutGame lang={lang} />}
+        {activeGame === 'sudoku' && <SudokuGame lang={lang} />}
+        {activeGame === 'flow' && <FlowConnectGame lang={lang} />}
+        {activeGame === 'checkers' && <CheckersGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+        {activeGame === 'connect4' && <Connect4Game lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+        {activeGame === 'xo' && <TicTacToeGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+        {activeGame === 'solitaire' && <SolitaireGame lang={lang} />}
+        {activeGame === 'chess' && <ChessGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+        {activeGame === 'hearts' && <HeartsGame lang={lang} />}
+        {activeGame === 'uno' && <UnoGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+        {activeGame === 'tetris' && <TetrisGame lang={lang} />}
+        {activeGame === 'plane_shooter' && <PlaneShooterGame lang={lang} />}
+        {activeGame === 'memory' && <MemoryGame lang={lang} />}
+        {activeGame === 'snake' && <SnakeGame lang={lang} />}
+        {activeGame === 'minesweeper' && <MinesweeperGame lang={lang} />}
+        {activeGame === 'crowd_rush' && <CrowdRushGame lang={lang} />}
+        {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
+        {activeGame === 'basra' && <BasraGame lang={lang} />}
+        {activeGame === 'tripeaks' && <TriPeaksGame lang={lang} />}
+        {activeGame === 'ludo' && <LudoGame lang={lang} />}
+        {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
+      </Suspense>
+      </Fit>
+    </div>
+  );
 
   return (
     <div
@@ -407,44 +450,11 @@ export default function App() {
               </div>
             </div>}
 
-            <Duel key={activeGame} game={activeGame} on={link.connected && activeGame in DUELS} lang={lang}>{() => (
-            <div className={`flex-1 flex flex-col justify-center items-center ${full ? '' : 'arcade-mother-board rounded-3xl'} ${theater ? `min-h-0 overflow-hidden ${fills ? '' : 'p-3'}` : fills ? 'p-1' : 'p-2.5 sm:p-5 overflow-x-auto'}`}>
-              <Fit on={theater && !fills}>
-              <Suspense
-                fallback={
-                  <div data-wait className="py-20 text-xs text-center arcade-muted font-semibold">
-                    {ar ? 'جاري التحميل...' : 'Loading...'}
-                  </div>
-                }
-              >
-                {activeGame === 'stack' && <StackTowerGame lang={lang} />}
-                {activeGame === 'game2048' && <Game2048 lang={lang} />}
-                {activeGame === 'air_hockey' && <AirHockeyGame lang={lang} />}
-                {activeGame === 'breakout' && <BreakoutGame lang={lang} />}
-                {activeGame === 'sudoku' && <SudokuGame lang={lang} />}
-                {activeGame === 'flow' && <FlowConnectGame lang={lang} />}
-                {activeGame === 'checkers' && <CheckersGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
-                {activeGame === 'connect4' && <Connect4Game lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
-                {activeGame === 'xo' && <TicTacToeGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
-                {activeGame === 'solitaire' && <SolitaireGame lang={lang} />}
-                {activeGame === 'chess' && <ChessGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
-                {activeGame === 'hearts' && <HeartsGame lang={lang} />}
-                {activeGame === 'uno' && <UnoGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
-                {activeGame === 'tetris' && <TetrisGame lang={lang} />}
-                {activeGame === 'plane_shooter' && <PlaneShooterGame lang={lang} />}
-                {activeGame === 'memory' && <MemoryGame lang={lang} />}
-                {activeGame === 'snake' && <SnakeGame lang={lang} />}
-                {activeGame === 'minesweeper' && <MinesweeperGame lang={lang} />}
-                {activeGame === 'crowd_rush' && <CrowdRushGame lang={lang} />}
-                {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
-                {activeGame === 'basra' && <BasraGame lang={lang} />}
-                {activeGame === 'tripeaks' && <TriPeaksGame lang={lang} />}
-                {activeGame === 'ludo' && <LudoGame lang={lang} />}
-                {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
-              </Suspense>
-              </Fit>
-            </div>
-            )}</Duel>
+            {demo && !link.connected ? (
+              <Suspense fallback={null}><Demo key={activeGame} game={activeGame} ar={ar} onPlay={() => setDemo(false)}>{stage}</Demo></Suspense>
+            ) : (
+              <Duel key={activeGame} game={activeGame} on={link.connected && activeGame in DUELS} lang={lang}>{stage}</Duel>
+            )}
           </div>
         )}
       </main>
@@ -596,6 +606,22 @@ export default function App() {
                 </div>
               </div>
 
+              {!link.connected && (
+                <button
+                  type="button"
+                  data-show
+                  onClick={() => {
+                    closeGuide();
+                    localStorage.setItem('retro_arcade_last_active_game', guideGame.id);
+                    setActiveGame(guideGame.id);
+                    setDemo(true);
+                  }}
+                  className="arcade-btn w-full py-3 rounded-2xl flex items-center justify-center gap-2 text-sm font-black cursor-pointer"
+                >
+                  <Hand className="w-5 h-5 arcade-accent" />
+                  <span>{ar ? 'فرجيني كيف بتنلعب' : 'Show me how to play'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

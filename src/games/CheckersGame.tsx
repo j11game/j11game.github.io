@@ -172,6 +172,11 @@ export const CheckersGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     setSelected(null);
   }, []);
 
+  // The piece that has to jump again is already in the hand
+  useEffect(() => {
+    if (mustContinueFrom && !(state.mode === 'cpu' && state.turn === 2)) setSelected(mustContinueFrom);
+  }, [mustContinueFrom]);
+
   // Offline P2P sync
   useEffect(() => {
     return btManager.listen('checkers', (msg) => {
