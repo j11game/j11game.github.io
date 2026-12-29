@@ -282,7 +282,9 @@ body.theme-terracotta {
   overflow: hidden;
 }
 :is([data-duel], [data-demo]) ~ * .pp-fill { height: max(400px, calc(100dvh - 12rem)); }
+/* One frame inside another with round corners costs a quarter of the pictures per second: a big game has none */
 .theater .pp-fill.pp-fill {
+  border-radius: 0;
   max-width: none;
   height: 100%;
 }
@@ -381,6 +383,12 @@ body.theme-terracotta {
 }
 
 /* A new stage begins while the game goes on */
+/* A piece travels from its old square to the new one, and what it takes waits for it */
+.pp-slide { animation: pp-slide var(--ms) cubic-bezier(0.45, 0.05, 0.3, 1) both; }
+@keyframes pp-slide { from { translate: var(--dx) var(--dy); } }
+.pp-gone { animation: pp-gone var(--ms) both; }
+@keyframes pp-gone { from, 92% { opacity: 1; } to { opacity: 0; } }
+
 .pp-stage {
   position: absolute;
   inset-inline: 0;
