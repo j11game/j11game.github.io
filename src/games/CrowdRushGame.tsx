@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Play, RotateCcw, Trophy, Zap, Shield, Skull } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { recordGameStats, loadGameState, saveGameState } from '../utils/storage';
+import { recordGameStats, loadGameState, saveGameState, requestExitToLobby } from '../utils/storage';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 
 interface GateEntity {
@@ -102,6 +102,10 @@ interface BossState {
 interface SavedCrowdMeta {
   bestStage: number;
   bestScore: number;
+  /** Stage the player will resume on next visit (saved after every clear / defeat) */
+  resumeStage?: number;
+  /** Accumulated run score carried into resumeStage */
+  resumeScore?: number;
 }
 
 interface WeaponTierStyle {
@@ -174,11 +178,13 @@ export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
     return saved && saved.bestStage >= 1 ? saved : { bestStage: 1, bestScore: 0 };
   });
 
-  const [stage, setStage] = useState(1);
+  // Resume exactly where the player left off (stage + run score), even after visiting other games
+  const [stage, setStage] = useState(() => Math.max(1, Math.floor(meta.resumeStage || 1)));
+  const resumeScoreInit = stage > 1 ? Math.max(0, Math.floor(meta.resumeScore || 0)) : 0;
   const [phase, setPhase] = useState<'ready' | 'playing' | 'won' | 'lost'>('ready');
   const [hudSquad, setHudSquad] = useState(4);
   const [hudGun, setHudGun] = useState(1);
-  const [hudScore, setHudScore] = useState(0);
+  const [hudScore, setHudScore] = useState(resumeScoreInit);
   const [hudProg, setHudProg] = useState(0);
   const [hudBoss, setHudBoss] = useState<{ hp: number; maxHp: number } | null>(null);
 
@@ -188,7 +194,7 @@ export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
     stage: 1,
     squad: 4,
     gunTier: 1,
-    score: 0,
+    score: resumeScoreInit,
     playerX: 0,
     targetX: 0,
     dist: 0,
@@ -427,9 +433,11 @@ export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
 
   const persistBest = useCallback((nextStage: number, nextScore: number, won: boolean) => {
     setMeta((prev) => {
-      const updated = {
+      const updated: SavedCrowdMeta = {
         bestStage: Math.max(prev.bestStage, nextStage),
         bestScore: Math.max(prev.bestScore, nextScore),
+        resumeStage: nextStage,
+        resumeScore: nextScore,
       };
       saveGameState('crowd_rush', updated);
       return updated;
@@ -1523,8 +1531,32 @@ export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
               className="arcade-btn-primary px-9 py-3.5 rounded-2xl text-base font-black flex items-center gap-2 shadow-2xl active:scale-95 transition-transform"
             >
               <Play className="w-5 h-5 fill-current" />
-              <span>{ar ? 'ابدأ الجري!' : 'PLAY'}</span>
+              <span>
+                {stage > 1
+                  ? ar
+                    ? `كمّل المرحلة ${stage}`
+                    : `Continue Stage ${stage}`
+                  : ar
+                    ? 'ابدأ الجري!'
+                    : 'PLAY'}
+              </span>
             </button>
+            {stage > 1 && (
+              <div className="flex flex-col items-center gap-1.5">
+                <span className="text-[11px] font-black text-emerald-300">
+                  {ar
+                    ? `💾 تقدمك محفوظ · النقاط ${hudScore || resumeScoreInit}`
+                    : `💾 Progress saved · Score ${hudScore || resumeScoreInit}`}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => startStage(1)}
+                  className="text-[11px] font-bold text-white/70 underline underline-offset-2 cursor-pointer"
+                >
+                  {ar ? 'ابدأ من المرحلة 1' : 'Restart from Stage 1'}
+                </button>
+              </div>
+            )}
             <p className="text-[11px] text-white/80 font-bold">
               {ar ? `أعلى مرحلة: ${meta.bestStage} · اسحب يميناً ويساراً للتحكم` : `Best Stage: ${meta.bestStage} · Drag left & right`}
             </p>
@@ -1547,6 +1579,13 @@ export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
               >
                 {ar ? 'إعادة المحاولة' : 'Try Again'}
               </button>
+              <button
+                type="button"
+                onClick={requestExitToLobby}
+                className="arcade-btn w-full py-2.5 rounded-2xl text-xs font-extrabold"
+              >
+                {ar ? `💾 احفظ المرحلة ${stage} وارجع للقائمة` : `💾 Save Stage ${stage} & Exit`}
+              </button>
             </div>
           </div>
         )}
@@ -1561,6 +1600,12 @@ export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
           score={hudScore}
           onReplay={() => startStage(stage + 1)}
           replayLabel={ar ? `المرحلة ${stage + 1} ←` : `Stage ${stage + 1} →`}
+          secondaryAction={{
+            label: ar
+              ? `💾 احفظ (المرحلة ${stage + 1} جاهزة) وارجع للقائمة`
+              : `💾 Save (Stage ${stage + 1} ready) & Exit`,
+            onClick: requestExitToLobby,
+          }}
         />
       )}
     </div>
