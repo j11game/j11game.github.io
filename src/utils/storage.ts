@@ -77,3 +77,9 @@ export function recordGameStats(gameKey: string, score: number = 0, isWin: boole
     console.warn('Failed to record stats:', err);
   }
 }
+
+/** Ask the shell (App) to return to the lobby from inside any game (e.g. "Save & Exit" buttons). */
+export function requestExitToLobby(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('pocketplay:exit-to-lobby'));
+}

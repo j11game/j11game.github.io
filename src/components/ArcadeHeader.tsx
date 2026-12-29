@@ -117,6 +117,18 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
             <span className="font-num">
               {overallRank.rankInfo ? `#${overallRank.rankInfo.rank}` : ar ? 'عالمي' : 'Rank'}
             </span>
+            {rankState.profile.namedByUser ? (
+              <span className="hidden sm:inline max-w-[90px] truncate" dir="auto" style={{ color: 'var(--arcade-text)' }}>
+                {rankState.profile.name}
+              </span>
+            ) : (
+              <span
+                className="px-1.5 py-0.5 rounded-lg text-[10px] font-black animate-pulse"
+                style={{ backgroundColor: 'var(--arcade-warn)', color: '#140f05' }}
+              >
+                {ar ? '✏️ اسمك' : '✏️ Name'}
+              </span>
+            )}
             {rankState.pendingCount > 0 && (
               <span
                 className="w-2 h-2 rounded-full absolute -top-0.5 -right-0.5 bg-amber-400"

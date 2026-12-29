@@ -18,10 +18,13 @@ import {
   Bookmark,
   Plane,
   Share2,
+  Pencil,
 } from 'lucide-react';
 import { GameArtTile } from './GameArtTile';
 import { useOfflineReadiness } from '../hooks/useOfflineReadiness';
 import { getMyOverallPlanetRank, useGlobalRank } from '../utils/globalRank';
+import { countryToFlag } from '../utils/leaderboardCodec';
+import { PlayerNameForm } from './PlayerNameForm';
 
 interface ArcadeLobbyProps {
   onSelectGame: (gameId: ArcadeGameId) => void;
@@ -55,6 +58,7 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
   const [activeCategory, setActiveCategory] = useState<GameCategory>('all');
   const [savedGames, setSavedGames] = useState<Record<string, boolean>>({});
   const [confirmClear, setConfirmClear] = useState(false);
+  const [editingName, setEditingName] = useState(false);
   const [slideIdx, setSlideIdx] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
@@ -120,6 +124,50 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
       className="max-w-6xl mx-auto w-full flex-1 flex flex-col justify-between gap-3 sm:gap-4 px-1 sm:px-3 py-1"
       dir="ltr"
     >
+      {/* Player identity: the obvious place to type your name for the Global Planet Leaderboard */}
+      {(!rankState.profile.namedByUser || editingName) && (
+        <div
+          className="relative rounded-3xl p-3 sm:p-4 border-2 overflow-hidden"
+          style={{
+            borderColor: 'var(--arcade-warn)',
+            background:
+              'linear-gradient(135deg, color-mix(in srgb, var(--arcade-warn) 16%, var(--arcade-surface-alt)) 0%, var(--arcade-surface) 100%)',
+            boxShadow: '0 0 28px color-mix(in srgb, var(--arcade-warn) 22%, transparent)',
+          }}
+          dir={ar ? 'rtl' : 'ltr'}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+            <div className="sm:w-56 shrink-0">
+              <div className="text-sm sm:text-base font-black flex items-center gap-1.5">
+                <span className="text-xl">{editingName ? '✏️' : '👋'}</span>
+                <span>
+                  {editingName
+                    ? ar
+                      ? 'عدّل اسمك وعلمك'
+                      : 'Edit your name & flag'
+                    : ar
+                      ? 'أهلاً يا بطل! شو اسمك؟'
+                      : 'Hey champ! What’s your name?'}
+                </span>
+              </div>
+              <div className="text-[11px] arcade-muted font-semibold mt-0.5">
+                {ar
+                  ? 'اسمك رح يظهر بترتيب أبطال الكوكب 🌍 بكل الألعاب — بدون حساب ولا كلمة سر.'
+                  : 'Shown on the Global Planet Leaderboard 🌍 for every game — no account, no password.'}
+              </div>
+            </div>
+            <div className="flex-1 min-w-0">
+              <PlayerNameForm
+                ar={ar}
+                accent="var(--arcade-warn)"
+                onSaved={() => setEditingName(false)}
+                onCancel={rankState.profile.namedByUser ? () => setEditingName(false) : undefined}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Top Showcase Carousel — playful, zero-scroll, icon-universal */}
       <div
         className="arcade-mother-board relative rounded-3xl p-3 sm:p-5 overflow-hidden select-none"
@@ -173,6 +221,24 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
                 <span className="w-2 h-2 rounded-full absolute -top-0.5 -right-0.5 bg-amber-400" />
               )}
             </button>
+            {rankState.profile.namedByUser && !editingName && (
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playBeep(600, 0.04, 'triangle');
+                  setEditingName(true);
+                }}
+                className="arcade-btn px-2.5 py-1 rounded-xl flex items-center gap-1.5 text-[11px] font-black cursor-pointer active:scale-95 transition-transform max-w-[150px]"
+                title={ar ? 'تعديل الاسم والعلم' : 'Edit name & flag'}
+                aria-label={ar ? 'تعديل الاسم' : 'Edit name'}
+              >
+                <span className="text-sm leading-none">
+                  {countryToFlag(rankState.profile.country === 'AUTO' ? 'UN' : rankState.profile.country)}
+                </span>
+                <span className="truncate" dir="auto">{rankState.profile.name}</span>
+                <Pencil className="w-3 h-3 opacity-60 shrink-0" />
+              </button>
+            )}
             {featured.supportsP2P && (
               <button
                 type="button"

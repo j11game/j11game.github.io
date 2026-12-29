@@ -85,6 +85,7 @@ export default function App() {
   const [showOfflineModal, setShowOfflineModal] = useState<boolean>(false);
   const [showLeaderboardModal, setShowLeaderboardModal] = useState<boolean>(false);
   const [leaderboardGameId, setLeaderboardGameId] = useState<ArcadeGameId | null>(null);
+  const backToLobbyRef = useRef<() => void>(() => {});
   const [saveToast, setSaveToast] = useState<string | null>(null);
   const [pendingUpdateVersion, setPendingUpdateVersion] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -187,8 +188,13 @@ export default function App() {
       setLeaderboardGameId(targetId || null);
       setShowLeaderboardModal(true);
     };
+    const onExitToLobby = () => backToLobbyRef.current();
     window.addEventListener('pocketplay:open-rank', onOpenRank);
-    return () => window.removeEventListener('pocketplay:open-rank', onOpenRank);
+    window.addEventListener('pocketplay:exit-to-lobby', onExitToLobby);
+    return () => {
+      window.removeEventListener('pocketplay:open-rank', onOpenRank);
+      window.removeEventListener('pocketplay:exit-to-lobby', onExitToLobby);
+    };
   }, []);
 
   const showToast = (msg: string) => {
@@ -210,6 +216,7 @@ export default function App() {
     localStorage.removeItem('retro_arcade_last_active_game');
     showToast(ar ? 'تم حفظ التقدم تلقائياً' : 'Progress auto-saved');
   };
+  backToLobbyRef.current = handleBackToLobby;
 
   const handleThemeChange = (newTheme: RetroTheme) => {
     setTheme(newTheme);

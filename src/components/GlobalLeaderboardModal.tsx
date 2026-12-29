@@ -4,11 +4,9 @@ import {
   Trophy,
   Globe,
   RefreshCw,
-  Check,
   Plane,
   CloudOff,
   Crown,
-  Sparkles,
   Edit3,
   Cpu,
 } from 'lucide-react';
@@ -24,10 +22,10 @@ import {
   getMyOverallPlanetRank,
   getPlayerId32,
   syncGlobalRankNow,
-  updatePlayerRankProfile,
   useGlobalRank,
 } from '../utils/globalRank';
 import { soundFx } from '../utils/audio';
+import { PlayerNameForm } from './PlayerNameForm';
 
 interface GlobalLeaderboardModalProps {
   lang: Language;
@@ -35,32 +33,6 @@ interface GlobalLeaderboardModalProps {
   onClose: () => void;
 }
 
-const COUNTRY_OPTIONS: Array<{ code: string; labelAr: string; labelEn: string }> = [
-  { code: 'AUTO', labelAr: 'تلقائي 🌍', labelEn: 'Auto 🌍' },
-  { code: 'KW', labelAr: '🇰🇼 الكويت', labelEn: '🇰🇼 Kuwait' },
-  { code: 'SA', labelAr: '🇸🇦 السعودية', labelEn: '🇸🇦 Saudi Arabia' },
-  { code: 'AE', labelAr: '🇦🇪 الإمارات', labelEn: '🇦🇪 UAE' },
-  { code: 'QA', labelAr: '🇶🇦 قطر', labelEn: '🇶🇦 Qatar' },
-  { code: 'BH', labelAr: '🇧🇭 البحرين', labelEn: '🇧🇭 Bahrain' },
-  { code: 'OM', labelAr: '🇴🇲 عُمان', labelEn: '🇴🇲 Oman' },
-  { code: 'EG', labelAr: '🇪🇬 مصر', labelEn: '🇪🇬 Egypt' },
-  { code: 'JO', labelAr: '🇯🇴 الأردن', labelEn: '🇯🇴 Jordan' },
-  { code: 'LB', labelAr: '🇱🇧 لبنان', labelEn: '🇱🇧 Lebanon' },
-  { code: 'SY', labelAr: '🇸🇾 سوريا', labelEn: '🇸🇾 Syria' },
-  { code: 'PS', labelAr: '🇵🇸 فلسطين', labelEn: '🇵🇸 Palestine' },
-  { code: 'IQ', labelAr: '🇮🇶 العراق', labelEn: '🇮🇶 Iraq' },
-  { code: 'YE', labelAr: '🇾🇪 اليمن', labelEn: '🇾🇪 Yemen' },
-  { code: 'MA', labelAr: '🇲🇦 المغرب', labelEn: '🇲🇦 Morocco' },
-  { code: 'DZ', labelAr: '🇩🇿 الجزائر', labelEn: '🇩🇿 Algeria' },
-  { code: 'TN', labelAr: '🇹🇳 تونس', labelEn: '🇹🇳 Tunisia' },
-  { code: 'SD', labelAr: '🇸🇩 السودان', labelEn: '🇸🇩 Sudan' },
-  { code: 'TR', labelAr: '🇹🇷 تركيا', labelEn: '🇹🇷 Turkey' },
-  { code: 'DE', labelAr: '🇩🇪 ألمانيا', labelEn: '🇩🇪 Germany' },
-  { code: 'GB', labelAr: '🇬🇧 بريطانيا', labelEn: '🇬🇧 UK' },
-  { code: 'FR', labelAr: '🇫🇷 فرنسا', labelEn: '🇫🇷 France' },
-  { code: 'US', labelAr: '🇺🇸 أمريكا', labelEn: '🇺🇸 USA' },
-  { code: 'JP', labelAr: '🇯🇵 اليابان', labelEn: '🇯🇵 Japan' },
-];
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return '0 B';
@@ -104,8 +76,6 @@ export const GlobalLeaderboardModal: React.FC<GlobalLeaderboardModalProps> = ({
     initialGameId && gameIdToIndex(initialGameId) >= 0 ? initialGameId : 'overall'
   );
   const [editingProfile, setEditingProfile] = useState<boolean>(() => !rankState.profile.namedByUser);
-  const [nameInput, setNameInput] = useState<string>(rankState.profile.name);
-  const [countryInput, setCountryInput] = useState<string>(rankState.profile.country);
   const [savedFeedback, setSavedFeedback] = useState(false);
 
   const myId32 = getPlayerId32(rankState.profile.pid);
@@ -173,17 +143,6 @@ export const GlobalLeaderboardModal: React.FC<GlobalLeaderboardModalProps> = ({
 
   const activeGameMeta =
     selectedTable === 'overall' ? null : ARCADE_GAMES.find((g) => g.id === selectedTable) || null;
-
-  const handleSaveProfile = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = nameInput.trim();
-    if (!trimmed) return;
-    soundFx.playMatch();
-    updatePlayerRankProfile(trimmed, countryInput);
-    setEditingProfile(false);
-    setSavedFeedback(true);
-    window.setTimeout(() => setSavedFeedback(false), 1800);
-  };
 
   const handleManualSync = async () => {
     soundFx.playBeep(560, 0.04, 'triangle');
@@ -287,61 +246,17 @@ export const GlobalLeaderboardModal: React.FC<GlobalLeaderboardModalProps> = ({
             }}
           >
             {editingProfile ? (
-              <form onSubmit={handleSaveProfile} className="space-y-2">
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span className="flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 arcade-accent" />
-                    {ar ? 'اختر لقبك في التصنيف العالمي (بدون تسجيل حساب):' : 'Choose your global nickname (no account needed):'}
-                  </span>
-                  {rankState.profile.namedByUser && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingProfile(false)}
-                      className="text-[11px] arcade-muted hover:underline cursor-pointer"
-                    >
-                      {ar ? 'إلغاء' : 'Cancel'}
-                    </button>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    type="text"
-                    value={nameInput}
-                    onChange={(e) => setNameInput(e.target.value.slice(0, 14))}
-                    maxLength={14}
-                    placeholder={ar ? 'اسمك أو لقبك...' : 'Your nickname...'}
-                    className="flex-1 min-w-[140px] h-9 px-3 rounded-xl border text-xs font-bold outline-none"
-                    style={{
-                      backgroundColor: 'var(--arcade-surface)',
-                      borderColor: 'var(--arcade-border-strong)',
-                      color: 'var(--arcade-text)',
-                    }}
-                  />
-                  <select
-                    value={countryInput}
-                    onChange={(e) => setCountryInput(e.target.value)}
-                    className="h-9 px-2.5 rounded-xl border text-xs font-bold outline-none cursor-pointer"
-                    style={{
-                      backgroundColor: 'var(--arcade-surface)',
-                      borderColor: 'var(--arcade-border-strong)',
-                      color: 'var(--arcade-text)',
-                    }}
-                  >
-                    {COUNTRY_OPTIONS.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {ar ? c.labelAr : c.labelEn}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="submit"
-                    className="arcade-btn-primary h-9 px-4 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>{ar ? 'حفظ ورفع' : 'Save & Sync'}</span>
-                  </button>
-                </div>
-              </form>
+              <PlayerNameForm
+                ar={ar}
+                autoFocus
+                title={ar ? 'اكتب اسمك واختر علمك (بدون حساب ولا كلمة سر):' : 'Type your name & pick your flag (no account needed):'}
+                onSaved={() => {
+                  setEditingProfile(false);
+                  setSavedFeedback(true);
+                  window.setTimeout(() => setSavedFeedback(false), 1800);
+                }}
+                onCancel={rankState.profile.namedByUser ? () => setEditingProfile(false) : undefined}
+              />
             ) : (
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2">
@@ -366,11 +281,7 @@ export const GlobalLeaderboardModal: React.FC<GlobalLeaderboardModalProps> = ({
                 </div>
                 <button
                   type="button"
-                  onClick={() => {
-                    setNameInput(rankState.profile.name);
-                    setCountryInput(rankState.profile.country);
-                    setEditingProfile(true);
-                  }}
+                  onClick={() => setEditingProfile(true)}
                   className="arcade-btn px-2.5 py-1.5 rounded-xl text-[11px] font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Edit3 className="w-3 h-3" />

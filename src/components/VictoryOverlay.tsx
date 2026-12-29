@@ -1,8 +1,10 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Globe, Plane, RotateCcw, Trophy } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { requestExitToLobby } from '../utils/storage';
 import { getMyGameGlobalRank, openGlobalLeaderboard, useGlobalRank } from '../utils/globalRank';
+import { PlayerNameForm } from './PlayerNameForm';
 
 interface VictoryOverlayProps {
   gameId: ArcadeGameId;
@@ -295,6 +297,7 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const vibe = VIBES[gameId] || VIBES.memory;
   const rankState = useGlobalRank();
+  const [justNamed, setJustNamed] = useState<string | null>(null);
   const numericScore =
     typeof score === 'number'
       ? score
@@ -505,7 +508,7 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
           }}
         />
 
-        <div className="relative z-10 flex flex-col items-center gap-3">
+        <div className="relative z-10 flex flex-col items-center gap-3 max-h-[calc(100dvh-5rem)] overflow-y-auto">
           <div
             className="w-20 h-20 rounded-full flex items-center justify-center text-4xl font-black shadow-2xl"
             style={{
@@ -581,6 +584,29 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
             ) : null}
           </button>
 
+          {/* Name prompt: the moment of victory is when players most want their name on the board */}
+          {!rankState.profile.namedByUser ? (
+            <div
+              className="w-full rounded-2xl p-2.5 border-2 text-start"
+              style={{
+                borderColor: vibe.accent,
+                backgroundColor: 'color-mix(in srgb, var(--arcade-surface) 92%, transparent)',
+              }}
+            >
+              <PlayerNameForm
+                ar={isAr}
+                variant="inline"
+                accent={vibe.accent}
+                title={isAr ? 'سجّل اسمك ليظهر فوزك بين أبطال الكوكب 🌍' : 'Add your name to the planet leaderboard 🌍'}
+                onSaved={(n) => setJustNamed(n)}
+              />
+            </div>
+          ) : justNamed ? (
+            <div className="text-xs font-black text-emerald-400" dir={isAr ? 'rtl' : 'ltr'}>
+              {isAr ? `✓ أهلاً ${justNamed}! اسمك صار على لوحة الأبطال` : `✓ Welcome ${justNamed}! You're on the board`}
+            </div>
+          ) : null}
+
           <div className="w-full flex flex-col gap-2 pt-1">
             {secondaryAction && (
               <button
@@ -603,6 +629,15 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
               <RotateCcw className="w-5 h-5" />
               <span>{replayLabel}</span>
             </button>
+            {!secondaryAction && (
+              <button
+                type="button"
+                onClick={requestExitToLobby}
+                className="w-full py-1.5 rounded-xl text-xs font-bold arcade-muted hover:underline cursor-pointer"
+              >
+                {isAr ? '🏠 الرجوع للقائمة الرئيسية' : '🏠 Back to Lobby'}
+              </button>
+            )}
           </div>
         </div>
       </div>
