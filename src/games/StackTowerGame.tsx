@@ -4,6 +4,7 @@ import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { sharp } from '../engine/sharp';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import { loadGameState, saveGameState, recordGameStats } from '../utils/storage';
 
 interface Slab {
@@ -428,35 +429,7 @@ export const StackTowerGame: React.FC<Props> = ({ lang }) => {
           </div>
         )}
 
-        {phase === 'over' && score >= best && score > 0 && (
-          <VictoryOverlay
-            gameId="stack"
-            headline={ar ? 'رقم قياسي! ◇' : 'NEW RECORD! ◇'}
-            score={score}
-            subline={`🏆 ${best}`}
-            onReplay={() => resetWorld(true)}
-            replayLabel={ar ? 'بناء جديد' : 'Stack Again'}
-          />
-        )}
-        {phase === 'over' && (score < best || score === 0) && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 backdrop-blur-sm text-white p-6 text-center space-y-4">
-            <Trophy className="w-12 h-12 text-amber-300" />
-            <div className="space-y-1">
-              <div className="text-4xl font-extrabold font-num">{score}</div>
-              <div className="text-xs text-white/75 font-num">{ar ? `أعلى برج: ${best}` : `Best Tower: ${best}`}</div>
-            </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                resetWorld(true);
-              }}
-              className="arcade-btn-primary px-6 py-2.5 rounded-xl text-sm"
-            >
-              {ar ? 'بناء جديد' : 'Stack Again'}
-            </button>
-          </div>
-        )}
+        {phase === 'over' && <Defeat gameId="stack" headline={ar ? 'وقع البرج!' : 'The tower fell!'} score={score} record={score > 0 && score >= best} subline={`${ar ? 'أعلى برج' : 'Best tower'}: ${best}`} onReplay={() => resetWorld(true)} />}
       </div>
 
       <p className="text-xs arcade-muted text-center">

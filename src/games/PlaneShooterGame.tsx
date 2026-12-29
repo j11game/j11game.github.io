@@ -4,38 +4,14 @@ import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { loadGameState, recordGameStats, saveGameState } from '../utils/storage';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { BALL, BOX, CONE, TUBE, Sparks, hex, seeded, type Land, type Look, type Stage, type Vec3 } from '../engine/stage';
+import { BALL, BOX, CONE, TUBE, Sparks, hex, seeded, type Stage, type Vec3 } from '../engine/stage';
+import { WORLDS, type World } from '../engine/worlds';
 import { LevelPicker, useStage } from '../engine/useStage';
 
 const LAST = 300;
-const HALF = 11;
+/** Half the width of the sky you can fly in: a computer screen gets a much wider one. */
+let half = 11;
 const TAU = Math.PI * 2;
-
-interface World {
-  ar: string;
-  en: string;
-  look: Look;
-  land: Land;
-  prop: [mesh: number, wide: number, high: number, color: Vec3, glow: number];
-}
-const sky = (top: string, fog: string, ground: string, sun: Vec3, light: Vec3, stars = 0): Look => ({
-  top: hex(top), fog: hex(fog), ground: hex(ground), sun, light, far: 125, stars,
-});
-const land = (shape: Land['shape'], low: string, high: string, cap: string, sea: string): Land => ({
-  shape, low: hex(low), high: hex(high), cap: hex(cap), sea: hex(sea), y: -17, seed: 0,
-});
-
-// Eight worlds, each only a few numbers. The mission number moves the land, so none repeats.
-const WORLDS: World[] = [
-  { ar: 'جزر البحر', en: 'Islands', look: sky('#2f7fd6', '#bfe3f5', '#2a6f8f', [0.4, 0.5, -0.8], [1.3, 1.2, 1]), land: land([15, 0.05, 0.42, 3], '#e8d59a', '#4f9a4a', '#7d8a72', '#1c7fa8'), prop: [CONE, 4, 5, hex('#8b7a5c'), 0] },
-  { ar: 'الصحرا', en: 'Desert', look: sky('#4a86c9', '#f6d9a6', '#a56b35', [-0.6, 0.45, -0.7], [1.5, 1.2, 0.85]), land: land([11, 0.035, -1, 16], '#e2b066', '#c98744', '#f1d29a', '#c98744'), prop: [CONE, 9, 8, hex('#d9a55c'), 0] },
-  { ar: 'الغابة', en: 'Forest', look: sky('#3d7fb8', '#cfe6c9', '#2f5a34', [0.5, 0.7, -0.5], [1.2, 1.15, 0.9]), land: land([14, 0.045, -1, 14], '#3f7d3a', '#5b8f45', '#8d9178', '#3f7d3a'), prop: [CONE, 2.6, 7, hex('#24592f'), 0] },
-  { ar: 'الثلج', en: 'Snow', look: sky('#5a93c4', '#e9f3fa', '#8fb0c9', [-0.3, 0.35, -0.9], [1.1, 1.1, 1.2]), land: land([22, 0.045, 0.2, 9], '#cfdfe9', '#eef5fa', '#ffffff', '#3d7f9e'), prop: [BOX, 4, 3, hex('#dff1fb'), 0] },
-  { ar: 'الوادي الأحمر', en: 'Red canyon', look: sky('#6a4a86', '#f2a477', '#8a3b2b', [0.7, 0.22, -0.7], [1.6, 0.95, 0.65]), land: land([26, 0.05, -1, 11], '#a5492f', '#c96a3f', '#e29a63', '#a5492f'), prop: [TUBE, 3, 9, hex('#b5553a'), 0] },
-  { ar: 'مدينة الليل', en: 'Night city', look: sky('#070b22', '#2b2350', '#151232', [-0.5, 0.4, -0.8], [0.5, 0.55, 0.9], 1), land: land([12, 0.06, -1, 44], '#14152c', '#1d1e3c', '#2a2b52', '#14152c'), prop: [BOX, 5, 16, hex('#242a58'), 0.12] },
-  { ar: 'البركان', en: 'Volcano', look: sky('#1c0d12', '#7a2a1c', '#5a1710', [0.2, 0.3, -0.9], [1.3, 0.6, 0.4], 0.4), land: land([24, 0.05, 0.36, 8], '#2a1c1c', '#3a2624', '#5d3a30', '#ff5a1a'), prop: [CONE, 7, 9, hex('#33201f'), 0] },
-  { ar: 'كوكب غريب', en: 'Strange planet', look: sky('#0b1440', '#3fa79a', '#1d4a55', [0.6, 0.5, -0.6], [0.9, 1.1, 1.2], 1), land: land([20, 0.055, 0.3, 9], '#4a2f7a', '#7a4fb0', '#7af0d0', '#127a86'), prop: [CONE, 2.4, 11, hex('#7df0dc'), 0.35] },
-];
 
 // dart, wasp, cruiser, mine, ace
 const FOES = [
@@ -46,7 +22,8 @@ const FOES = [
   { hp: 5, r: 1.9, pts: 120, fire: 0.9, color: hex('#29c2a0') },
 ];
 const CYAN = hex('#6fe3ff'), GOLD = hex('#ffd35a'), RED = hex('#ff5a45'), WHITE = hex('#f4f8ff'), STEEL = hex('#aab8cc'), DARK = hex('#26303f');
-const DROPS = [CYAN, hex('#59e08a'), hex('#ff7ad0')]; // weapon, shield, bomb
+const DROPS = [CYAN, hex('#59e08a'), hex('#ff7ad0'), GOLD, hex('#b69bff')]; // weapon, shield, bomb, coin, helpers
+const COINS = 25;
 
 interface Wave { kind: number; path: number; n: number; gap: number; dir: number; x: number; wait: number }
 interface Mission { world: World; seed: number; waves: Wave[]; boss: boolean }
@@ -80,6 +57,7 @@ type Phase = 'ready' | 'play' | 'pause' | 'won' | 'over';
 const newRun = (level: number, keep?: { score: number; shield: number; weapon: number; bombs: number }) => ({
   // Later missions start better equipped, so a retry is never hopeless
   level, m: buildMission(level), t: 0, run: 0, wave: 0, next: 1.2, boss: 0,
+  gold: 0, fever: 0, help: 0, words: [] as { text: string; x: number; z: number; t: number; c: string }[],
   x: 0, z: 0, tx: 0, tz: 0, roll: 0, safe: 1.5, cool: 0, shake: 0, flash: 0, end: 0,
   foes: [] as Foe[], shots: [] as Shot[], drops: [] as Drop[],
   score: keep?.score ?? 0, shield: Math.max(keep?.shield || 0, 3 + Math.floor(level / 100)), weapon: Math.max(keep?.weapon || 0, 1 + Math.min(3, Math.floor(level / 45))), bombs: Math.max(keep?.bombs || 0, 2 + Math.floor(level / 120)),
@@ -151,13 +129,14 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
   });
   const [level, setLevel] = useState(save.reached);
   const [phase, setPhase] = useState<Phase>('ready');
-  const [hud, setHud] = useState({ score: 0, shield: 3, weapon: 1, bombs: 2, boss: 0 });
+  const [hud, setHud] = useState({ score: 0, shield: 3, weapon: 1, bombs: 2, gold: 0, boss: 0 });
   const run = useRef<Run>(newRun(level));
   const phaseRef = useRef<Phase>('ready');
   phaseRef.current = phase;
   const sparks = useRef(new Sparks());
   const keys = useRef(new Set<string>());
   const drag = useRef<{ x: number; y: number } | null>(null);
+  const mouse = useRef<[number, number] | null>(null);
 
   useEffect(() => saveGameState('plane_shooter', save), [save]);
 
@@ -189,14 +168,15 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     f.hit = 0.09;
     if (f.hp > 0) return;
     const boss = f.k === 9;
-    s.score += boss ? 500 + s.level * 10 : FOES[f.k].pts;
+    s.score += (boss ? 500 + s.level * 10 : FOES[f.k].pts) * (s.fever > 0 ? 2 : 1);
+    for (let i = 0; i < (boss ? 14 : f.k === 2 || f.k === 4 ? 3 : 1); i++) s.drops.push({ x: f.x + (i ? (Math.random() - 0.5) * (boss ? 14 : 4) : 0), z: f.z + (i ? (Math.random() - 0.5) * 6 : 0), k: 3, t: i });
     sparks.current.burst(f.x, 0, f.z, boss ? 150 : 22, boss ? 22 : 11, boss ? 1 : 0.55, boss ? GOLD : FOES[f.k].color, boss ? 1.6 : 0.8);
     s.shake = Math.max(s.shake, boss ? 2.5 : 0.35);
     soundFx.playExplosion();
     // Always the same reward pace, never pure luck: every seventh kill drops something.
     if (boss || Math.floor(s.score / 260) !== Math.floor((s.score - (FOES[f.k]?.pts || 0)) / 260)) {
-      const k = s.shield < 3 ? 1 : s.weapon < 4 ? 0 : Math.random() < 0.5 ? 1 : 2;
-      s.drops.push({ x: Math.max(-9, Math.min(9, f.x)), z: f.z, k, t: 0 });
+      const k = s.shield < 3 ? 1 : s.weapon < 4 ? 0 : [1, 2, 4][Math.floor(Math.random() * 3)];
+      s.drops.push({ x: Math.max(2 - half, Math.min(half - 2, f.x)), z: f.z, k, t: 0 });
     }
   }
 
@@ -218,10 +198,12 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const hard = 1 + s.level / 260, k = keys.current;
     s.t += dt;
     s.safe -= dt;
+    s.fever -= dt;
+    s.help -= dt;
     // Steering
     const kx = (k.has('ArrowRight') || k.has('d') ? 1 : 0) - (k.has('ArrowLeft') || k.has('a') ? 1 : 0);
     const kz = (k.has('ArrowDown') || k.has('s') ? 1 : 0) - (k.has('ArrowUp') || k.has('w') ? 1 : 0);
-    s.tx = Math.max(-HALF, Math.min(HALF, s.tx + kx * 24 * dt));
+    s.tx = Math.max(-half, Math.min(half, s.tx + kx * 24 * dt));
     s.tz = Math.max(-15, Math.min(3.5, s.tz + kz * 20 * dt));
     const ease = 1 - Math.exp(-14 * dt), ox = s.x;
     s.x += (s.tx - s.x) * ease;
@@ -233,6 +215,8 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     if (s.cool <= 0 && !s.end) {
       s.cool = 0.15;
       const up = (x: number, vx = 0) => s.shots.push({ x: s.x + x, z: s.z - 2, vx, vz: -68, bad: false });
+      if (s.help > 0) [-3.2, 3.2].forEach((x) => up(x));
+      if (s.fever > 0) [-2, 2].forEach((x) => up(x, x * 2));
       if (s.weapon !== 2) up(0);
       if (s.weapon >= 2) [-0.8, 0.8].forEach((x) => up(x));
       if (s.weapon >= 4) [-1, 1].forEach((d) => up(d * 1.2, d * 9));
@@ -265,22 +249,23 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
       f.t += dt;
       f.hit -= dt;
       if (f.t < 0) continue;
-      const px = f.x, t = f.t, v = (19 + s.level * 0.03) * (f.k === 3 ? 0.65 : 1);
+      // Paths are written for a sky 11 wide and stretched to the real one
+      const wide = half / 11, px = f.x, t = f.t, v = (19 + s.level * 0.03) * (f.k === 3 ? 0.65 : 1);
       if (f.k === 9) {
         f.z = -30 - 60 * Math.exp(-t * 1.1);
-        f.x = Math.sin(t * 0.7) * 7;
+        f.x = Math.sin(t * 0.7) * 7 * wide;
       } else if (f.path === 0) {
-        f.x = f.x0 + f.slot * 2.9;
+        f.x = f.x0 * wide + f.slot * 2.9 * Math.sqrt(wide);
         f.z = -78 + t * v;
       } else if (f.path === 1) {
-        f.x = Math.sin(t * 1.5) * 8.5 * f.dir;
+        f.x = Math.sin(t * 1.5) * 8.5 * f.dir * wide;
         f.z = -78 + t * v;
       } else if (f.path === 2) {
-        f.x = f.dir * (18 - t * 9);
+        f.x = f.dir * (18 - t * 9) * wide;
         f.z = -48 + Math.sin(t * 0.9) * 30;
       } else if (f.path === 3) {
         f.z = t < 8 ? -26 - 52 * Math.exp(-t * 1.5) - Math.abs(f.slot) * 3 : -26 + (t - 8) * (t - 8) * 9;
-        f.x = Math.sin(t * 0.9 + f.slot * 2) * 8;
+        f.x = Math.sin(t * 0.9 + f.slot * 2) * 8 * wide;
       } else {
         // The diver picks where you are and commits
         if (t < 1.6) f.x0 += (s.x + f.slot * 1.6 - f.x0) * Math.min(1, dt * 2);
@@ -338,7 +323,25 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     for (const d of s.drops) {
       d.t += dt;
       d.z += 11 * dt;
-      if (Math.hypot(d.x - s.x, d.z - s.z) < 2.4) {
+      const far = Math.hypot(d.x - s.x, d.z - s.z);
+      // Good things come to you when you are near
+      if (far < 7) {
+        d.x += ((s.x - d.x) / far) * dt * 26;
+        d.z += ((s.z - d.z) / far) * dt * 26;
+      }
+      if (far < 2.4 && d.k === 3) {
+        s.score += 10;
+        d.z = 99;
+        soundFx.playBeep(1180 + (s.gold % 8) * 70, 0.05, 'triangle');
+        if (s.fever <= 0 && ++s.gold >= COINS) {
+          s.gold = 0;
+          s.fever = 8;
+          s.words.push({ text: ar ? 'حمّى الذهب ×2' : 'GOLD RUSH ×2', x: 0, z: -14, t: 0, c: '#ffd35a' });
+          soundFx.tune([523, 659, 784, 1047, 1319], 0.07, 'bell', 0.18);
+        }
+      } else if (far < 2.4) {
+        if (d.k === 4) s.help = 14;
+        s.words.push({ text: (ar ? ['سلاح أقوى', 'درع', 'قنبلة', '', 'مساعدين!'] : ['Better gun', 'Shield', 'Bomb', '', 'Wingmen!'])[d.k], x: d.x, z: d.z - 3, t: 0, c: '#ffffff' });
         if (d.k === 0) s.weapon = Math.min(4, s.weapon + 1);
         if (d.k === 1) s.shield = Math.min(6, s.shield + 1);
         if (d.k === 2) s.bombs = Math.min(5, s.bombs + 1);
@@ -349,7 +352,7 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
       }
     }
     s.foes = s.foes.filter((f) => f.hp > 0 && f.z < 14 && Math.abs(f.x) < 100 && !(f.path === 2 && f.t > 5));
-    s.shots = s.shots.filter((b) => b.z > -85 && b.z < 14 && Math.abs(b.x) < 30);
+    s.shots = s.shots.filter((b) => b.z > -85 && b.z < 14 && Math.abs(b.x) < 30 + half);
     s.drops = s.drops.filter((d) => d.z < 12);
 
     if (s.end < 0) {
@@ -373,8 +376,14 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
 
   if (import.meta.env.VITE_TEST) (window as any).__hawk = { run, step, newRun, setPhase, setLevel };
 
-  const { ref, ok } = useStage((g, dt) => {
+  const { ref, pen, ok } = useStage((g, dt) => {
     const s = run.current, w = s.m.world, playing = phaseRef.current === 'play';
+    half = Math.max(11, Math.min(21, 9 * g.aspect));
+    if (playing && mouse.current) {
+      const [x, z] = g.aim(...mouse.current);
+      s.tx = Math.max(-half, Math.min(half, x));
+      s.tz = Math.max(-15, Math.min(3.5, z));
+    }
     if (playing) step(s, dt);
     if (phaseRef.current !== 'pause') s.run += dt * (phaseRef.current === 'won' ? 60 : 30);
     s.shake *= Math.exp(-5 * dt);
@@ -410,6 +419,11 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
       if (!blink) g.body(s.x, Math.sin(g.time * 2) * 0.12, s.z + fly, 0, 0, s.roll, 1, () => drawJet(g, WHITE, hex('#3d8bff'), 0.6 + Math.random() * 0.5));
       for (const e of [-0.26, 0.26]) g.glow(s.x + e, 0, s.z + 2 + fly, 0.9, GOLD, 0.8);
       if (s.shield > 3) g.glow(s.x, 0, s.z, 3, CYAN, 0.16);
+      if (s.fever > 0) g.glow(s.x, 0, s.z, 3.4 + Math.sin(g.time * 12) * 0.4, GOLD, 0.45);
+      if (s.help > 0) for (const e of [-3.2, 3.2]) {
+        g.body(s.x + e, Math.sin(g.time * 3 + e) * 0.2, s.z + 1.4, 0, 0, s.roll, 0.5, () => drawJet(g, DROPS[4], WHITE, 0.6));
+        g.glow(s.x + e, 0, s.z + 2.4, 0.6, DROPS[4], 0.8);
+      }
     }
     for (const f of s.foes) if (f.t > 0) f.k === 9 ? drawBoss(g, f, w, g.time) : drawFoe(g, f, g.time);
     for (const b of s.shots) {
@@ -423,16 +437,23 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
       }
     }
     for (const d of s.drops) {
+      if (d.k === 3) {
+        g.add(TUBE, d.x, 0, d.z, 1.15, 0.22, 1.15, GOLD, -1, Math.PI / 2, d.t * 5);
+        g.glow(d.x, 0, d.z, 1.1, GOLD, 0.3);
+        continue;
+      }
       g.add(BOX, d.x, 0, d.z, 1.1, 1.1, 1.1, DROPS[d.k], 0.35, d.t * 2, d.t * 3);
       g.glow(d.x, 0, d.z, 2.4, DROPS[d.k], 0.5);
     }
     sparks.current.draw(g, dt, 4);
     if (s.flash) g.glow(s.x, 0, s.z - 14, 40 * (1.3 - s.flash), WHITE, s.flash);
     g.end(0.07);
+    s.words = s.words.filter((o) => (o.t += dt) < 1.6);
+    for (const o of s.words) g.say(o.text, o.x, 1 + o.t * 2, o.z, 1.7, o.c, 1.6 - o.t);
 
     const boss = s.foes.find((f) => f.k === 9);
-    const next = { score: s.score, shield: s.shield, weapon: s.weapon, bombs: s.bombs, boss: boss ? Math.max(1, Math.round((boss.hp / boss.max) * 100)) : 0 };
-    setHud((h) => (h.score === next.score && h.shield === next.shield && h.weapon === next.weapon && h.bombs === next.bombs && h.boss === next.boss ? h : next));
+    const next = { score: s.score, shield: s.shield, weapon: s.weapon, bombs: s.bombs, gold: s.fever > 0 ? 100 : Math.round((s.gold / COINS) * 100), boss: boss ? Math.max(1, Math.round((boss.hp / boss.max) * 100)) : 0 };
+    setHud((h) => (h.score === next.score && h.shield === next.shield && h.weapon === next.weapon && h.bombs === next.bombs && h.gold === next.gold && h.boss === next.boss ? h : next));
   });
 
   useEffect(() => {
@@ -442,6 +463,7 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
       if (k.startsWith('Arrow') || k === ' ') e.preventDefault();
       if (e.repeat) return;
       keys.current.add(k);
+      if (/^(Arrow|[wasd]$)/.test(k)) mouse.current = null;
       if (k === 'b' || k === ' ') bomb();
       if (k === 'p') setPhase((p) => (p === 'play' ? 'pause' : p === 'pause' ? 'play' : p));
     };
@@ -460,49 +482,63 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
     };
   }, [bomb]);
 
+  useEffect(() => {
+    soundFx.music(phase === 'play' ? 40 + Math.ceil(level / 10) : 0);
+    return () => soundFx.music(0);
+  }, [phase, level]);
+
   const world = buildMission(level).world;
   const btn = 'w-11 h-11 rounded-2xl flex items-center justify-center bg-black/45 text-white border border-white/20 backdrop-blur-sm cursor-pointer';
 
   return (
-    <div className="w-full max-w-lg mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
+    <div className="pp-fill select-none" dir={ar ? 'rtl' : 'ltr'}>
       <div
-        className="relative w-full rounded-3xl overflow-hidden touch-none bg-black"
-        style={{ height: 'min(74vh, 700px)', boxShadow: 'var(--shadow-elevated)' }}
+        className={`relative w-full h-full overflow-hidden touch-none bg-black ${phase === 'play' ? 'cursor-none' : ''}`}
+        onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
+          if (e.pointerType === 'mouse') {
+            if (e.button === 2) bomb();
+            return;
+          }
+          mouse.current = null;
           drag.current = { x: e.clientX, y: e.clientY };
           (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
         }}
         onPointerMove={(e) => {
+          const box = e.currentTarget.getBoundingClientRect();
+          if (e.pointerType === 'mouse') mouse.current = [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height];
           if (!drag.current || phase !== 'play') return;
           // The jet follows the finger's movement, so the finger never hides it
-          const s = run.current, k = 26 / e.currentTarget.clientWidth;
-          s.tx = Math.max(-HALF, Math.min(HALF, s.tx + (e.clientX - drag.current.x) * k * 1.15));
+          const s = run.current, k = 26 / Math.min(box.width, 520);
+          s.tx = Math.max(-half, Math.min(half, s.tx + (e.clientX - drag.current.x) * k * 1.15));
           s.tz = Math.max(-15, Math.min(3.5, s.tz + (e.clientY - drag.current.y) * k * 1.3));
           drag.current = { x: e.clientX, y: e.clientY };
         }}
         onPointerUp={() => (drag.current = null)}
         onPointerCancel={() => (drag.current = null)}
       >
-        <canvas ref={ref} className="absolute inset-0 w-full h-full block" />
+        <canvas ref={ref} className={`absolute inset-0 w-full h-full block ${phase === 'over' ? 'pp-gray' : ''}`} />
+        <canvas ref={pen} className="absolute inset-0 w-full h-full block pointer-events-none" />
         {!ok && <p className="absolute inset-0 flex items-center justify-center p-8 text-center text-white">{ar ? 'هالمتصفح ما بيدعم الرسم الثلاثي الأبعاد. جرب Chrome.' : 'This browser cannot draw 3D. Try Chrome.'}</p>}
 
         {phase !== 'ready' && (
-          <div className="absolute inset-x-0 top-0 p-3 flex items-start justify-between text-white pointer-events-none" dir="ltr" style={{ textShadow: '0 1px 4px #000a' }}>
+          <div className="absolute inset-x-0 top-0 p-3 flex items-start gap-3 text-white pointer-events-none" dir="ltr" style={{ textShadow: '0 1px 4px #000a' }}>
+            <button type="button" className={`${btn} pointer-events-auto shrink-0`} aria-label="Pause" onPointerDown={(e) => e.stopPropagation()} onClick={() => setPhase((p) => (p === 'play' ? 'pause' : p))}>
+              <Pause className="w-5 h-5" />
+            </button>
             <div>
               <div className="text-2xl font-extrabold font-num leading-none" data-score>{hud.score}</div>
               <div className="flex items-center gap-2 mt-1.5 text-sm font-bold font-num">
                 <span className="flex items-center gap-1"><Shield className="w-4 h-4 text-emerald-300" />{hud.shield}</span>
                 <span className="flex items-center gap-1"><Zap className="w-4 h-4 text-cyan-300" />{hud.weapon}</span>
               </div>
+              <div className="mt-2 w-24 h-2 rounded-full bg-black/50 overflow-hidden border border-amber-200/40"><div className="h-full bg-amber-400" style={{ width: `${hud.gold}%` }} /></div>
             </div>
             {hud.boss > 0 && (
               <div className="flex-1 mx-4 mt-1.5 h-2.5 rounded-full bg-black/50 overflow-hidden border border-white/25">
                 <div className="h-full bg-red-500" style={{ width: `${hud.boss}%` }} />
               </div>
             )}
-            <button type="button" className={`${btn} pointer-events-auto`} aria-label="Pause" onPointerDown={(e) => e.stopPropagation()} onClick={() => setPhase((p) => (p === 'play' ? 'pause' : p))}>
-              <Pause className="w-5 h-5" />
-            </button>
           </div>
         )}
         {phase === 'play' && (
@@ -519,7 +555,7 @@ export const PlaneShooterGame: React.FC<{ lang: Language }> = ({ lang }) => {
             {phase !== 'pause' && (
               <>
                 <LevelPicker level={level} reached={save.reached} last={LAST} onPick={pick} label={ar ? world.ar : world.en} />
-                {phase === 'ready' && <p className="text-sm opacity-85">{ar ? 'اسحب إصبعك وين ما كان لتحرك الطيارة، والرشاش بيشتغل لحاله.' : 'Drag anywhere to fly. The guns fire by themselves.'}</p>}
+                {phase === 'ready' && <p className="text-sm opacity-85">{ar ? 'حرّك الماوس أو اسحب إصبعك، والرشاش بيشتغل لحاله. لمّ الذهب لتشتغل حمّى الذهب!' : 'Move the mouse or drag your finger. The guns fire by themselves. Collect gold for a gold rush!'}</p>}
               </>
             )}
             <button type="button" className="arcade-btn-primary px-10 py-3.5 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => (phase === 'pause' ? setPhase('play') : start(level))}>

@@ -5,6 +5,7 @@ import { saveGameState, loadGameState, clearGameState, recordGameStats } from '.
 import { btManager, P2PStatus } from '../utils/bluetooth';
 import { useResult } from '../hooks/useResult';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import {
   RotateCcw,
   Shuffle,
@@ -500,8 +501,7 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
 
   // Listen for P2P packets
   useEffect(() => {
-    return btManager.onMessage((msg) => {
-      if (msg.game !== 'battleship') return;
+    return btManager.listen('battleship', (msg) => {
       if (msg.type === 'CONFIG') {
         const payload = msg.payload as { size?: 8 | 10; fleetCounts?: FleetCounts };
         if ((payload.size === 8 || payload.size === 10) && payload.fleetCounts) {
@@ -827,6 +827,7 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
     setSt(createFresh(st.mode, st.size, st.fleetCounts));
   };
 
+  const bsLost = st.phase === 'over' && (st.mode === 'cpu' ? st.winner === 2 : st.mode === 'p2p' && st.winner !== myP2PRole);
   const viewerRole: 1 | 2 = st.mode === 'cpu' ? 1 : st.mode === 'p2p' ? myP2PRole : st.turn;
   const oppRole: 1 | 2 = viewerRole === 1 ? 2 : 1;
   const myFleet = st.ships[viewerRole];
@@ -879,7 +880,7 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
             className={`px-2.5 py-1.5 rounded-xl font-extrabold flex items-center gap-1 cursor-pointer ${st.mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}
           >
             <Wifi className="w-3.5 h-3.5" />
-            <span>{ar ? 'ربط أوفلاين' : 'Offline P2P'}</span>
+            <span>{ar ? 'واي فاي' : 'Offline P2P'}</span>
           </button>
         </div>
 
@@ -1296,7 +1297,8 @@ export const BattleshipGame: React.FC<BattleshipGameProps> = ({ lang, onOpenP2P 
         </div>
       )}
 
-      {st.phase === 'over' && (
+      {st.phase === 'over' && bsLost && <Defeat gameId="battleship" headline={ar ? 'غرق أسطولك!' : 'Your fleet sank!'} onReplay={resetGame} replayLabel={ar ? 'معركة جديدة' : 'New battle'} />}
+      {st.phase === 'over' && !bsLost && (
         <VictoryOverlay
           gameId="battleship"
           headline={

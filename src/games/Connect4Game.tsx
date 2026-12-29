@@ -5,10 +5,14 @@ import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import { useWinReveal } from '../hooks/useWinReveal';
 import { useLink } from '../hooks/useLink';
+import { BOX, TILE, TUBE, Sparks, hex, type Stage, type Vec3 } from '../engine/stage';
+import { useStage } from '../engine/useStage';
 import { bestMove, type Rules } from '../engine/search';
 
+const RUBY = hex('#f0304f'), GOLD = hex('#ffc02e'), WHITE = hex('#fff6e0'), BLUE = hex('#2b62f0'), NAVY = hex('#1a3cae'), WOOD = hex('#5a3420'), FELT = hex('#1d5a4a'), BRASS = hex('#e8b04a');
 const ROWS = 6;
 const COLS = 7;
 type Cell = 0 | 1 | 2;
@@ -26,10 +30,7 @@ interface C4State {
 
 interface FallingDisc {
   col: number;
-  targetRow: number;
   player: 1 | 2;
-  progress: number; // 0 -> 1 with bounce
-  id: number;
 }
 
 function emptyBoard(): Cell[][] {
@@ -119,16 +120,6 @@ function pickCpuColumn(board: Cell[][], level: Level): number {
   return bestMove(pos, RULES, 450, 42) ?? -1;
 }
 
-// Smooth ease-out bounce curve for crisp 3D falling disc physics
-function bounceEase(t: number): number {
-  const n1 = 7.5625;
-  const d1 = 2.75;
-  if (t < 1 / d1) return n1 * t * t;
-  if (t < 2 / d1) return n1 * (t -= 1.5 / d1) * t + 0.75;
-  if (t < 2.5 / d1) return n1 * (t -= 2.25 / d1) * t + 0.9375;
-  return n1 * (t -= 2.625 / d1) * t + 0.984375;
-}
-
 interface Props {
   lang: Language;
   onOpenP2P?: () => void;
@@ -146,21 +137,18 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
   const [hoverCol, setHoverCol] = useState<number>(3);
   const [incoming, setIncoming] = useState<number[]>([]);
   const [falling, setFalling] = useState<FallingDisc | null>(null);
-  const dropSeq = useRef(0);
-  const rafRef = useRef(0);
+  const drop = useRef<{ col: number; p: 1 | 2; y: number; v: number; to: number; remote: boolean } | null>(null);
+  const spilled = useRef<{ x: number; y: number; v: number; p: 1 | 2; t: number }[]>([]);
+  const iLost = !!state.winner && (state.winner as unknown) !== 'draw' && state.mode !== 'local' && state.winner !== (state.mode === 'p2p' ? link.me : 1);
   const { revealedCount, showModal } = useWinReveal(
     Boolean(state.winner),
     state.winLine.length,
-    { stepMs: 380, holdMs: 850 }
+    { stepMs: 380, holdMs: 850, sad: iLost }
   );
 
   useEffect(() => {
     saveGameState('connect4', state);
   }, [state]);
-
-  useEffect(() => () => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
-  }, []);
 
   const commitDrop = useCallback((col: number, player: 1 | 2, fromRemote = false) => {
     setState((prev) => {
@@ -169,8 +157,6 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
       if (r === -1) return prev;
       const next = prev.board.map((row) => [...row]);
       next[r][col] = player;
-      soundFx.playDrop();
-
       const line = checkWin(next, player);
       let winner: C4State['winner'] = null;
       if (line) {
@@ -195,36 +181,21 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
       const player = state.turn;
       setHoverCol(col);
 
-      // Pure-code gravity bounce animation before locking disc into socket
-      const startTime = performance.now();
-      const duration = 260 + r * 48;
-      const id = ++dropSeq.current;
+      drop.current = { col, p: player, y: 6.25, v: 2, to: 5 - r, remote: fromRemote };
+      setFalling({ col, player });
       soundFx.playBeep(player === 1 ? 460 : 380, 0.03, 'triangle');
-
-      const step = (now: number) => {
-        const t = Math.min(1, (now - startTime) / duration);
-        setFalling({ col, targetRow: r, player, progress: t, id });
-        if (t < 1) {
-          rafRef.current = requestAnimationFrame(step);
-        } else {
-          setFalling(null);
-          commitDrop(col, player, fromRemote);
-        }
-      };
-      rafRef.current = requestAnimationFrame(step);
     },
     [state.board, state.turn, state.winner, falling, commitDrop]
   );
 
   useEffect(() => {
-    return btManager.onMessage((msg) => {
-      if (msg.game !== 'connect4') return;
+    return btManager.listen('connect4', (msg) => {
       if (msg.type === 'DROP' && typeof msg.payload === 'number') {
         const col = msg.payload;
         setIncoming((q) => [...q, col]);
       }
       if (msg.type === 'RESET') {
-        if (rafRef.current) cancelAnimationFrame(rafRef.current);
+        drop.current = null;
         setFalling(null);
         setIncoming([]);
         setState((p) => ({ ...p, mode: 'p2p', board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
@@ -253,358 +224,160 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
   }, [state.mode, state.turn, state.winner, state.board, state.level, falling, dropDisc]);
 
   const reset = (nextMode: Mode = state.mode) => {
-    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    spill();
+    drop.current = null;
     setFalling(null);
     setIncoming([]);
-    soundFx.playBeep(500, 0.06, 'triangle');
+    soundFx.scrape(0.25);
     setState((p) => ({ ...p, mode: nextMode, board: emptyBoard(), turn: 1, winner: null, winLine: [] }));
     if (nextMode === 'p2p') btManager.send({ game: 'connect4', type: 'RESET' });
   };
 
-  const discStyle = (player: 1 | 2, isWin = false): React.CSSProperties => ({
-    background:
-      player === 1
-        ? 'radial-gradient(circle at 30% 24%, #ffe4e6 0%, #fb7185 18%, #e11d48 54%, #881337 100%)'
-        : 'radial-gradient(circle at 30% 24%, #fefce8 0%, #fde047 22%, #eab308 58%, #854d0e 100%)',
-    boxShadow: isWin
-      ? '0 0 0 3px #ffffff, 0 0 24px rgba(254,240,138,0.95), inset 0 -4px 8px rgba(0,0,0,0.35), inset 0 4px 6px rgba(255,255,255,0.65)'
-      : 'inset 0 -5px 9px rgba(0,0,0,0.38), inset 0 3px 6px rgba(255,255,255,0.58), 0 4px 8px rgba(0,0,0,0.45)',
-    border: player === 1 ? '2px solid rgba(255,205,212,0.5)' : '2px solid rgba(254,249,195,0.55)',
-  });
-
-  // Compute progressive SVG winning line coords up to revealedCount
-  const winLineCoords = (() => {
-    if (state.winLine.length < 2 || revealedCount < 2) return null;
-    const endIdx = Math.min(state.winLine.length - 1, revealedCount - 1);
-    const [r0, c0] = state.winLine[0];
-    const [r1, c1] = state.winLine[endIdx];
-    return {
-      x1: ((c0 + 0.5) / COLS) * 100,
-      y1: ((r0 + 0.5) / ROWS) * 100,
-      x2: ((c1 + 0.5) / COLS) * 100,
-      y2: ((r1 + 0.5) / ROWS) * 100,
-    };
-  })();
-
   const myTurn = state.mode === 'cpu' ? state.turn === 1 : state.mode === 'local' || (link.connected && state.turn === link.me);
   const isPlayerTurn = !state.winner && myTurn && !falling;
+  const view = useRef<Stage | null>(null), sparks = useRef(new Sparks()), shine = useRef(0);
+
+  /** The bottom opens: every disc falls out of the old game. */
+  function spill() {
+    state.board.forEach((row, r) => row.forEach((v, c) => v && spilled.current.push({ x: c - 3, y: 5 - r, v: -r * 0.6, p: v, t: -(5 - r) * 0.05 })));
+  }
+
+  function disc(g: Stage, x: number, y: number, z: number, p: 1 | 2, turn = 0, light = 0, size = 1) {
+    const c = p === 1 ? RUBY : GOLD;
+    g.body(x, y, z, 0, turn, 0, size, () => {
+      g.add(TUBE, 0, 0, 0, 0.92, 0.24, 0.92, c, light, Math.PI / 2);
+      g.add(TUBE, 0, 0, 0, 0.72, 0.28, 0.72, c.map((v) => v * 0.72) as Vec3, light, Math.PI / 2);
+      g.add(TUBE, 0, 0, 0, 0.56, 0.31, 0.56, c, light, Math.PI / 2);
+      g.add(BOX, 0, 0, 0, 0.24, 0.24, 0.35, WHITE, Math.max(0.25, light), 0, 0, 0.785);
+    });
+  }
+
+  const { ref, pen, ok } = useStage((g, dt) => {
+    view.current = g;
+    const corners = [-1, 1].flatMap((x) => [[x * 4.15, -1.75, 1], [x * 3.9, 6.75, 0]] as Vec3[]);
+    const [eye, at] = g.frame(corners, [0, 0.16, 1], 0.6, [0.02, g.aspect > 1.2 ? 0.05 : 0.09, 0.02]);
+    g.begin(eye, at, 0.6, { top: hex('#0b1030'), fog: hex('#3a2a63'), ground: hex('#1a1420'), sun: [-0.45, 0.8, 0.75], light: [1.4, 1.28, 1.1], far: 90, stars: 0.9, shadow: [0, 2, 0, 9] });
+    // Table
+    g.add(TUBE, 0, -2.05, 0, 30, 0.6, 15, WOOD);
+    g.add(TUBE, 0, -1.76, 0, 28, 0.05, 13.4, FELT);
+    g.add(TUBE, 0, -1.78, 0, 28.5, 0.06, 13.8, BRASS, -1);
+    // Two plates with holes, and the frame
+    for (let r = 0; r < 6; r++) for (let c = 0; c < 7; c++) for (const z of [-0.24, 0.24]) g.add(TILE, c - 3, r, z, 1.002, 1.002, 0.16, z > 0 ? BLUE : NAVY);
+    g.add(BOX, 0, -0.72, 0, 8.1, 0.44, 0.95, NAVY);
+    for (const d of [-1, 1]) {
+      g.add(BOX, d * 3.78, 2.4, 0, 0.5, 6.7, 0.95, NAVY);
+      g.add(TUBE, d * 3.78, 5.85, 0, 0.62, 0.22, 0.95, BRASS, -1);
+      g.add(BOX, d * 3.78, -1.3, 0, 0.72, 0.95, 2.6, NAVY);
+      g.add(BOX, d * 3.78, -1.7, 0, 0.95, 0.16, 3, BRASS, -1);
+    }
+    const won = state.winner && state.winLine.length > 0;
+    shine.current = won ? shine.current + dt : 0;
+    state.board.forEach((row, r) => row.forEach((v, c) => {
+      if (!v) return;
+      const k = won ? state.winLine.findIndex(([a, b]) => a === r && b === c) : -1, on = k >= 0 && k < revealedCount;
+      if (on) {
+        const t = shine.current * 3 + k * 0.5;
+        disc(g, c - 3, 5 - r, 0.42 + Math.sin(t) * 0.12, v, iLost ? 0 : Math.sin(t * 0.7) * 0.5, 0.25 + 0.15 * Math.sin(t * 2), 1.05);
+        g.glow(c - 3, 5 - r, 0.8, 1.05, v === 1 ? RUBY : GOLD, iLost ? 0.3 : 0.7);
+      } else disc(g, c - 3, 5 - r, 0, v);
+    }));
+    if (won && !iLost && Math.random() < dt * 3) sparks.current.burst((Math.random() - 0.5) * 9, 6 + Math.random() * 2, -1, 26, 5, 0.22, Math.random() < 0.5 ? GOLD : RUBY, 1.2);
+
+    // The falling disc bounces like a real one, and locks when it rests
+    const f = drop.current;
+    if (f) {
+      f.v += 34 * dt;
+      f.y -= f.v * dt;
+      if (f.y <= f.to) {
+        f.y = f.to;
+        soundFx.stone(Math.min(0.5, f.v / 26));
+        sparks.current.burst(f.col - 3, f.to - 0.4, 0.5, Math.round(f.v), 2.4, 0.13, f.p === 1 ? RUBY : GOLD, 0.45);
+        if (f.v < 4.5) {
+          drop.current = null;
+          commitDrop(f.col, f.p, f.remote);
+          setFalling(null);
+        } else f.v *= -0.3;
+      }
+      disc(g, f.col - 3, f.y, 0, f.p);
+    } else if (isPlayerTurn && findDropRow(state.board, hoverCol) >= 0) {
+      const y = 6.25 + Math.sin(g.time * 3) * 0.08, to = 5 - findDropRow(state.board, hoverCol);
+      disc(g, hoverCol - 3, y, 0, state.turn, Math.sin(g.time * 1.6) * 0.5);
+      g.glow(hoverCol - 3, to, 0, 0.62, state.turn === 1 ? RUBY : GOLD, 0.4 + 0.2 * Math.sin(g.time * 5));
+    }
+    spilled.current = spilled.current.filter((o) => {
+      if ((o.t += dt) > 0) {
+        o.v += 30 * dt;
+        o.y -= o.v * dt;
+        o.x += o.t * (o.x || 0.4) * dt * 2;
+      }
+      disc(g, o.x, o.y, o.y < -0.6 ? 0.9 : 0, o.p, o.t * 3);
+      return o.y > -4;
+    });
+    sparks.current.draw(g, dt, 7);
+    g.end(0.05);
+  });
+
+  const column = (e: React.PointerEvent) => {
+    const g = view.current, box = e.currentTarget.getBoundingClientRect(), u = (e.clientX - box.left) / box.width;
+    if (!g) return 3;
+    const [a] = g.project(-3, 2.5, 0.3), [b] = g.project(3, 2.5, 0.3);
+    return Math.max(0, Math.min(6, Math.round(((u - a) / (b - a)) * 6)));
+  };
+
+  const keys = useRef((_: KeyboardEvent) => {});
+  keys.current = (e) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+    const n = Number(e.key), side = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0;
+    if (side) setHoverCol((c) => Math.max(0, Math.min(6, c + side)));
+    else if (n >= 1 && n <= 7) {
+      if (isPlayerTurn) dropDisc(n - 1);
+    } else if (e.key === ' ' || e.key === 'ArrowDown' || e.key === 'Enter') {
+      if (isPlayerTurn) dropDisc(hoverCol);
+    } else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener('keydown', on);
+    return () => window.removeEventListener('keydown', on);
+  }, []);
+
+  const tab = (on: boolean) => `h-9 px-3 rounded-xl flex items-center gap-1.5 text-xs font-bold cursor-pointer ${on ? 'arcade-btn-primary' : 'bg-black/50 border border-white/20 text-white'}`;
+  const names = state.mode === 'cpu' ? (ar ? ['إنت', 'الكمبيوتر'] : ['You', 'Computer']) : state.mode === 'p2p' && link.connected ? (link.me === 1 ? (ar ? ['إنت', 'صاحبك'] : ['You', 'Friend']) : ar ? ['صاحبك', 'إنت'] : ['Friend', 'You']) : ar ? ['الأحمر', 'الذهبي'] : ['Ruby', 'Gold'];
 
   return (
-    <div className="flex flex-col items-center gap-3 w-full max-w-lg mx-auto select-none" dir={ar ? 'rtl' : 'ltr'}>
-      {/* Top sculpted control bar */}
-      <div className="arcade-panel w-full flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-2xl text-xs">
-        <div className="flex items-center gap-1.5">
-          <button type="button" onClick={() => reset('cpu')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold ${state.mode === 'cpu' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
-            <Monitor className="w-3.5 h-3.5" />
-            <span>{ar ? 'كمبيوتر' : 'CPU'}</span>
-          </button>
-          <button type="button" onClick={() => reset('local')} className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold ${state.mode === 'local' ? 'arcade-btn-primary' : 'arcade-btn'}`}>
-            <Users className="w-3.5 h-3.5" />
-            <span>{ar ? 'لاعبان' : '2P'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              reset('p2p');
-              if (onOpenP2P && !btManager.status.connected) onOpenP2P();
-            }}
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-bold ${state.mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}
-          >
-            <Wifi className="w-3.5 h-3.5" />
-            <span>P2P</span>
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1">
-          {state.mode === 'cpu' && (['easy', 'medium', 'hard'] as Level[]).map((lv) => (
-            <button key={lv} type="button" onClick={() => setState((p) => ({ ...p, level: lv }))} className={`px-2 py-1 rounded-lg text-[10px] font-bold ${state.level === lv ? 'arcade-btn-primary' : 'arcade-btn'}`}>
-              {lv === 'easy' ? (ar ? 'سهل' : 'E') : lv === 'medium' ? (ar ? 'وسط' : 'M') : ar ? 'صعب' : 'H'}
-            </button>
-          ))}
-          <button type="button" onClick={() => reset()} className="arcade-btn p-1.5 rounded-lg" aria-label="Reset">
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Active turn / live win-counting badge */}
-      <div className="text-xs font-extrabold flex items-center gap-2 min-h-[24px]">
-        {state.winner && state.winLine.length > 0 ? (
-          <span
-            className="px-3 py-1 rounded-full font-num flex items-center gap-2 shadow-lg"
-            style={{
-              backgroundColor: 'var(--arcade-surface-alt)',
-              border: '1.5px solid var(--arcade-primary)',
-              color: 'var(--arcade-primary)',
-            }}
-          >
-            <span className="w-3.5 h-3.5 rounded-full inline-block" style={discStyle(state.winner === 'draw' ? 1 : state.winner)} />
-            <span>
-              {state.winner === 1
-                ? ar ? 'تأكيد فوز اللاعب 1:' : 'P1 Win:'
-                : state.mode === 'cpu'
-                  ? ar ? 'تأكيد فوز الكمبيوتر:' : 'CPU Win:'
-                  : ar ? 'تأكيد فوز اللاعب 2:' : 'P2 Win:'}{' '}
-              {Math.min(revealedCount, state.winLine.length)} / {state.winLine.length}
-            </span>
-          </span>
-        ) : (
-          <>
-            <span className="w-4 h-4 rounded-full inline-block" style={discStyle(state.turn)} />
-            <span>
-              {state.winner === 'draw'
-                ? ar ? 'تعادل!' : 'Draw!'
-                : state.mode === 'p2p'
-                  ? !link.connected
-                    ? ar ? 'اربط الجهازين أول' : 'Link the two phones first'
-                    : myTurn ? (ar ? 'دورك' : 'Your turn') : ar ? 'دور صاحبك...' : 'Friend is playing...'
-                  : state.turn === 1
-                  ? ar ? 'دورك (الأحمر)' : 'Player 1 (Ruby)'
-                  : state.mode === 'cpu'
-                    ? ar ? 'دور الكمبيوتر...' : 'Computer...'
-                    : ar ? 'دور اللاعب 2 (الذهبي)' : 'Player 2 (Gold)'}
-            </span>
-          </>
-        )}
-      </div>
-
-      {/* Sculpted 3D Static Cabinet Stage (zero wobble, pure 3D depth & lighting) */}
+    <div className="pp-fill select-none" dir={ar ? 'rtl' : 'ltr'}>
       <div
-        className="w-full flex flex-col items-center pt-1 pb-4"
-        style={{ perspective: '980px' }}
-        dir="ltr"
+        className={`relative w-full h-full overflow-hidden bg-black text-white ${isPlayerTurn ? 'cursor-pointer' : ''}`}
+        style={{ touchAction: 'manipulation' }}
+        onPointerMove={(e) => isPlayerTurn && setHoverCol(column(e))}
+        onClick={(e) => isPlayerTurn && dropDisc(column(e as unknown as React.PointerEvent))}
+        data-board
       >
-        <div
-          className="relative w-full max-w-[392px]"
-          style={{
-            transform: 'rotateX(6deg)',
-            transformStyle: 'preserve-3d',
-          }}
-        >
-          {/* Floating 3D Preview Disc Row directly above the slots */}
-          <div className="grid grid-cols-7 gap-1.5 px-3.5 mb-2 h-10 sm:h-11 items-end pointer-events-none">
-            {Array.from({ length: COLS }).map((_, c) => {
-              const show = isPlayerTurn && hoverCol === c && findDropRow(state.board, c) !== -1;
-              return (
-                <div key={c} className="flex items-center justify-center h-full">
-                  <div
-                    className={`w-[82%] aspect-square rounded-full transition-all duration-150 ${
-                      show ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 -translate-y-2 scale-75'
-                    }`}
-                    style={{
-                      ...discStyle(state.turn),
-                      filter: 'drop-shadow(0 8px 10px rgba(0,0,0,0.45))',
-                    }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          {/* 3D Extruded Cabinet Frame */}
-          <div className="relative" style={{ transformStyle: 'preserve-3d' }}>
-            {/* Back extrusion shadow wall */}
-            <div
-              className="absolute inset-0 rounded-3xl pointer-events-none"
-              style={{
-                background: 'linear-gradient(180deg, #0b1c4d 0%, #071233 100%)',
-                transform: 'translate3d(0px, 12px, -18px)',
-                boxShadow: '0 28px 46px -14px rgba(0,0,0,0.8)',
-              }}
-            />
-
-            {/* Side beveled rim thickness */}
-            <div
-              className="absolute -inset-x-[3px] top-1 -bottom-2.5 rounded-3xl pointer-events-none"
-              style={{
-                background: 'linear-gradient(180deg, #1e3a8a 0%, #0f2159 100%)',
-                border: '1px solid rgba(147,197,253,0.22)',
-              }}
-            />
-
-            {/* Front glossy sculpted cabinet face */}
-            <div
-              className="relative rounded-3xl p-3 sm:p-3.5 overflow-hidden border"
-              style={{
-                background:
-                  'linear-gradient(162deg, #3b82f6 0%, #2563eb 28%, #1d4ed8 65%, #172554 100%)',
-                borderColor: 'rgba(219,234,254,0.38)',
-                boxShadow:
-                  'inset 0 3px 1px rgba(255,255,255,0.42), inset 0 -6px 14px rgba(7,18,51,0.7), 0 12px 24px -8px rgba(0,0,0,0.55)',
-              }}
-            >
-              {/* Diagonal glossy lacquer sheen across the cabinet */}
-              <div
-                className="absolute inset-0 pointer-events-none"
-                style={{
-                  background:
-                    'linear-gradient(118deg, rgba(255,255,255,0.18) 0%, rgba(255,255,255,0.03) 34%, transparent 35%, transparent 66%, rgba(255,255,255,0.06) 100%)',
-                }}
-              />
-
-              {/* Inner grid with live falling 3D disc + recessed sockets */}
-              <div className="relative">
-                {/* Animated falling disc layer */}
-                {falling && (() => {
-                  const eased = bounceEase(falling.progress);
-                  const topPct = -16 + eased * (falling.targetRow * (100 / ROWS) + 16);
-                  const leftPct = (falling.col / COLS) * 100;
-                  return (
-                    <div
-                      className="absolute z-10 pointer-events-none flex items-center justify-center"
-                      style={{
-                        width: `${100 / COLS}%`,
-                        height: `${100 / ROWS}%`,
-                        left: `${leftPct}%`,
-                        top: `${topPct}%`,
-                      }}
-                    >
-                      <div
-                        className="w-[84%] aspect-square rounded-full"
-                        style={discStyle(falling.player)}
-                      />
-                    </div>
-                  );
-                })()}
-
-                {/* 7×6 Socket Matrix */}
-                <div className="relative z-20 grid grid-cols-7 gap-1.5 sm:gap-2">
-                  {Array.from({ length: ROWS }).map((_, r) =>
-                    Array.from({ length: COLS }).map((__, c) => {
-                      const cell = state.board[r][c];
-                      const winOrder = state.winLine.findIndex(([wr, wc]) => wr === r && wc === c);
-                      const isRevealedWin = winOrder >= 0 && winOrder < revealedCount;
-                      const dimNonWin = Boolean(state.winner && state.winLine.length > 0 && !isRevealedWin && cell !== 0);
-                      const colFull = findDropRow(state.board, c) === -1;
-                      const isHovered = isPlayerTurn && hoverCol === c && !colFull;
-                      return (
-                        <div
-                          key={`${r}-${c}`}
-                          className="relative aspect-square rounded-full transition-all duration-200"
-                          style={{
-                            padding: '2px',
-                            background: isHovered
-                              ? 'radial-gradient(circle at 50% 0%, rgba(191,219,254,0.45), rgba(15,23,42,0.55))'
-                              : 'linear-gradient(180deg, rgba(15,23,42,0.65) 0%, rgba(191,219,254,0.22) 100%)',
-                          }}
-                        >
-                          <div
-                            className="w-full h-full rounded-full relative overflow-hidden flex items-center justify-center transition-all duration-200"
-                            style={
-                              cell === 0
-                                ? {
-                                    background:
-                                      'radial-gradient(circle at 50% 62%, rgba(255,255,255,0.06) 0%, var(--arcade-bg) 68%, #020617 100%)',
-                                    boxShadow:
-                                      'inset 0 6px 12px rgba(0,0,0,0.85), inset 0 -2px 3px rgba(255,255,255,0.1)',
-                                  }
-                                : {
-                                    ...discStyle(cell, isRevealedWin),
-                                    transform: isRevealedWin ? 'scale(1.12)' : undefined,
-                                    opacity: dimNonWin ? 0.36 : 1,
-                                    zIndex: isRevealedWin ? 25 : 1,
-                                  }
-                            }
-                          >
-                            {/* Glossy inner dome rim highlight on filled discs */}
-                            {cell !== 0 && (
-                              <span
-                                className="absolute inset-[16%] rounded-full pointer-events-none"
-                                style={{
-                                  border: '2px solid rgba(255,255,255,0.25)',
-                                  boxShadow: 'inset 0 3px 6px rgba(0,0,0,0.22)',
-                                }}
-                              />
-                            )}
-                            {/* Counted step badge (1, 2, 3, 4!) */}
-                            {isRevealedWin && (
-                              <span
-                                className="relative z-10 w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-xs sm:text-sm font-black font-num shadow-xl"
-                                style={{
-                                  backgroundColor: '#ffffff',
-                                  color: '#0f172a',
-                                  boxShadow: '0 0 14px rgba(255,255,255,0.95)',
-                                  animation: 'victory-pop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1)',
-                                }}
-                              >
-                                {winOrder + 1}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-
-                {/* Winning 4-in-a-row laser glow connector */}
-                {winLineCoords && (
-                  <svg
-                    viewBox="0 0 100 100"
-                    preserveAspectRatio="none"
-                    className="absolute inset-0 w-full h-full z-30 pointer-events-none"
-                  >
-                    <line
-                      x1={winLineCoords.x1}
-                      y1={winLineCoords.y1}
-                      x2={winLineCoords.x2}
-                      y2={winLineCoords.y2}
-                      stroke="#ffffff"
-                      strokeWidth="3.5"
-                      strokeLinecap="round"
-                      opacity="0.88"
-                    />
-                  </svg>
-                )}
-              </div>
+        <canvas ref={ref} className={`absolute inset-0 w-full h-full block ${showModal && iLost ? 'pp-gray' : ''}`} />
+        <canvas ref={pen} className="absolute inset-0 w-full h-full block pointer-events-none" />
+        {!ok && <p className="absolute inset-0 flex items-center justify-center p-8 text-center">{ar ? 'هالمتصفح ما بيدعم الرسم الثلاثي الأبعاد. جرب Chrome.' : 'This browser cannot draw 3D. Try Chrome.'}</p>}
+        <div className="absolute inset-x-0 top-0 p-2.5 flex flex-wrap items-center justify-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <button type="button" onClick={() => reset('cpu')} className={tab(state.mode === 'cpu')}><Monitor className="w-4 h-4" />{ar ? 'كمبيوتر' : 'Computer'}</button>
+          <button type="button" onClick={() => reset('local')} className={tab(state.mode === 'local')}><Users className="w-4 h-4" />{ar ? 'لاعبين' : '2 players'}</button>
+          <button type="button" onClick={() => { reset('p2p'); if (onOpenP2P && !btManager.status.connected) onOpenP2P(); }} className={tab(state.mode === 'p2p')}><Wifi className="w-4 h-4" />{ar ? 'واي فاي' : 'Wi-Fi'}</button>
+          <button type="button" onClick={() => reset()} className={tab(false)} aria-label={ar ? 'من جديد' : 'Restart'}><RotateCcw className="w-4 h-4" /></button>
+          {state.mode === 'cpu' && (
+            <div className="flex gap-1 basis-full justify-center sm:basis-auto">
+              {(['easy', 'medium', 'hard'] as Level[]).map((lv, i) => (
+                <button key={lv} type="button" onClick={() => setState((p) => ({ ...p, level: lv }))} className={tab(state.level === lv)}>{(ar ? ['سهل', 'وسط', 'صعب'] : ['Easy', 'Medium', 'Hard'])[i]}</button>
+              ))}
             </div>
-
-            {/* Twin sculpted 3D stand feet beneath the frame */}
-            <div className="flex items-start justify-between px-4 -mt-1 pointer-events-none">
-              <div
-                className="w-10 h-5 rounded-b-xl"
-                style={{
-                  background: 'linear-gradient(180deg, #1e3a8a 0%, #0a173d 100%)',
-                  boxShadow: '0 8px 16px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.25)',
-                  transform: 'skewX(-12deg)',
-                }}
-              />
-              <div
-                className="w-10 h-5 rounded-b-xl"
-                style={{
-                  background: 'linear-gradient(180deg, #1e3a8a 0%, #0a173d 100%)',
-                  boxShadow: '0 8px 16px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.25)',
-                  transform: 'skewX(12deg)',
-                }}
-              />
-            </div>
-
-            {/* Grounded ambient table shadow */}
-            <div
-              className="mx-auto mt-1 h-3.5 w-[86%] rounded-full pointer-events-none"
-              style={{
-                background: 'radial-gradient(ellipse at center, rgba(0,0,0,0.6) 0%, transparent 72%)',
-              }}
-            />
-          </div>
-
-          {/* The whole column is the button: press anywhere from the top of the frame to its feet */}
-          <div className="absolute inset-0 px-3 sm:px-3.5 grid grid-cols-7" style={{ transform: 'translateZ(2px)' }}>
-            {Array.from({ length: COLS }).map((_, c) => (
-              <button
-                key={c}
-                type="button"
-                data-col={c}
-                onPointerEnter={() => setHoverCol(c)}
-                onClick={() => dropDisc(c)}
-                disabled={!isPlayerTurn || findDropRow(state.board, c) === -1}
-                aria-label={`${ar ? 'عامود' : 'Column'} ${c + 1}`}
-                className={`rounded-xl cursor-pointer disabled:cursor-default active:bg-white/15 ${c === 0 ? '-ml-3' : ''} ${c === COLS - 1 ? '-mr-3' : ''}`}
-                style={{ touchAction: 'manipulation' }}
-              />
-            ))}
-          </div>
+          )}
         </div>
+        <div className="absolute inset-x-0 bottom-3 flex items-center justify-center gap-3 pointer-events-none text-sm sm:text-base font-extrabold" dir="ltr">
+          {([1, 2] as const).map((p) => (
+            <span key={p} className="flex items-center gap-2 px-4 h-10 rounded-full bg-black/60 border-2 transition-all" style={{ borderColor: !state.winner && state.turn === p ? (p === 1 ? '#ff5a6e' : '#ffc93c') : 'transparent', opacity: state.winner || state.turn === p ? 1 : 0.55 }}>
+              <i className="w-4 h-4 rounded-full" style={{ background: p === 1 ? '#e11d48' : '#fbbf24' }} />{names[p - 1]}
+            </span>
+          ))}
+        </div>
+        {state.mode === 'p2p' && !link.connected && <p className="absolute inset-x-0 bottom-16 text-center text-sm font-bold">{ar ? 'اربط الجهازين أول' : 'Link the two phones first'}</p>}
       </div>
 
       {showModal && state.winner && state.winner !== 'draw' && (state.mode === 'local' || state.winner === (state.mode === 'p2p' ? link.me : 1)) && (
@@ -621,12 +394,13 @@ export const Connect4Game: React.FC<Props> = ({ lang, onOpenP2P }) => {
           replayLabel={ar ? 'مباراة جديدة' : 'Play Again'}
         />
       )}
-      {showModal && (state.winner === 'draw' || (state.winner && state.mode !== 'local' && state.winner !== (state.mode === 'p2p' ? link.me : 1))) && (
+      {showModal && iLost && <Defeat gameId="connect4" headline={state.mode === 'p2p' ? (ar ? 'فاز صاحبك' : 'Your friend wins') : ar ? 'فاز الكمبيوتر' : 'Computer wins'} onReplay={() => reset()} replayLabel={ar ? 'مباراة جديدة' : 'Play again'} />}
+      {showModal && state.winner === 'draw' && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
           <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
             <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
             <h3 className="text-xl font-extrabold">
-              {state.winner === 'draw' ? (ar ? 'تعادل!' : 'Draw!') : state.mode === 'p2p' ? (ar ? 'فاز صاحبك' : 'Your friend wins') : (ar ? 'فاز الكمبيوتر' : 'Computer Wins')}
+              {ar ? 'تعادل!' : 'Draw!'}
             </h3>
             <button type="button" onClick={() => reset()} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
               {ar ? 'مباراة جديدة' : 'Play Again'}

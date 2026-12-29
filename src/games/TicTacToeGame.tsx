@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { RotateCcw, Monitor, Users, Wifi, Trophy, Grid3X3 } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
@@ -6,7 +6,9 @@ import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
 import { useResult } from '../hooks/useResult';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import { useWinReveal } from '../hooks/useWinReveal';
+import { useLink } from '../hooks/useLink';
 
 type Mark = '' | 'X' | 'O';
 type Mode = 'cpu' | 'local' | 'p2p';
@@ -33,6 +35,8 @@ interface XOState {
   mode: Mode;
   level: Level;
   scores: { X: number; O: number; draw: number };
+  /** Two players: nobody plays until they say who starts this round. */
+  ask?: boolean;
 }
 
 function makeEmpty(size: BoardSize): Mark[] {
@@ -360,11 +364,15 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
   });
 
   const need = useMemo(() => getWinNeed(state.size), [state.size]);
+  const link = useLink();
+  const askRef = useRef(false);
+  askRef.current = Boolean(state.ask);
   const myP2PMark: 'X' | 'O' = btManager.status.role === 'guest' ? 'O' : 'X';
+  const iLost = !!state.winner && state.winner !== 'draw' && (state.mode === 'cpu' ? state.winner === 'O' : state.mode === 'p2p' && link.connected && state.winner !== myP2PMark);
   const { revealedCount, showModal } = useWinReveal(
     Boolean(state.winner),
     state.winLine.length,
-    { stepMs: 360, holdMs: 800 }
+    { stepMs: 360, holdMs: 800, sad: iLost }
   );
 
   useEffect(() => {
@@ -385,12 +393,11 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
       const res = checkWinner(nb, prev.size, nNeed);
 
       if (!isRemote && prev.mode === 'p2p' && btManager.status.connected) {
-        btManager.send({ game: 'xo', type: 'move', payload: { idx } });
+        btManager.send({ game: 'xo', type: 'move', payload: { idx, m: prev.turn } });
       }
 
       if (res) {
         const nextScores = { ...prev.scores, [res.winner]: prev.scores[res.winner] + 1 };
-        if (prev.mode === 'cpu' && res.winner === 'O') soundFx.playGameOver();
         return {
           ...prev,
           board: nb,
@@ -432,12 +439,26 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
         size: targetSize,
         board: makeEmpty(targetSize),
         turn: 'X',
+        ask: prev.mode !== 'cpu',
         winner: null,
         winLine: [],
         scores: keepScores ? prev.scores : { X: 0, O: 0, draw: 0 },
       };
     });
   }, []);
+
+  const startWith = useCallback((m: 'X' | 'O', isRemote = false) => {
+    soundFx.playMatch();
+    setState((prev) => {
+      if (!isRemote && prev.mode === 'p2p' && btManager.status.connected) btManager.send({ game: 'xo', type: 'first', payload: { m } });
+      return { ...prev, turn: m, ask: false, board: makeEmpty(prev.size), winner: null, winLine: [] };
+    });
+  }, []);
+
+  // Two linked phones always play each other, whichever of them opened the game
+  useEffect(() => {
+    if (link.connected) setState((s) => (s.mode === 'p2p' ? s : { ...s, mode: 'p2p', board: makeEmpty(s.size), turn: 'X', ask: true, winner: null, winLine: [] }));
+  }, [link.connected]);
 
   // CPU turn
   useEffect(() => {
@@ -451,19 +472,21 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
 
   // P2P offline link listener
   useEffect(() => {
-    return btManager.onMessage((msg) => {
-      if (msg.game !== 'xo') return;
-      const data = (msg.payload || {}) as { idx?: number; size?: BoardSize };
+    return btManager.listen('xo', (msg) => {
+      const data = (msg.payload || {}) as { idx?: number; size?: BoardSize; m?: 'X' | 'O' };
       if (msg.type === 'move' && typeof data.idx === 'number') {
-        applyMove(data.idx, undefined, true);
+        applyMove(data.idx, data.m, true);
+      } else if (msg.type === 'first' && data.m) {
+        // Both pressed at once: the phone that made the link has the last word
+        if (askRef.current || btManager.status.role === 'guest') startWith(data.m, true);
       } else if (msg.type === 'reset') {
         resetRound(data.size, true, true);
       }
     });
-  }, [applyMove, resetRound]);
+  }, [applyMove, resetRound, startWith]);
 
   const handleCellClick = (idx: number) => {
-    if (state.winner || state.board[idx]) return;
+    if (state.winner || state.board[idx] || state.ask) return;
     if (state.mode === 'cpu' && state.turn !== 'X') return;
     if (state.mode === 'p2p' && btManager.status.connected && state.turn !== myP2PMark) return;
     applyMove(idx, state.turn);
@@ -475,7 +498,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
     hard: { en: 'Hard', ar: 'صعب' },
   };
 
-  const showCelebration = state.winner === 'X' || (state.winner === 'O' && state.mode !== 'cpu');
+  const showCelebration = state.winner !== 'draw' && !iLost;
 
   return (
     <div className="w-full max-w-lg mx-auto flex flex-col items-center gap-3 sm:gap-4 select-none" dir={ar ? 'rtl' : 'ltr'}>
@@ -483,7 +506,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
       <div className="flex flex-wrap items-center justify-center gap-1.5 w-full">
         <button
           type="button"
-          onClick={() => setState((s) => ({ ...s, mode: 'cpu', board: makeEmpty(s.size), turn: 'X', winner: null, winLine: [] }))}
+          onClick={() => setState((s) => ({ ...s, mode: 'cpu', board: makeEmpty(s.size), turn: 'X', ask: false, winner: null, winLine: [] }))}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${state.mode === 'cpu' ? 'arcade-btn-primary' : 'arcade-btn'}`}
         >
           <Monitor className="w-3.5 h-3.5" />
@@ -491,7 +514,7 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
         </button>
         <button
           type="button"
-          onClick={() => setState((s) => ({ ...s, mode: 'local', board: makeEmpty(s.size), turn: 'X', winner: null, winLine: [] }))}
+          onClick={() => setState((s) => ({ ...s, mode: 'local', board: makeEmpty(s.size), turn: 'X', ask: true, winner: null, winLine: [] }))}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${state.mode === 'local' ? 'arcade-btn-primary' : 'arcade-btn'}`}
         >
           <Users className="w-3.5 h-3.5" />
@@ -500,13 +523,13 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
         <button
           type="button"
           onClick={() => {
-            setState((s) => ({ ...s, mode: 'p2p' }));
+            setState((s) => ({ ...s, mode: 'p2p', board: makeEmpty(s.size), turn: 'X', ask: true, winner: null, winLine: [] }));
             if (!btManager.status.connected) onOpenP2P?.();
           }}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 ${state.mode === 'p2p' ? 'arcade-btn-primary' : 'arcade-btn'}`}
         >
           <Wifi className="w-3.5 h-3.5" />
-          <span>{ar ? 'ربط أوفلاين' : '2P Link'}</span>
+          <span>{ar ? 'واي فاي' : '2P Link'}</span>
         </button>
       </div>
 
@@ -648,8 +671,29 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
       </div>
 
       {/* Sculpted 3D XO Grid — strictly locked equal squares on all sizes */}
+      <div className="relative w-full max-w-[380px]">
+      {state.ask && !state.winner && (
+        <div className="absolute inset-0 z-10 rounded-3xl flex flex-col items-center justify-center gap-5 bg-black/70 text-white" dir={ar ? 'rtl' : 'ltr'}>
+          <h3 className="text-2xl font-extrabold">{ar ? 'مين بيبلّش؟' : 'Who starts?'}</h3>
+          <div className="flex gap-4" dir="ltr">
+            {(['X', 'O'] as const).map((m) => (
+              <button
+                key={m}
+                type="button"
+                data-first={m}
+                onClick={() => startWith(m)}
+                className="arcade-btn w-28 h-28 rounded-3xl flex flex-col items-center justify-center font-extrabold"
+                style={{ color: m === 'X' ? 'var(--arcade-primary)' : 'var(--arcade-cool)' }}
+              >
+                <span className="text-5xl leading-none">{m === 'X' ? '✕' : '◯'}</span>
+                {state.mode === 'p2p' && link.connected && <span className="text-xs mt-2">{m === myP2PMark ? (ar ? 'أنا' : 'Me') : ar ? 'صاحبي' : 'My friend'}</span>}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       <div
-        className="w-full max-w-[380px] aspect-square arcade-well rounded-3xl p-2.5 sm:p-3 grid"
+        className="w-full aspect-square arcade-well rounded-3xl p-2.5 sm:p-3 grid"
         dir="ltr"
         style={{
           gridTemplateColumns: `repeat(${state.size}, minmax(0, 1fr))`,
@@ -718,9 +762,11 @@ export const TicTacToeGame: React.FC<TicTacToeGameProps> = ({ lang, onOpenP2P })
           );
         })}
       </div>
+      </div>
 
       {/* Quick replay button after CPU win or draw */}
-      {showModal && (state.winner === 'draw' || (state.winner === 'O' && state.mode === 'cpu')) && (
+      {showModal && iLost && <Defeat gameId="xo" headline={state.mode === 'cpu' ? (ar ? 'فاز الكمبيوتر' : 'Computer wins') : ar ? 'فاز صاحبك' : 'Your friend wins'} score={`${state.scores.X} – ${state.scores.O}`} onReplay={() => resetRound(state.size, true)} replayLabel={ar ? 'جولة جديدة' : 'Play again'} />}
+      {showModal && state.winner === 'draw' && (
         <button
           type="button"
           onClick={() => resetRound(state.size, true)}

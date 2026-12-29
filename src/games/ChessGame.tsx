@@ -4,6 +4,7 @@ import { saveGameState, loadGameState, recordMatch } from '../utils/storage';
 import { chessMove } from '../engine/chessAi';
 import { btManager, P2PStatus } from '../utils/bluetooth';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import {
   Play,
   Users,
@@ -580,8 +581,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
 
   // Listen for incoming P2P chess moves/resets
   useEffect(() => {
-    return btManager.onMessage((msg) => {
-      if (msg.game !== 'chess') return;
+    return btManager.listen('chess', (msg) => {
       if (msg.type === 'MOVE' && msg.payload) {
         const { fromR, fromC, toR, toC, promo } = msg.payload as {
           promo?: PieceType;
@@ -672,7 +672,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
       const move =
         state.turn === targetAttacker
           ? pickAutoMateMove(state.board, targetAttacker, autoMateVisitedRef.current, CHESS_MOVE_OPS)
-          : chessMove(state.board, state.turn, 'hard', 80);
+          : chessMove(state.board, state.turn, 'best', 80);
       if (move) {
         applyMoveInternal(move.from[0], move.from[1], move.to[0], move.to[1], false);
       } else {
@@ -754,6 +754,8 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
   const winningSideColor: PieceColor = state.resignedWinner || (state.turn === 'w' ? 'b' : 'w');
   const winningSideLabel = winningSideColor === 'w' ? side1Name : side2Name;
 
+  const iLost = state.isCheckmate && state.gameMode !== 'local' && (state.resignedWinner || (state.turn === 'w' ? 'b' : 'w')) !== myColorIn(state.gameMode);
+
   // Dynamic Camera Zoom Origin directly on the trapped enemy King during Checkmate Finale!
   const zoomTransform = finale
     ? {
@@ -823,7 +825,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
             }`}
           >
             <Link2 className="w-3.5 h-3.5" />
-            <span>{ar ? 'ربط أوفلاين' : 'P2P'}</span>
+            <span>{ar ? 'واي فاي' : 'Wi-Fi'}</span>
           </button>
         </div>
 
@@ -869,7 +871,7 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
                   p2pStatus.role === 'guest' ? side2Name : side1Name
                 }`
               : ar
-                ? 'اضغط "ربط أوفلاين" لربط متصفح آخر'
+                ? 'اضغط "واي فاي" لربط متصفح آخر'
                 : 'Click "P2P" to link another device'}
           </div>
         ) : (
@@ -1210,7 +1212,8 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
               finale={finale}
               onShatterMoment={() => {
                 setKingShattered(true);
-                soundFx.playChessShatter();
+                if (iLost) soundFx.playGameOver();
+                else soundFx.playChessShatter();
               }}
             />
           </div>
@@ -1219,11 +1222,11 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
           {finale && !showVictoryModal && (
             <div className="pointer-events-none absolute inset-x-0 bottom-3 z-40 flex justify-center px-3">
               <div
-                className="px-4 py-1.5 rounded-2xl border-2 text-xs sm:text-sm font-black shadow-2xl animate-bounce"
+                className={`px-4 py-1.5 rounded-2xl border-2 text-xs sm:text-sm font-black shadow-2xl ${iLost ? '' : 'animate-bounce'}`}
                 style={{
                   backgroundColor: 'rgba(15, 10, 20, 0.92)',
-                  borderColor: '#facc15',
-                  color: '#fef08a',
+                  borderColor: iLost ? '#8fa3b8' : '#facc15',
+                  color: iLost ? '#cbd5e1' : '#fef08a',
                 }}
               >
                 {ar
@@ -1251,7 +1254,10 @@ export const ChessGame: React.FC<ChessProps> = ({ lang, onOpenP2P }) => {
       )}
 
       {/* Checkmate Victory Overlay (appears cleanly right after the 2.15s Zoom & Crown Shatter Finale!) */}
-      {showVictoryModal && state.isCheckmate && (
+      {showVictoryModal && state.isCheckmate && iLost && (
+        <Defeat gameId="chess" headline={ar ? 'كش مات، خسرت هالمرة' : 'Checkmate, you lost'} onReplay={() => resetGame(true)} replayLabel={ar ? 'مباراة جديدة' : 'New Game'} />
+      )}
+      {showVictoryModal && state.isCheckmate && !iLost && (
         <VictoryOverlay
           gameId="chess"
           headline={ar ? 'كش مات ملكي! ♛' : 'ROYAL CHECKMATE! ♛'}

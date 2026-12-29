@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
-import { Play, Trophy, User, Monitor } from 'lucide-react';
+import { Play, User, Monitor } from 'lucide-react';
 import { CardRenderer, VALUE_LABELS, SUIT_NAMES, type CardSuit, type SolitaireCard } from '../components/CardRenderer';
 import type { Language } from '../types/arcade';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 
 interface HeartsTrickCard {
   playerIndex: number;
@@ -600,31 +601,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
           replayLabel={ar ? 'لعبة جديدة' : 'Play Again'}
         />
       )}
-      {state.isGameOver && state.winnerIndex !== 0 && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 text-center">
-          <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full shadow-2xl">
-            <Trophy className="w-12 h-12 mx-auto mb-3" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-bold mb-3">
-              {ar ? `الفائز: ${names[state.winnerIndex ?? 0]}` : `Winner: ${names[state.winnerIndex ?? 0]}`}
-            </h3>
-            <div className="arcade-panel rounded-xl p-2.5 text-xs space-y-1.5 mb-4 tabular-nums">
-              {names.map((name, i) => (
-                <div key={i} className="flex items-center justify-between">
-                  <span className="font-bold">{name}</span>
-                  <strong>{state.totalScores[i]}</strong>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={handleRestartFullGame}
-              className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm"
-            >
-              {ar ? 'لعبة جديدة' : 'New Game'}
-            </button>
-          </div>
-        </div>
-      )}
+      {state.isGameOver && state.winnerIndex !== 0 && <Defeat gameId="hearts" headline={ar ? `فاز ${names[state.winnerIndex ?? 0]}` : `${names[state.winnerIndex ?? 0]} wins`} subline={names.map((n, i) => `${n}: ${state.totalScores[i]}`).join(' · ')} onReplay={handleRestartFullGame} />}
     </div>
   );
 };

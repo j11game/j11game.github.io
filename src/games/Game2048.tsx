@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { RotateCcw, Undo2, Trophy } from 'lucide-react';
+import { RotateCcw, Undo2 } from 'lucide-react';
 import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { VictoryOverlay } from '../components/VictoryOverlay';
+import { Defeat } from '../components/Defeat';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 
 interface Game2048State {
@@ -295,21 +296,7 @@ export const Game2048: React.FC<Props> = ({ lang }) => {
           }}
         />
       )}
-      {state.isGameOver && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="arcade-mother-board rounded-2xl p-6 max-w-sm w-full text-center space-y-4">
-            <Trophy className="w-12 h-12 mx-auto" style={{ color: 'var(--arcade-warn)' }} />
-            <h3 className="text-xl font-extrabold">{ar ? 'انتهت الحركات' : 'No Moves Left'}</h3>
-            <div className="arcade-well rounded-xl p-3 font-num text-sm flex justify-around">
-              <span>{ar ? 'النقاط:' : 'Score:'} <strong className="arcade-accent">{state.score}</strong></span>
-              <span>{ar ? 'الأعلى:' : 'Best:'} <strong>{state.best}</strong></span>
-            </div>
-            <button type="button" onClick={reset} className="arcade-btn-primary w-full py-2.5 rounded-xl text-sm">
-              {ar ? 'لعبة جديدة' : 'Play Again'}
-            </button>
-          </div>
-        </div>
-      )}
+      {state.isGameOver && <Defeat gameId="game2048" headline={ar ? 'خلصت الحركات' : 'No moves left'} score={state.score} record={state.score > 0 && state.score >= state.best} subline={`${ar ? 'أحسن رقم' : 'Best'}: ${state.best}`} onReplay={reset} />}
     </div>
   );
 };

@@ -4,6 +4,7 @@ import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { sharp } from '../engine/sharp';
 import { recordGameStats, loadGameState, saveGameState, requestExitToLobby } from '../utils/storage';
+import { SadFace } from '../components/Defeat';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 
 interface GateEntity {
@@ -1566,9 +1567,9 @@ export const CrowdRushGame: React.FC<Props> = ({ lang }) => {
 
         {/* Defeat Modal */}
         {phase === 'lost' && (
-          <div className="absolute inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-5">
+          <div className="pp-loss absolute inset-0 flex items-center justify-center p-5">
             <div className="arcade-mother-board rounded-3xl p-6 max-w-xs w-full text-center space-y-4">
-              <Skull className="w-12 h-12 mx-auto text-rose-400" />
+              <SadFace />
               <h3 className="text-xl font-black">{ar ? 'انهزم الجيش!' : 'SQUAD DEFEATED'}</h3>
               <p className="text-xs arcade-muted font-num">
                 {ar ? `المرحلة ${stage} · النقاط ${hudScore}` : `Stage ${stage} · Score ${hudScore}`}
