@@ -35,8 +35,23 @@ const announce = () => {
   if (registration?.waiting && navigator.serviceWorker.controller) readyListeners.forEach((fn) => fn());
 };
 
+/** A first visit on weak airport Wi-Fi may fail half way: keep trying while the page is open. */
+let pause = 3000;
+let timer = 0;
+function tryAgain() {
+  if (timer) return;
+  timer = window.setTimeout(() => {
+    timer = 0;
+    void startUpdates();
+  }, pause);
+  pause = Math.min(pause + 2000, 20_000);
+}
+
 function watch(worker: ServiceWorker | null) {
-  worker?.addEventListener('statechange', () => worker.state === 'installed' && announce());
+  worker?.addEventListener('statechange', () => {
+    if (worker.state === 'installed') announce();
+    else if (worker.state === 'redundant' && !registration?.active) tryAgain();
+  });
 }
 
 /** Calls `fn` when a new version is stored in full and can be opened, even offline. */
@@ -57,8 +72,9 @@ export async function startUpdates(): Promise<void> {
     if (await caches.has('pp-' + APP_VERSION)) for (const k of await caches.keys()) if (/^workbox|^google-fonts/.test(k)) void caches.delete(k);
     // Ask the browser not to throw the games away when the phone is short of space.
     void navigator.storage?.persist?.();
-  } catch {
-    // Private mode or blocked storage: the site still works online.
+  } catch (e) {
+    // Private mode or blocked storage: the site still works online. Anything else is the network.
+    if ((e as Error).name !== 'SecurityError') tryAgain();
   }
 }
 
