@@ -516,6 +516,130 @@ class SoundSynthesizer {
   // PUBLIC GAMEPLAY & FOLEY SFX API (100% compatible with all 23 games!)
   // =========================================================================
 
+  /** Ultra-subtle carved wooden chess piece touch (ZERO mosquito/fly beep!) */
+  public playChessSelect() {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.initCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      this.playNoiseBurst(ctx, {
+        startTime: now,
+        dur: 0.022,
+        vol: 0.14,
+        filterType: 'bandpass',
+        startFreq: 1350,
+        endFreq: 900,
+        Q: 2.8,
+        reverb: 0.08,
+      });
+      this.playSubPunch(ctx, 280, 140, 0.028, 0.09, now, 0.05);
+    } catch {}
+  }
+
+  /** Rich weighted wooden/marble chess piece landing clack on a felt board */
+  public playChessSlide() {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.initCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      // Soft felt slide brush
+      this.playNoiseBurst(ctx, {
+        startTime: now,
+        dur: 0.04,
+        vol: 0.09,
+        filterType: 'bandpass',
+        startFreq: 1200,
+        endFreq: 680,
+        Q: 1.5,
+        reverb: 0.1,
+      });
+      // Solid mahogany wood-on-wood knock
+      this.playSubPunch(ctx, 195, 72, 0.078, 0.30, now + 0.015, 0.14);
+      this.playNoiseBurst(ctx, {
+        startTime: now + 0.015,
+        dur: 0.032,
+        vol: 0.24,
+        filterType: 'bandpass',
+        startFreq: 1100,
+        endFreq: 520,
+        Q: 2.6,
+        reverb: 0.14,
+      });
+    } catch {}
+  }
+
+  /** Heavy piece-on-piece wooden smash + flying toss tumble clatter */
+  public playChessCapture() {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.initCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      // Primary heavy collision
+      this.playSubPunch(ctx, 225, 58, 0.13, 0.36, now, 0.2);
+      this.playNoiseBurst(ctx, {
+        startTime: now,
+        dur: 0.055,
+        vol: 0.30,
+        filterType: 'bandpass',
+        startFreq: 1650,
+        endFreq: 620,
+        Q: 2.0,
+        reverb: 0.22,
+      });
+      // Secondary flying piece knock-off swoosh + bounce clack
+      this.playNoiseBurst(ctx, {
+        startTime: now + 0.06,
+        dur: 0.12,
+        vol: 0.12,
+        filterType: 'bandpass',
+        startFreq: 900,
+        endFreq: 2100,
+        Q: 1.3,
+        reverb: 0.2,
+        pan: 0.35,
+      });
+      this.playSubPunch(ctx, 290, 110, 0.05, 0.16, now + 0.17, 0.18);
+    } catch {}
+  }
+
+  /** Dramatic cinematic Checkmate strike & shattering golden crown cascade */
+  public playChessShatter() {
+    if (!this.enabled) return;
+    try {
+      const ctx = this.initCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      // Deep timpani / royal impact boom
+      this.playSubPunch(ctx, 145, 32, 0.55, 0.46, now, 0.42);
+      // Crystalline marble/crown shatter burst
+      this.playNoiseBurst(ctx, {
+        startTime: now + 0.02,
+        dur: 0.36,
+        vol: 0.30,
+        filterType: 'highpass',
+        startFreq: 2400,
+        endFreq: 1200,
+        Q: 1.1,
+        reverb: 0.5,
+      });
+      // Sparkling tumbling metallic crown shards across stereo field
+      [1568, 2093, 1318, 2637, 1760, 1175].forEach((f, idx) => {
+        this.playBellVoice(
+          ctx,
+          f,
+          0.32 + idx * 0.05,
+          0.16 - idx * 0.015,
+          now + 0.04 + idx * 0.055,
+          (idx % 2 === 0 ? -1 : 1) * (0.25 + idx * 0.1),
+          0.52
+        );
+      });
+    } catch {}
+  }
+
   /** Modern tactile UI/gameplay chime (replaces raw 8-bit square beeps!) */
   public playBeep(freq = 600, duration = 0.06, type: OscillatorType = 'triangle') {
     if (!this.enabled) return;
