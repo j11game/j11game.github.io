@@ -176,6 +176,9 @@ export class Stage {
   pen: CanvasRenderingContext2D | null = null;
   /** Something was written on it, so it has to be wiped. */
   inked = false;
+  private words = new Map<string, HTMLCanvasElement>();
+  /** The font came late: write everything again */
+  private rewrite = () => this.words.clear();
   private glows: number[] = [];
   private base: number[] | null = null;
   private vp: M4 = new Float32Array(16);
@@ -192,6 +195,7 @@ export class Stage {
     const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: matchMedia('(pointer:fine)').matches ? 'high-performance' : 'low-power' });
     if (!gl) throw new Error('webgl2');
     this.gl = gl;
+    document.fonts.addEventListener('loadingdone', this.rewrite);
     this.inst = gl.createBuffer()!;
     this.map = gl.createTexture()!;
     gl.activeTexture(gl.TEXTURE1);
@@ -338,20 +342,33 @@ export class Stage {
     if (!c) return;
     const [px, py, k] = this.project(x, y, z), w = c.canvas.width;
     this.inked = true;
+    // Letters are slow to draw, so each word is drawn once and then only copied
+    const px1 = Math.max(4, size * k * w), px0 = 2 ** Math.ceil(Math.log2(Math.min(256, Math.max(24, px1)))), key = text + color + px0;
+    let pic = this.words.get(key);
+    if (!pic) {
+      if (this.words.size > 90) this.words.clear();
+      pic = document.createElement('canvas');
+      const font = `800 ${px0}px Changa, "Segoe UI Emoji", "Noto Color Emoji", sans-serif`, d = pic.getContext('2d')!;
+      d.font = font;
+      pic.width = Math.ceil(d.measureText(text).width + px0 * 0.5);
+      pic.height = Math.ceil(px0 * 1.7);
+      d.font = font;
+      d.textAlign = 'center';
+      d.direction = /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr';
+      d.textBaseline = 'middle';
+      d.lineWidth = px0 * 0.14;
+      d.lineJoin = 'round';
+      d.strokeStyle = '#0009';
+      if (/[\w\u0600-\u06ff]/.test(text)) d.strokeText(text, pic.width / 2, pic.height / 2);
+      d.fillStyle = color;
+      d.fillText(text, pic.width / 2, pic.height / 2);
+      this.words.set(key, pic);
+    }
+    const f = px1 / px0, pw = pic.width * f, ph = pic.height * f;
     c.globalAlpha = Math.max(0, Math.min(1, alpha));
-    c.font = `800 ${Math.max(4, Math.round(size * k * w))}px Changa, "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-    c.textAlign = 'center';
-    c.direction = /[\u0600-\u06ff]/.test(text) ? 'rtl' : 'ltr';
-    c.textBaseline = 'middle';
-    c.lineWidth = Math.max(2, size * k * w * 0.14);
-    c.lineJoin = 'round';
-    c.strokeStyle = '#0009';
-    if (/\w/.test(text)) c.strokeText(text, px * w, py * c.canvas.height);
-    c.fillStyle = color;
-    c.fillText(text, px * w, py * c.canvas.height);
+    c.drawImage(pic, px * w - pw / 2, py * c.canvas.height - ph / 2, pw, ph);
     c.globalAlpha = 1;
   }
-
   /** Everything drawn inside `parts` moves, turns and scales as one body. */
   body(x: number, y: number, z: number, rx: number, ry: number, rz: number, s: number, parts: () => void) {
     this.base = [...spin(rx, ry, rz).map((v) => v * s), x, y, z];
@@ -504,6 +521,7 @@ export class Stage {
   }
 
   free() {
+    document.fonts.removeEventListener('loadingdone', this.rewrite);
     this.gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }
