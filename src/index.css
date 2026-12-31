@@ -395,6 +395,25 @@ body[data-deck='big'] .pp-fan .pc-n { transform: translateX(-10px); }
   from { transform: perspective(300px) rotateY(-540deg) scale(0.2); }
 }
 
+/* Somebody takes the pack of Mork: it rises, opens like a fan, and flies to that player */
+.pack-gone { position: absolute; inset: 0; z-index: 1120; overflow: hidden; pointer-events: none; animation: pack-dim 2.7s both; }
+@keyframes pack-dim { 0%, 100% { background: transparent; } 15%, 75% { background: #0009; } }
+.pack-gone > div { position: absolute; width: calc(var(--u) * 1.15); height: calc(var(--u) * 1.56); margin: calc(var(--u) * -0.78) calc(var(--u) * -0.57); animation: pack-fly 2.7s cubic-bezier(0.3, 0, 0.2, 1) both; }
+@keyframes pack-fly {
+  0% { left: 14%; top: 50%; scale: 0.6; }
+  17%, 70% { left: 50%; top: 40%; scale: 1.15; }
+  96%, 100% { left: var(--x); top: var(--y); scale: 0.3; opacity: 1; }
+  100% { opacity: 0; }
+}
+.pack-gone span { position: absolute; inset: 0; border-radius: 9%; transform-origin: 50% 115%; box-shadow: 0 0 18px var(--c); animation: pack-fan 2.7s both; }
+@keyframes pack-fan { 0%, 14%, 76%, 100% { rotate: 0deg; } 30%, 66% { rotate: var(--r); } }
+.pack-gone > i { position: absolute; left: 50%; top: 40%; width: 40vmin; height: 40vmin; margin: -20vmin; border-radius: 50%; border: 5px solid var(--c); opacity: 0; animation: pack-ring 0.9s 0.45s ease-out; }
+.pack-gone > i + i { animation-delay: 0.7s; }
+@keyframes pack-ring { from { scale: 0.2; opacity: 1; } to { scale: 2.4; opacity: 0; } }
+.pack-gone b { position: absolute; inset-inline: 0; top: calc(40% + var(--u) * 1.15); margin-inline: auto; width: fit-content; max-width: 94%; padding: 0.5rem 1.4rem; border-radius: 1.1rem; text-align: center; font-size: 1.35rem; line-height: 1.3; color: #fff; background: #10141ff2; border: 2px solid var(--c); animation: pack-say 2.7s both; }
+.pack-gone small { display: block; font-size: 0.85rem; color: var(--c); }
+@keyframes pack-say { 0%, 14% { opacity: 0; scale: 0.5; } 24%, 84% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
+
 /* A new stage begins while the game goes on */
 /* A piece travels from its old square to the new one, and what it takes waits for it */
 .pp-slide { animation: pp-slide var(--ms) cubic-bezier(0.45, 0.05, 0.3, 1) both; }
