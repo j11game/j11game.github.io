@@ -3,13 +3,13 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Stage } from './stage';
 
 /** What this device can carry: learned in one game, kept for the next ones, and tried one step higher on every visit. */
-const POWER = 'pocketplay_power', STEP = 0.88;
-let best = 2;
+const POWER = 'pocketplay_power2', STEP = 0.8;
+let best = 2, stuck = false;
 try {
   best = Math.min(2, (Number(localStorage.getItem(POWER)) || 2) / STEP);
 } catch { /* private window */ }
 let shine = best >= Math.min(2, window.devicePixelRatio || 1);
-const lower = (q: number) => {
+const keep = (q: number) => {
   best = q;
   try {
     localStorage.setItem(POWER, q.toFixed(3));
@@ -37,7 +37,9 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
       return;
     }
     g.fancy = shine && (matchMedia('(pointer:fine)').matches || (navigator.hardwareConcurrency || 4) >= 8);
-    let raf = 0, last = 0, slow = 0, quality = Math.min(best, window.devicePixelRatio || 1);
+    let raf = 0, last = 0, was = 0, from = 0, quality = Math.min(best, window.devicePixelRatio || 1);
+    // A phone never goes below what still looks sharp
+    const least = Math.max(0.8, Math.min(1.3, (window.devicePixelRatio || 1) * 0.6)), gaps: number[] = [];
     const frame = (now: number) => {
       raf = requestAnimationFrame(frame);
       // Under a celebration the game only needs half its pictures
@@ -45,11 +47,21 @@ export function useStage(draw: (g: Stage, dt: number) => void) {
       const gap = last ? (now - last) / 1000 : 0.016;
       last = now;
       // Weak phones: fewer pixels rather than fewer frames.
-      slow = gap > 0.021 && gap < 0.3 && !document.body.dataset.party ? slow + 4 : Math.max(0, slow - 1);
-      if (slow > 44) {
-        if (g.fancy) g.fancy = shine = false;
-        else if (quality > 0.8) quality = lower(quality * STEP);
-        slow = 0;
+      if (gap < 0.3 && !document.body.dataset.party && !stuck) gaps.push(gap);
+      if (gaps.length > 59) {
+        // The usual frame counts, not a hiccup now and then
+        const mid = gaps.sort((a, b) => a - b)[30];
+        gaps.length = 0;
+        if (mid < 0.021) was = 0;
+        else if (g.fancy) g.fancy = shine = false;
+        else if (quality > least) {
+          if (!was) [was, from] = [mid, quality];
+          quality = keep(Math.max(least, quality * STEP));
+        } else if (was && mid > was * 0.9) {
+          // Fewer pixels did not help (a battery saver, a slow processor): then at least a sharp picture
+          quality = keep(from);
+          stuck = true;
+        }
       }
       const box = canvas.getBoundingClientRect(), q = Math.min(quality, Math.sqrt(3.3e6 / (box.width * box.height + 1))), w = Math.round(box.width * q), h = Math.round(box.height * q);
       if (!w || !h) return;
