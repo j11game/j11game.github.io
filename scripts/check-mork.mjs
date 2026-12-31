@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] } });
 const M = await vite.ssrLoadModule('/src/games/mork.ts');
-const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think, hopeful, redeal } = M;
+const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think, hopeful, redeal, moved, shift } = M;
 
 // 'S5' five of spades, "S5'" the one of the second pack, J and J' the jokers
 const id = (n) => (n[0] === 'J' && n.length < 3 && !/\d|K|Q|A/.test(n.slice(1)) ? 104 + (n[1] ? 1 : 0) : 'SHCD'.indexOf(n[0]) * 13 + ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].indexOf(n.slice(1).replace("'", '')) + (n.endsWith("'") ? 52 : 0));
@@ -58,6 +58,16 @@ assert.notEqual(toss(s, 0, id('C5')), s);
 // The house rules
 const taken = base({ melds: [[run(4, 'S5 J S7')], []], hands: [c('S6 H4 D9'), [1], [2], [3]] });
 assert.notEqual(add(taken, 0, 0, c('S6')), taken);
+// A stand-in goes from one end of a run to the other, and back
+const wing = base({ melds: [[run(4, 'S5 S6 S2')], []], hands: [c('H9 S3 S8'), [1], [2], [3]] }), over = shift(wing, 0, 0);
+assert.deepEqual([over.melds[0][0].at, over.melds[0][0].cards], [3, c('S2 S5 S6')]);
+assert.deepEqual(shift(over, 0, 0).melds, wing.melds);
+assert.equal(shift(wing, 1, 0), wing, 'only in your own turn');
+assert.equal(shift({ ...wing, rules: { ...wing.rules, swap: 0 } }, 0, 0).melds, wing.melds, 'only when the rules allow it');
+assert.deepEqual(add(over, 0, 0, c('S8')).melds[0][0].cards, c('S5 S6 S2 S8'), 'it moves by itself when a card needs it');
+assert.deepEqual(moved(run(9, 'J SJ SQ SK')), [], 'never onto the ace');
+assert.deepEqual([moved(run(4, 'S5 J S7')), moved(run(4, 'J S6 S7 J2')), moved(run(1, 'S2 S3 S4'))], [[], [], []]);
+assert.deepEqual(moved(run(2, 'S3 S4 S5 S2'))[0], { suit: 0, at: 1, cards: c('S2 S3 S4 S5') }, 'the two goes home');
 const fixed = { ...taken, rules: { ...taken.rules, swap: 0 } };
 assert.equal(add(fixed, 0, 0, c('S6')), fixed, 'the joker stays where it lies');
 for (const [first, meld, may] of [[10, dirty, true], [20, dirty, false], [20, clean, true]]) assert.equal(mayOpen(base({ rules: { ...M.MORK_BASE, first }, melds: [[meld], []] }), 0), may);
