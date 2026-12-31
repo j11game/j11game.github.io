@@ -828,6 +828,29 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
       );
     }
 
+    case 'cake_shop': {
+      const tier = (y: number, w: number, h: number, drip: string) => (
+        <g>
+          <path d={`M${60 - w} ${y}v${h}a${w} ${w * 0.26} 0 0 0 ${w * 2} 0v${-h}`} fill="#d9a05b" />
+          <path d={`M${60 - w} ${y}v${h * 0.4}${[0.45, 0.75, 0.6, 0.8, 0.5].map((k) => `q${w * 0.2} ${h * k} ${w * 0.4} 0`).join('')}v${-h * 0.4}`} fill={drip} />
+          <ellipse cx="60" cy={y} rx={w} ry={w * 0.26} fill={drip} />
+          <ellipse cx="60" cy={y - 1} rx={w * 0.8} ry={w * 0.17} fill="#fff" opacity="0.28" />
+        </g>
+      );
+      return (
+        <g>
+          <ellipse cx="60" cy="101" rx="50" ry="13" fill="#fffaf2" />
+          <ellipse cx="60" cy="99" rx="44" ry="10" fill="#d9c7ae" />
+          {tier(69, 38, 26, '#ff86b3')}
+          {tier(45, 26, 19, '#fff3d6')}
+          {[[29, 73], [43, 78], [77, 78], [91, 73]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="4" fill="#ffc22e" />)}
+          <circle cx="60" cy="35" r="9" fill="#e3263b" />
+          <circle cx="57" cy="32" r="2.6" fill="#fff" opacity="0.8" />
+          <path d="M60 27q2-12 12-15" fill="none" stroke="#4f9a3d" strokeWidth="2.6" strokeLinecap="round" />
+        </g>
+      );
+    }
+
     case 'crowd_rush': {
       return (
         <g>

@@ -20,6 +20,7 @@ export const DUELS: Partial<Record<ArcadeGameId, { race?: true; start?: (n: numb
   plane_shooter: { start: (n) => ({ v: 3, reached: at(n), best: 0 }) },
   breakout: { start: (n) => ({ v: 2, reached: at(n), best: 0 }) },
   crowd_rush: { start: (n) => ({ bestStage: at(n), bestScore: 0, resumeStage: at(n) }) },
+  cake_shop: { start: (n) => ({ v: 1, solo: { day: at(n) + 4, reached: at(n) + 4, up: [1, 0, 1, 0, 1, 0] } }) },
   minesweeper: { race: true },
   memory: { race: true },
   sudoku: { race: true },
