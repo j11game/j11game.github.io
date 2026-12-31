@@ -1,8 +1,10 @@
 /**
- * Direct link between two phones on one Wi-Fi or hotspot. No server, no internet.
+ * Direct link between two to four devices on one Wi-Fi or hotspot; the host is in the middle.
  * - The WebRTC handshake is squeezed into about 130 characters, small enough for a QR code or a tone
  * - BroadcastChannel links two tabs of the same browser
  */
+
+import { getGlobalRankState } from './globalRank';
 
 export type ConnectionMode = 'none' | 'tabs' | 'webrtc';
 export type PlayerRole = 'host' | 'guest' | null;
@@ -12,7 +14,21 @@ export interface P2PMessage {
   type: string;
   payload?: unknown;
   from?: string;
+  /** Who sent it: 0 is the host, guests are 1 to 3 */
+  seat?: number;
 }
+
+/** One device at the other end, whatever way the messages take. */
+export interface Link {
+  send(text: string): void;
+  close(): void;
+  seat?: number;
+}
+export const MOST = 4;
+export const myName = () => {
+  const { profile } = getGlobalRankState();
+  return profile.namedByUser ? profile.name : '';
+};
 
 type MessageListener = (msg: P2PMessage) => void;
 type StatusListener = (status: P2PStatus) => void;
@@ -22,7 +38,12 @@ export interface P2PStatus {
   connected: boolean;
   role: PlayerRole;
   peerLabel: string;
+  /** My place, the places that are taken, and the names at them */
+  me: number;
+  here: number[];
+  names: string[];
 }
+const ALONE = { me: 0, here: [0], names: [] as string[] };
 
 interface CompactSDP {
   t: 'o' | 'a'; // offer | answer
@@ -43,7 +64,7 @@ export interface CandidateInfo {
 class OfflineP2PManager {
   private channel: BroadcastChannel | null = null;
   private pc: RTCPeerConnection | null = null;
-  private dc: RTCDataChannel | null = null;
+  private links: Link[] = [];
   private peerId = Math.random().toString(36).slice(2, 8);
   private msgListeners = new Set<MessageListener>();
   private players = new Map<string, MessageListener>();
@@ -71,6 +92,7 @@ class OfflineP2PManager {
     connected: false,
     role: null,
     peerLabel: '',
+    ...ALONE,
   };
 
   private wake: { release(): Promise<void> } | null = null;
@@ -110,6 +132,52 @@ class OfflineP2PManager {
     this.status = { ...this.status, ...partial };
     void this.keepAwake(this.status.mode === 'webrtc');
     this.statusListeners.forEach((fn) => fn(this.status));
+  }
+
+  /** A device is there. The host gives it the first free place and tells everybody who sits where. */
+  public join(link: Link, role: 'host' | 'guest') {
+    if (role === 'guest') {
+      this.links = [link];
+      this.updateStatus({ mode: 'webrtc', connected: true, role, peerLabel: 'Wi-Fi', me: 1, here: [0, 1], names: [] });
+      return this.send({ game: 'system', type: 'HELLO', payload: myName() });
+    }
+    link.seat = [1, 2, 3].find((s) => !this.links.some((l) => l.seat === s));
+    if (!link.seat) return link.close();
+    this.links.push(link);
+    const names = [...this.status.names];
+    names[0] = myName();
+    names[link.seat] = '';
+    this.places(names);
+  }
+
+  private places(names: string[]) {
+    const here = [0, ...this.links.map((l) => l.seat!)].sort();
+    this.updateStatus({ mode: 'webrtc', connected: true, role: 'host', peerLabel: 'Wi-Fi', me: 0, here, names });
+    for (const l of this.links) l.send(JSON.stringify({ game: 'system', type: 'PLACES', payload: { me: l.seat, here, names }, from: this.peerId }));
+  }
+
+  /** A device is gone; the others play on. */
+  public leave(link: Link) {
+    if (!this.links.includes(link)) return;
+    this.links = this.links.filter((l) => l !== link);
+    link.close();
+    if (this.links.length) this.places(this.status.names);
+    else this.updateStatus({ connected: false, peerLabel: 'Disconnected', ...ALONE });
+  }
+
+  public take(link: Link, text: string) {
+    try {
+      const msg = JSON.parse(text) as P2PMessage;
+      msg.seat = link.seat || 0;
+      if (msg.game === 'system' && msg.type === 'HELLO' && link.seat) {
+        const names = [...this.status.names];
+        names[link.seat] = String(msg.payload || '').slice(0, 14);
+        this.places(names);
+      } else if (msg.game === 'system' && msg.type === 'PLACES' && !link.seat) this.updateStatus(msg.payload as P2PStatus);
+      else this.emitMessage(msg);
+    } catch {
+      // ignore malformed packet
+    }
   }
 
   private emitMessage(msg: P2PMessage) {
@@ -171,6 +239,9 @@ class OfflineP2PManager {
         mode: 'tabs',
         connected: false,
         role,
+        me: role === 'host' ? 0 : 1,
+        here: [0, 1],
+        names: [],
         peerLabel: 'Waiting for other tab...',
       });
       this.send({ game: 'system', type: 'HELLO' });
@@ -181,17 +252,18 @@ class OfflineP2PManager {
 
   // Mode 2a: Direct Wi-Fi Hotspot / LAN WebRTC — Host creates compact Offer code for QR
   public async createWebRTCOffer(): Promise<string> {
-    this.disconnect();
+    const more = this.status.connected && this.status.role === 'host' && this.status.mode === 'webrtc';
+    if (!more) this.disconnect();
     const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
     this.pc = pc;
     const dc = pc.createDataChannel('arcade', { ordered: true });
-    this.bindDataChannel(dc);
+    this.bindDataChannel(dc, pc, 'host');
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await this.waitForIceGathering(pc);
 
-    this.updateStatus({ mode: 'webrtc', connected: false, role: 'host', peerLabel: 'Waiting for scan' });
+    if (!more) this.updateStatus({ mode: 'webrtc', connected: false, role: 'host', peerLabel: 'Waiting for scan' });
     return this.encodeSDP(pc.localDescription!);
   }
 
@@ -203,7 +275,7 @@ class OfflineP2PManager {
     this.pc = pc;
 
     pc.ondatachannel = (event) => {
-      this.bindDataChannel(event.channel);
+      this.bindDataChannel(event.channel, pc, 'guest');
     };
 
     await pc.setRemoteDescription(offer);
@@ -223,28 +295,22 @@ class OfflineP2PManager {
     await this.pc.setRemoteDescription(answer);
   }
 
-  private bindDataChannel(dc: RTCDataChannel) {
-    this.dc = dc;
+  public bindDataChannel(dc: RTCDataChannel, pc: RTCPeerConnection, role: 'host' | 'guest', opened?: () => void) {
+    const link: Link = { send: (t) => dc.readyState === 'open' && dc.send(t), close: () => pc.close() };
     dc.onopen = () => {
-      this.updateStatus({ mode: 'webrtc', connected: true, peerLabel: 'Wi-Fi Direct' });
+      if (this.pc === pc) this.pc = null;
+      opened?.();
+      this.join(link, role);
     };
-    dc.onclose = () => {
-      this.updateStatus({ connected: false, peerLabel: 'Disconnected' });
-    };
-    dc.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data) as P2PMessage;
-        this.emitMessage(msg);
-      } catch {
-        // ignore malformed packet
-      }
-    };
+    dc.onclose = () => this.leave(link);
+    pc.onconnectionstatechange = () => pc.connectionState === 'failed' && this.leave(link);
+    dc.onmessage = (event) => this.take(link, event.data);
   }
 
-  private waitForIceGathering(pc: RTCPeerConnection): Promise<void> {
+  public waitForIceGathering(pc: RTCPeerConnection, most = 1400): Promise<void> {
     if (pc.iceGatheringState === 'complete') return Promise.resolve();
     return new Promise((resolve) => {
-      const timeout = setTimeout(resolve, 1400);
+      const timeout = setTimeout(resolve, most);
       pc.addEventListener('icegatheringstatechange', () => {
         if (pc.iceGatheringState === 'complete') {
           clearTimeout(timeout);
@@ -484,7 +550,7 @@ class OfflineP2PManager {
     const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
     this.pc = pc;
     const dc = pc.createDataChannel('arcade', { ordered: true });
-    this.bindDataChannel(dc);
+    this.bindDataChannel(dc, pc, 'host');
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     await this.waitForIceGathering(pc);
@@ -498,7 +564,7 @@ class OfflineP2PManager {
     const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' });
     this.pc = pc;
     pc.ondatachannel = (event) => {
-      this.bindDataChannel(event.channel);
+      this.bindDataChannel(event.channel, pc, 'guest');
     };
     await pc.setRemoteDescription(offer);
     const answer = await pc.createAnswer();
@@ -706,8 +772,9 @@ class OfflineP2PManager {
     const packet: P2PMessage = { ...msg, from: this.peerId };
     if (this.status.mode === 'tabs' && this.channel) {
       this.channel.postMessage(packet);
-    } else if (this.status.mode === 'webrtc' && this.dc && this.dc.readyState === 'open') {
-      this.dc.send(JSON.stringify(packet));
+    } else if (this.links.length) {
+      const text = JSON.stringify(packet);
+      this.links.forEach((l) => l.send(text));
     }
   }
 
@@ -721,14 +788,9 @@ class OfflineP2PManager {
       }
       this.channel = null;
     }
-    if (this.dc) {
-      try {
-        this.dc.close();
-      } catch {
-        // ignore
-      }
-      this.dc = null;
-    }
+    const links = this.links;
+    this.links = [];
+    links.forEach((l) => l.close());
     if (this.pc) {
       try {
         this.pc.close();
@@ -737,7 +799,7 @@ class OfflineP2PManager {
       }
       this.pc = null;
     }
-    this.updateStatus({ mode: 'none', connected: false, role: null, peerLabel: '' });
+    this.updateStatus({ mode: 'none', connected: false, role: null, peerLabel: '', ...ALONE });
   }
 }
 
