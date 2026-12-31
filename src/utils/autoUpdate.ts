@@ -18,6 +18,12 @@ const canUse =
 let registration: ServiceWorkerRegistration | null = null;
 let lastCheck = 0;
 let applying = false;
+/** The player pressed the update button: open the new version as soon as it is here */
+let asked = false;
+/** Nobody has touched this page yet, so opening the new version disturbs nothing */
+let touched = false;
+export const isUntouched = () => !touched;
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => (touched = true), { once: true, capture: true });
 let replaced = false;
 if (canUse && navigator.serviceWorker.controller) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
@@ -32,7 +38,9 @@ const readyListeners = new Set<() => void>();
 
 const announce = () => {
   // Without a controller this is the first visit, not an update.
-  if (registration?.waiting && navigator.serviceWorker.controller) readyListeners.forEach((fn) => fn());
+  if (!registration?.waiting || !navigator.serviceWorker.controller) return;
+  if (asked) applyUpdate();
+  else readyListeners.forEach((fn) => fn());
 };
 
 /** A first visit on weak airport Wi-Fi may fail half way: keep trying while the page is open. */
@@ -82,11 +90,13 @@ export async function startUpdates(): Promise<void> {
 export async function checkForUpdate(force = false): Promise<'current' | 'loading' | 'offline'> {
   if (!canUse || !registration || !navigator.onLine) return 'offline';
   if (!force && Date.now() - lastCheck < 60_000) return 'current';
+  asked ||= force;
   lastCheck = Date.now();
   try {
     const { v } = (await (await fetch('./v.json', { cache: 'no-store' })).json()) as { v?: string };
     if (!v || v === APP_VERSION) return 'current';
-    if (!registration.waiting) await registration.update();
+    await registration.update();
+    announce();
     return 'loading';
   } catch {
     return 'offline';
@@ -98,5 +108,6 @@ export function applyUpdate(): void {
   const next = registration?.waiting;
   if (!next) return;
   applying = true;
+  sessionStorage.setItem('pp_updated', '1');
   next.postMessage('go');
 }

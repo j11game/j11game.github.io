@@ -41,7 +41,7 @@ export const OfflineShareModal: React.FC<Props> = ({ onClose, onOpenP2P, lang })
       res === 'offline'
         ? ar ? 'ما في إنترنت. نسختك شغالة كاملة.' : 'No internet. Your copy works in full.'
         : res === 'loading'
-          ? ar ? 'في نسخة جديدة عم تنزل. نسختك الحالية بتضل شغالة لتخلص.' : 'A new version is downloading. Your current one keeps working meanwhile.'
+          ? ar ? 'في نسخة جديدة عم تنزل، وبتفتح لحالها.' : 'A new version is downloading and will open by itself.'
           : ar ? 'عندك آخر نسخة ✓' : 'You have the latest version ✓'
     );
     setBusy(null);
