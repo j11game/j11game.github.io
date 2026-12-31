@@ -5,16 +5,17 @@ import { soundFx } from '../utils/audio';
 import { btManager } from '../utils/bluetooth';
 import { useLink } from '../hooks/useLink';
 import { loadGameState, saveGameState, recordGameStats, sandbox } from '../utils/storage';
-import { BALL, BOX, CONE, Sparks, hex, type Look, type Vec3 } from '../engine/stage';
+import { BALL, BOX, CONE, Sparks, TUBE, hex, type Look, type Vec3 } from '../engine/stage';
 import { LevelPicker, StageBanner, useStage } from '../engine/useStage';
 import {
-  BIN, CAT, COOKS, CREAM, DAYS, DECOR, ENTER, GOODS, GUEST, KETTLE, OVEN, OVENS, PEOPLE, RICH, SHELF, SIZE, TEA, TOP, TV, advise, ask, bakeTime, glide, goalsOf, kindOf, menuOf, newShop, offers, oldProg, owed, pet, placeOf, planOf, priceOf, seatsOf, small, step, type Prog, type Shop,
+  BIN, CAT, COOKS, CREAM, DAYS, DECOR, ENTER, GOODS, GUEST, KETTLE, OVEN, OVENS, PEOPLE, DARK, RICH, ROBOT, SHELF, SIZE, TEA, TOP, TV, advise, ask, bakeTime, chainFor, eventOf, glide, goalsOf, kindOf, menuOf, newShop, offers, oldProg, owed, pet, placeOf, planOf, priceOf, prizeOf, seatsOf, small, solved, step, stray, taskOf, type Prog, type Shop,
 } from '../engine/bakery';
-import { CREAMS, PLACES, catAt, drawBar, drawBin, drawCake, drawCat, drawCup, drawDecor, drawJar, drawKettle, drawOven, drawPerson, drawPot, drawRoom, drawShelf, styleOf } from '../engine/bakeryArt';
+import { CREAMS, PLACES, catAt, drawBar, drawBin, drawCake, drawCup, drawDecor, drawJar, drawKettle, drawOven, drawPot, drawRoom, drawShelf, styleOf } from '../engine/bakeryArt';
+import { drawCat, drawPerson, warm } from '../engine/people';
 
 const ID = 'cake_shop', GOLD = hex('#ffc22e'), RED = hex('#ff3b30'), GREEN = hex('#3ee07a'), PINK = hex('#ff6fa8'), BLUE = hex('#43b5ff');
 /** Keys of a computer, in the order the things stand there */
-const KEYS: Record<number, string> = { [OVEN]: '1234', [CREAM]: 'QWER', [TOP]: 'ASDF', [GUEST]: 'ZXCVB', [SHELF]: 'NMH', [TEA]: 'T', [BIN]: 'G' };
+const KEYS: Record<number, string> = { [OVEN]: '1234', [CREAM]: 'QWER', [TOP]: 'ASDF', [GUEST]: 'ZXCVB', [SHELF]: 'NMHJ', [TEA]: 'T', [BIN]: 'G' };
 
 /** The cooks to choose from, and why something did not work, as in the rules */
 const FACES = [['👩‍🍳', 'لولو', 'Lulu'], ['👨‍🍳', 'أبو العبد', 'Abu Abed'], ['👵', 'تيتا', 'Teta'], ['👦', 'سامي', 'Sami'], ['🐱', 'مشمش', 'Mishmish']];
@@ -26,6 +27,15 @@ const COACH: Record<string, [string, string]> = {
   [CREAM]: ['🍦 حط لون الكريمة اللي بالصورة', '🍦 Add the cream from the picture'],
   [TOP]: ['🍒 وهلأ الزينة اللي بالصورة', '🍒 Now the topping from the picture'],
   [GUEST]: ['🤲 سلّمها للزبون', '🤲 Give it to the guest'],
+  [SHELF]: ['⏸ ما حدا طالبها؟ لا تكبها! حطها عالصينية', '⏸ Nobody wants it? Keep it on a tray'],
+  [BIN]: ['🗑 الصواني مليانة، كبّها', '🗑 The trays are full, throw it away'],
+};
+
+/** Special days and little tasks, as in the rules */
+const EVENTS = [['', ''], ['👑 ضيوف الشرف', '👑 Guests of honour'], ['🏃 ساعة زحمة', '🏃 Rush hour'], ['🕯 انقطعت الكهربا', '🕯 Lights out'], ['💝 يوم الكرم', '💝 Generous day']];
+const taskText = (day: number, ar: boolean) => {
+  const n = chainFor(day);
+  return [[`ولا زبون يزعل`, 'Nobody leaves angry'], [`${n} زباين ورا بعض`, `${n} happy guests in a row`], ['ولا كيكة بالزبالة', 'Nothing in the bin'], ['دلّل القطة 3 مرات', 'Pet the cat 3 times']][taskOf(day)]?.[ar ? 0 : 1];
 };
 
 interface Save { v: 1; solo: Prog; duo: Prog; look: number }
@@ -34,6 +44,8 @@ const PIH = Math.PI / 2, smooth = (k: number) => k * k * (3 - 2 * k);
 
 /** Between two guests */
 const gapOf = (s: Shop, tall: boolean) => (tall ? Math.min(2.6, 9.3 / seatsOf(s)) : Math.min(3, 11.2 / seatsOf(s)));
+/** On tall screens the trays stand in the last row, right under the thumb */
+const lastRow = (m: { tops: number[] }) => (m.tops.length ? 8.3 : 5.8);
 /** Where a thing stands, and where the cook stands to use it. Tall screens have rows, wide ones a line. */
 function spotAt(s: Shop, spot: number, tall: boolean): { x: number; z: number; cx: number; cz: number } {
   const kind = kindOf(spot), i = spot % 10, m = menuOf(s.day);
@@ -44,11 +56,11 @@ function spotAt(s: Shop, spot: number, tall: boolean): { x: number; z: number; c
   const shelves = s.shelf.length, tea = s.p.up[KETTLE] ? 1 : 0;
   if (kind >= SHELF) {
     if (!tall) {
-      const x = kind === SHELF ? -6.35 - i * 1.3 : kind === TEA ? 6.4 : 6.4 + tea * 1.5;
+      const x = kind === SHELF ? -6.35 - i * 1.26 : kind === TEA ? 6.4 : 6.4 + tea * 1.5;
       return { x, z: -2.6, cx: x, cz: -1.45 };
     }
-    const n = shelves + tea + 1, at = kind === SHELF ? i : kind === TEA ? shelves : n - 1, x = (at - (n - 1) / 2) * 1.8;
-    return { x, z: 8.3, cx: x, cz: 7.2 };
+    const n = shelves + tea + 1, at = kind === SHELF ? i : kind === TEA ? shelves : n - 1, x = (at - (n - 1) / 2) * Math.min(1.9, 9 / n), z = lastRow(m);
+    return { x, z, cx: x, cz: z - 1.1 };
   }
   const list = [m.shapes, m.creams, m.tops], row = kind - OVEN;
   if (tall) {
@@ -72,7 +84,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const s = loadGameState<Partial<Save>>(ID);
     save.current = { v: 1, solo: oldProg(s?.solo), duo: oldProg(s?.duo), look: s?.look || 0 };
   }
-  const shop = useRef<Shop>(null as unknown as Shop);
+  const shop = useRef<Shop>(null as unknown as Shop), cookX = useRef(0);
   /** A shop with the cooks both players chose */
   const fresh = (p: Prog, duo = false, phase: Shop['phase'] = 'ready') => {
     const now = newShop(p, duo, phase), was = shop.current?.looks[1];
@@ -81,7 +93,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
   };
   if (!shop.current) shop.current = fresh(save.current.solo);
   const heard = useRef(-1), shown = useRef(''), sent = useRef({ t: 0, count: -1, phase: '' }), banner = useRef(0), total = useRef(0);
-  const sparks = useRef(new Sparks()), words = useRef<Word[]>([]), marks = useRef<[number, number, number, number][]>([]), over = useRef(-1), zoom = useRef(1), tick = useRef(0), coach = useRef(''), market = useRef(false);
+  const sparks = useRef(new Sparks()), words = useRef<Word[]>([]), marks = useRef<[number, number, number, number][]>([]), over = useRef(-1), zoom = useRef(1), tick = useRef(0), coach = useRef(''), idle = useRef(0), market = useRef(false);
   const role = useRef({ linked, host, me });
   role.current = { linked, host, me };
 
@@ -290,20 +302,23 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
       }
     }
 
-    const front = tall ? 9.1 : 3.4, back = -6, top = 5.55;
+    const front = tall ? lastRow(m) + 0.8 : 3.4, back = -6, top = 5.8, dark = P.dark || eventOf(s.day) === DARK, night = eventOf(s.day) === DARK ? 0.4 : 1;
     const edge: Vec3[] = [-W, W].flatMap((x) => [[x, top, -4], [x, 0, front], [x, 1.9, front - 0.7]] as Vec3[]);
     const dir: Vec3 = tall ? [0, 1.25, 1] : [0, 0.95, 1], lean = Math.atan2(dir[1], 1), shopView = g.frame(edge, dir, 0.42, tall ? [0.004, 0.075, 0.012] : [0.01, 0.075, 0.015]);
     // Before the day begins the cook is seen from close by
     zoom.current += ((ready ? 1 : 0) - zoom.current) * Math.min(1, dt * 5);
-    const near: Vec3[] = tall ? [[-2.1, 3.3, -1.5], [2.1, 3.3, -1.5], [0, -3.6, -1.5]] : [[-4.6, 3.4, -1.5], [4.6, 3.4, -1.5], [0, -0.9, -1.5]], close = g.frame(near, [0, 0.42, 1], 0.42), [eye, at] = shopView.map((v, i) => v.map((x, j) => x + (close[i][j] - x) * smooth(zoom.current)) as Vec3);
-    const look: Look = { top: P.dark ? hex('#5a6aa8') : hex('#a9cdf0'), fog: P.wall, ground: hex('#8a6f5c'), sun: [-0.45, 0.9, 0.6], light: P.dark ? [0.95, 0.88, 0.95] : [1.1, 1.02, 0.92], far: 400, shadow: [0, 0, (back + front) / 2, tall ? 10 : 12] };
+    const near: Vec3[] = tall ? [[-2.1, 3.3, -1.5], [2.1, 3.3, -1.5], [0, -4.5, -1.5]] : [[-4.6, 3.4, -1.5], [4.6, 3.4, -1.5], [0, -0.9, -1.5]], close = g.frame(near, [0, 0.42, 1], 0.42), [eye, at] = shopView.map((v, i) => v.map((x, j) => x + (close[i][j] - x) * smooth(zoom.current)) as Vec3);
+    const look: Look = { top: dark ? hex('#5a6aa8').map((v) => v * night) as Vec3 : hex('#a9cdf0'), fog: P.wall, ground: hex('#8a6f5c'), sun: [-0.45, 0.9, 0.6], light: dark ? [0.95 * night, 0.88 * night, 0.95 * night] : [1.1, 1.02, 0.92], far: 400, shadow: [0, 0, (back + front) / 2, tall ? 10 : 12] };
     g.fine = 0.52;
     g.begin(eye, at, 0.42, look);
 
     // Things to work with. What is asked for glows and carries its number.
-    const list = allSpots(s), todo = s.cooks[r.me]?.todo || [], tip = s.phase === 'play' && !r.linked && (s.day < 4 || sandbox.play?.demo) && s.cooks[0].at === s.cooks[0].to && !todo.length ? advise(s) : -1;
+    const list = allSpots(s), todo = s.cooks[r.me]?.todo || [], rest = s.phase === 'play' && s.cooks[r.me].at === s.cooks[r.me].to && !todo.length, lone = rest ? stray(s, r.me) : -1;
+    // The arrow helps in the first days, with a cake nobody wants, and when nothing was touched for a while
+    idle.current = rest ? idle.current + dt : 0;
+    const tip = !rest || r.linked ? -1 : s.day < 4 || sandbox.play?.demo || idle.current > 3.5 ? advise(s) : idle.current > 0.6 ? lone : -1;
     // The first days say in words what comes next
-    if (s.phase !== 'play' || r.linked || s.day > 3 || s.t < 2.4 || sandbox.play) coach.current = '';
+    if (s.phase !== 'play' || r.linked || (s.day > 3 && (lone < 0 || s.day > 15 || tip !== lone)) || s.t < 2.4 || sandbox.play) coach.current = '';
     else if (tip >= 0) coach.current = kindOf(tip) !== OVEN ? String(kindOf(tip)) : s.ovens[tip % 10].some((x) => x >= 1) ? 'take' : 'bake';
     else if (soon < 99 && !s.cooks[0].hand && s.cooks[0].at === s.cooks[0].to) coach.current = 'wait';
     else if (!s.guests.length) coach.current = '';
@@ -317,10 +332,11 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
       if (kind === OVEN) drawOven(g, m.shapes[i], s.ovens[i] || [], x, z, lean * 0.75, left[i], up[OVENS]);
       else if (kind === CREAM) drawPot(g, m.creams[i], x, z, P.trim);
       else if (kind === TOP) drawJar(g, m.tops[i], x, z, P.trim);
-      else if (kind === SHELF) drawShelf(g, s.shelf[i], x, z, P.trim);
+      else if (kind === SHELF) drawShelf(g, s.shelf[i], x, z, P.trim, lone >= 0 && !s.shelf[i] ? 0.55 + 0.45 * Math.sin(g.time * 7) : 0);
       else if (kind === TEA) drawKettle(g, s.tea, x, z, P.trim);
       else drawBin(g, x, z);
-      mark(spot, x, 1.1, z, tall ? 1.1 : 1.05);
+      if (kind === SHELF && !i && s.phase === 'play' && s.day < 16) g.say(ar ? 'صواني الانتظار' : 'Waiting trays', x + 0.62, 0.36, z + 0.6, tall ? 0.4 : 0.32, '#fff', 0.9);
+      mark(spot, x, 1.1, z, tall ? 1.3 : 1.05);
       const q = todo.indexOf(spot), mine = r.me ? BLUE : PINK;
       if (q >= 0 || over.current === spot) g.add(BOX, x, 0.03, z, 1.75, 0.08, 1.6, q >= 0 ? mine : GOLD, 0.9);
       if (q >= 0) g.say(String(q + 1), x + 0.55, 1.75, z + 0.4, 0.5, '#fff');
@@ -332,30 +348,39 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
       const x = b.out ? sx + (W + 3 - sx) * go * go : -W - 2.5 + (sx + W + 2.5) * smooth(come), moving = (!b.out && come < 1) || go > 0, angry = b.out === 2 ? 1 : b.out ? 0 : Math.max(0, 1 - b.mood * 2.6);
       const z = sz - (moving ? 0.9 * (b.out ? Math.min(1, go * 6) : 1 - come * come) : 0), jump = b.out === 1 && b.t < 0.5 ? Math.abs(Math.sin(b.t * 12)) * 0.4 : small(b.who) && !moving ? 0.55 : 0;
       if (small(b.who) && !moving && !b.out) g.add(BOX, x, 0.27, z, 0.9, 0.54, 0.8, P.trim);
-      drawPerson(g, b.who, b.id + s.day * 5, x + (angry > 0.55 && !b.out ? Math.sin(g.time * 34) * 0.03 : 0), jump, z, moving ? PIH : Math.sin(g.time * 0.8 + b.id) * 0.12, moving ? g.time * 11 : 0, b.got ? 1 : 0, angry);
+      drawPerson(g, b.who, b.id + s.day * 5, x + (angry > 0.55 && !b.out ? Math.sin(g.time * 34) * 0.03 : 0), jump, z, moving ? PIH : Math.sin(g.time * 0.8 + b.id) * 0.12, moving ? g.time * 9 + b.id : 0, {
+        act: b.got ? 1 : b.out === 2 ? 5 : moving ? 0 : b.t < ENTER + 1.3 ? 2 : angry > 0.3 ? 5 : 4,
+        big: 1.12, mood: b.out === 2 ? 1 : b.out ? 0 : 1 - b.mood, look: moving ? 0 : Math.max(-0.6, Math.min(0.6, (cookX.current - x) * 0.13)),
+      });
       if (b.got) drawCake(g, b.got, x + (moving ? 0.75 : 0), 1.12 + jump, z + (moving ? 0 : 0.8), 0.8);
       if (b.out || come < 1) continue;
-      const y = 4.2, pop = Math.min(1, (b.t - ENTER) * 5), layers = b.order.tiers.length, zz = z - 0.35;
+      const y = 4.5, pop = Math.min(1, (b.t - ENTER) * 5), layers = b.order.tiers.length, zz = z - 0.35;
       g.body(x, y, zz, -lean * 0.75, 0, 0, 1, () => {
-        g.add(BALL, 0, 0.05, 0, (tall ? 2.12 : 2.35) * few * pop, 2.35 * pop, 0.16, hex('#e4effa'), 0.12);
-        g.add(CONE, 0, -1.18, 0, 0.5, 0.4, 0.12, hex('#e4effa'), 0.12, Math.PI);
+        g.add(BALL, 0, 0.05, 0, (tall ? 2.12 : 2.35) * few * pop, 2.35 * pop, 0.16, b.gold ? GOLD : hex('#e4effa'), 0.12);
+        g.add(CONE, 0, -1.18, 0, 0.5, 0.4, 0.12, b.gold ? GOLD : hex('#e4effa'), 0.12, Math.PI);
       });
       drawCake(g, b.order, x, y - (layers > 1 ? 0.78 : 0.55), zz + 0.62, (layers > 2 ? 0.95 : layers > 1 ? 1.08 : 1.3) * (0.3 + 0.7 * few) * pop, Math.sin(g.time * 0.7 + b.id) * 0.25);
-      drawBar(g, x, y - 1.02, zz + 0.95, 1.5 * few, b.mood, b.mood > 0.6 ? GREEN : b.mood > 0.3 ? GOLD : RED, 0.17);
-      mark(b.seat, x, 4.1, z, (tall ? 1.25 : 1.45) * few);
+      if (b.gold) {
+        g.say('👑×3', x, y + 0.98, zz + 0.3, 0.46, '#fff');
+        g.glow(x, y, zz + 0.3, 2.6 + 0.3 * Math.sin(g.time * 5), GOLD, 0.12);
+      }
+      drawBar(g, x, y - 1, zz + 0.95, 1.5 * few, b.mood, b.mood > 0.6 ? GREEN : b.mood > 0.3 ? GOLD : RED, 0.17);
+      mark(b.seat, x, 4.4, z, (tall ? 1.25 : 1.45) * few);
       mark(b.seat, x, 1.7, z, (tall ? 1.15 : 1.4) * few);
       const q = todo.indexOf(b.seat);
       if (q >= 0 || over.current === b.seat) g.add(BOX, x, 1.12, -2.6, gap * 0.85, 0.06, 1.2, q >= 0 ? (r.me ? BLUE : PINK) : GOLD, 0.9);
       if (q >= 0) g.say(String(q + 1), x + 0.95, y + 1.05, zz + 0.4, 0.55, '#fff');
     }
 
+    if (up[ROBOT] && !ready) drawPerson(g, 17, 4, tall ? W - 0.75 : 8.7, 0, tall ? -1.5 : -1.1, -0.5, 0, { act: s.t - s.robot < 0.7 ? 6 : 0, mood: 0, big: 0.62 + up[ROBOT] * 0.08 });
     s.cooks.forEach((c, i) => {
       const a = spotAt(s, c.at, tall), b = spotAt(s, c.to, tall), k = smooth(Math.min(1, c.k)), side = s.duo ? (i - 0.5) * 0.7 : 0, moving = c.at !== c.to;
       const x = ready ? (s.duo ? i * 1.7 - 0.85 : 0) - (tall ? 0 : 3.3) : a.cx + (b.cx - a.cx) * k + side, z = ready ? -1.5 : a.cz + (b.cz - a.cz) * k, far = Math.abs(b.cz - a.cz) > 1.3, y = moving && tall && far ? Math.sin(Math.PI * k) * 0.9 : 0;
       const waits = !moving && c.todo[0] === c.at && kindOf(c.at) === OVEN && c.busy <= 0;
       const turn = ready ? Math.sin(g.time * 0.9) * 0.45 : moving ? Math.atan2(b.cx - a.cx, b.cz - a.cz) : kindOf(c.at) === GUEST || (!tall && kindOf(c.at) >= SHELF) ? Math.PI : 0, load = c.hand || c.cup;
       if (waits) g.say('⏳', x, y + 3.1, z, 0.6);
-      drawPerson(g, -1 - (s.looks[i] || 0), i, x, y, z, turn, moving ? g.time * 15 : 0, ready ? Math.max(0, Math.sin(g.time * 1.3 + i)) * 1.9 : load ? 1 : c.busy > 0 ? 0.6 + 0.3 * Math.sin(g.time * 30) : 0);
+      drawPerson(g, -1 - (s.looks[i] || 0), i, x, y, z, turn, moving ? g.time * 14 : 0, { act: ready ? (Math.sin(g.time * 1.1 + i) > 0 ? 2 : 0) : load ? 1 : c.busy > 0 ? 3 : 0, mood: 0.12 });
+      if (!i) cookX.current = x;
       // What is carried is always held where it can be seen
       if (c.hand) drawCake(g, c.hand, x + Math.sin(turn) * 0.72, y + 1.18, z + (turn === Math.PI ? 0.1 : Math.cos(turn) * 0.72), 0.95);
       if (c.hand && turn === Math.PI) drawCake(g, c.hand, x, y + 2.75, z, 0.95);
@@ -372,6 +397,14 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
       drawCat(g, i, c.x, 0, c.z, c.turn, g.time * 11, c.sit);
       if (s.phase === 'play') mark(CAT * 10, c.x, 0.5, c.z, 0.55);
     });
+    warm(g);
+    // Candles when the lights are out
+    if (night < 1) for (const k of [-1, 0, 1]) {
+      const cx = k * seats * gap * 0.3, f = 0.9 + 0.1 * Math.sin(g.time * 17 + k * 2);
+      g.add(TUBE, cx, 1.36, -2.2, 0.12, 0.42, 0.12, hex('#fff3d6'));
+      g.add(BALL, cx, 1.66, -2.2, 0.1, 0.2 * f, 0.1, GOLD, 1);
+      g.glow(cx, 1.7, -2.1, 3 * f, hex('#ff9a3c'), 0.24 - zoom.current * 0.18);
+    }
     drawDecor(g, decor, tall, back, -2.6, seats, gap, s.day);
     drawRoom(g, s.day, W, back, front, -2.6, (seats * gap) / 2 + 0.2, up[TV], up[SIZE]);
     sparks.current.draw(g, dt, 9);
@@ -394,7 +427,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
   /** Which thing is under the finger */
   const under = (e: React.PointerEvent) => {
     const box = e.currentTarget.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
-    let best = -1, near = 1;
+    let best = -1, near = e.pointerType === 'touch' ? 1.3 : 1;
     for (const [spot, u, v, k] of marks.current) {
       const d = Math.hypot(x - u * box.width, y - v * box.height) / (k * box.width);
       // The cats never take a touch from something else
@@ -423,7 +456,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
     };
   }, []);
 
-  const goals = goalsOf(s.day, s.duo), world = PLACES[placeOf(s.day)], stars = [...s.p.stars].reduce((a, x) => a + Number(x), 0), playing = s.phase === 'play', people = planOf(s.day, s.duo, s.p.up[SIZE]).length, gifts = sandbox.play ? 0 : owed(s.p);
+  const goals = goalsOf(s.day, s.duo), world = PLACES[placeOf(s.day)], stars = [...s.p.stars].reduce((a, x) => a + Number(x), 0), playing = s.phase === 'play', people = planOf(s.day, s.duo, s.p.up[SIZE]).length, event = EVENTS[eventOf(s.day)][ar ? 0 : 1], task = taskText(s.day, ar), gifts = sandbox.play ? 0 : owed(s.p);
   const Stars = ({ n, big }: { n: number; big?: boolean }) => (
     <div className={`flex justify-center ${big ? 'gap-2' : 'gap-1'}`} dir="ltr" data-stars={n}>
       {[0, 1, 2].map((i) => <Star key={i} className={`${big ? 'w-12 h-12' : 'w-5 h-5'} ${i < n ? 'fill-amber-300 text-amber-400' : 'fill-white/10 text-white/35'}`} strokeWidth={1.5} style={big && i < n ? { animation: `victory-pop 420ms ${500 + i * 350}ms both`, filter: 'drop-shadow(0 0 12px #ffb300aa)' } : undefined} />)}
@@ -432,7 +465,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const shopping = (
     <div className="w-full max-w-lg" data-market>
       <div className="flex items-center justify-between text-sm font-bold mb-1.5"><span>{ar ? 'طوّر محلك' : 'Improve your shop'}</span><span className="font-num text-lg flex items-center gap-1 text-amber-300"><Coins className="w-5 h-5" />{s.p.coins}</span></div>
-      <div className="grid grid-cols-4 gap-1.5">
+      <div className="grid grid-cols-3 sm:grid-cols-5 gap-1.5">
         {GOODS.map((x, i) => {
           const have = s.p.up[i], cost = priceOf(i, have), done = have >= x.most, can = !done && s.p.coins >= cost;
           return (
@@ -483,6 +516,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
           if (!playing) return;
           const spot = under(e);
           if (spot === CAT * 10) return please('pet');
+          idle.current = 0;
           please('ask', spot);
           if (spot >= 0) soundFx.playBeep(660, 0.03, 'triangle');
         }}
@@ -516,7 +550,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
             <p data-coach={coach.current} aria-live="polite" className={`rounded-2xl px-4 py-2 text-base sm:text-lg font-extrabold text-white text-center border-2 ${coach.current === 'wait' ? 'bg-orange-600/90 border-amber-200' : coach.current === 'take' ? 'bg-emerald-600/90 border-emerald-200' : 'bg-black/75 border-white/40'}`}>{COACH[coach.current]?.[ar ? 0 : 1]}</p>
           </div>
         )}
-        <StageBanner n={banner.current} title={ar ? `اليوم ${s.day}` : `Day ${s.day}`} sub={`${ar ? world.ar : world.en} · ${ar ? 'الهدف' : 'Goal'} ${goals[0]}`} />
+        <StageBanner n={banner.current} title={event || (ar ? `اليوم ${s.day}` : `Day ${s.day}`)} sub={`${task ? `🎯 ${task}` : ar ? world.ar : world.en} · ${ar ? 'الهدف' : 'Goal'} ${goals[0]}`} />
 
         {!playing && ok && (
           <div className="absolute inset-0 overflow-y-auto text-white text-center" style={{ background: s.phase === 'ready' ? innerWidth > innerHeight ? 'linear-gradient(90deg, #0000 20%, #000c 38%, #000c 62%, #0000 80%)' : 'linear-gradient(#0000 12%, #000d 52%)' : 'radial-gradient(circle at 50% 35%, #2a1020d9, #000d)' }} onPointerDown={(e) => e.stopPropagation()}>
@@ -526,6 +560,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
                 <>
                   {Stars({ n: s.got, big: true })}
                   <div className="font-num text-2xl font-extrabold flex items-center gap-2"><Coins className="w-6 h-6 text-amber-300" />{s.money}<span className="text-sm opacity-65"> / {goals.find((x) => x > s.money) ?? goals[2]}</span></div>
+                  {task && <p data-task={solved(s) ? 1 : 0} className={`text-sm font-bold rounded-xl px-3 py-1 ${solved(s) ? 'bg-emerald-600/80' : 'bg-white/10 opacity-75'}`}>🎯 {task} {solved(s) ? `✓ +${prizeOf(s.day)}` : '✗'}</p>}
                   {!s.got && <p className="text-sm opacity-85">{ar ? 'اشتري شي يساعدك وجرب مرة تانية، بتوصل!' : 'Buy something that helps and try again!'}</p>}
                   <div className="grid grid-cols-3 gap-1.5 w-full max-w-lg" data-facts>
                     {facts.map(([name, v]) => <div key={name} className="rounded-xl bg-white/10 border border-white/15 py-1.5"><div className="text-lg font-extrabold font-num leading-tight" dir="ltr">{v}</div><div className="text-[11px] opacity-75">{name}</div></div>)}
@@ -539,6 +574,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
                   <LevelPicker level={s.day} reached={s.p.reached} last={DAYS} onPick={(x) => please('pick', x)} label={ar ? world.ar : world.en} />
                 </>
               )}
+              {s.phase === 'ready' && (event || task) && <p data-event className="text-sm font-bold rounded-xl bg-white/12 border border-white/20 px-3 py-1">{event && <span className="text-amber-300">{event}{task && ' · '}</span>}{task && `🎯 ${task} (+${prizeOf(s.day)})`}</p>}
               {s.phase === 'ready' && cooks}
               {s.phase !== 'pause' && gifts > 0 ? present : s.phase === 'end' || (s.phase === 'ready' && market.current) ? shopping : s.phase === 'ready' && s.p.coins > 0 && (
                 <button type="button" data-shopping className={more} onClick={() => { market.current = true; draw(); }}><Hammer className="w-4 h-4" />{ar ? 'طوّر محلك' : 'Improve your shop'}<span className="font-num text-amber-300">{s.p.coins}</span></button>
