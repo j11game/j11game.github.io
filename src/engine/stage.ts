@@ -3,10 +3,11 @@
  * Solids are drawn with instancing, light and rounded edges come from the shader, landscapes and
  * skies are pure formulas, and glows are soft sprites added on top.
  */
+import type { Mesh } from './mold';
 export type Vec3 = [number, number, number];
 export const BOX = 0, BALL = 1, CONE = 2, TUBE = 3, /** a square tile with a round hole */ TILE = 4;
 /** A ball for small things, a third of the work */
-const BEAD = 5;
+export const BEAD = 5;
 
 export interface Look {
   /** Sky at the top, at the horizon (also the fog) and the light bounced from the ground. */
@@ -39,16 +40,48 @@ return c+lit*(pow(s,700.)*3.+pow(s,14.)*.22);}`;
 const END = `out vec4 o;void done(vec3 c,vec3 w){float d=length(w-eye);
 if(d>far*.35)c=mix(c,air(normalize(w-eye)*vec3(1,.25,1)),smoothstep(far*.35,far,d));c=c/(1.+c*.22);o=vec4(sqrt(c),1);}`;
 
+/** Soft stuff instead of plastic. The glow of a solid below -1.5 says what it is made of: 2 skin, 3 cloth, 4 stripes, 5 checks, 6 a suit, 7 hair, 8 a face, 9 dots, 10 buttons. */
+const PAINT = `uniform float time;float px;float E(vec2 p,vec2 r){float a=.08+px/min(r.x,r.y);return 1.-smoothstep(1.-a,1.+a,length(p/r));}
+vec3 hue(float f){vec3 h=.42+.3*cos(6.28*(f+vec3(0,.33,.67)));return h*h;}
+void paint(float M,float F,vec3 q,vec3 e,inout vec3 c){float s=smoothstep(.02,.004,px);
+if(M<3.)return;
+if(M<4.)c*=1.+.05*s*sin(q.x*190.)*sin(q.y*190.);
+else if(M<5.)c=mix(c,vec3(.86),smoothstep(-.15,.15,sin((F>.5?q.x:q.y)*55.)));
+else if(M<6.){vec2 g=smoothstep(-.2,.2,sin(q.xy*42.));c*=.45+.4*(g.x+g.y);}
+else if(M<7.){if(q.z>0.){float x=abs(q.x),v=(q.y+.04)*.36;c=mix(c,c*.35,smoothstep(.012,0.,abs(x-v))*step(0.,v));c=mix(c,vec3(.88),smoothstep(.004,-.004,x-v));
+c=mix(c,hue(F),step(0.,v)*smoothstep(.004,-.004,x-.02-.05*(.33-q.y)));c=mix(c,vec3(.02),E(vec2(q.x,mod(q.y,.1)-.05),vec2(.011))*step(q.y,-.05));}}
+else if(M<8.)c*=.8+.3*sin(q.x*62.+sin(q.y*17.)*1.6)*sin(q.y*9.+q.z*50.)*s;
+else if(M<9.){if(q.z<.04)return;float m=clamp((F-.05)/.9,0.,1.),old=mod(e.b,2.),fem=step(4.,e.g),cat=step(8.,e.b);vec2 a=vec2(abs(q.x),q.y),p=a-vec2(.09,.022);
+vec3 ink=e.r<1.?vec3(.012):e.r<2.?vec3(.05,.022,.01):e.r<3.?vec3(.3,.17,.05):vec3(.55);
+c*=mix(vec3(1),vec3(1.05,.62,.58),(.3+.3*fem)*exp(-dot(a-vec2(.13,-.075),a-vec2(.13,-.075))*330.)*(1.-cat));
+c*=1.-.3*old*(smoothstep(.007,0.,abs(a.x-.075-(-.06-a.y)*.45))*step(a.y,-.06)*step(-.16,a.y)+smoothstep(.006,0.,abs(a.y-.165-.6*a.x*a.x))*step(a.x,.1));
+float shut=smoothstep(.988,.997,sin(time*1.1+e.b*2.3+e.r)),joy=max(0.,.45-m),lid=mix(mix(.034+.006*fem+.012*cat,.021,max(joy,smoothstep(.6,1.,m)*.8)),.003,shut);
+float slant=p.x*mix(.1,.35,m)*step(.5,m);vec2 o=vec2(p.x,p.y-slant);c=mix(c,ink*.4,E(o-vec2(0,.006),vec2(.056,lid+.009))*smoothstep(-.012,.004,o.y)*(.65+.35*fem));
+float look=.012*sin(time*.6+e.b);vec2 g=vec2(q.x-sign(q.x)*.09-look,p.y);vec3 iris=cat>0.?vec3(.25,.55,.08):mod(e.g,4.)<1.?vec3(.05,.02,.01):mod(e.g,4.)<2.?vec3(.16,.07,.02):mod(e.g,4.)<3.?vec3(.05,.2,.09):vec3(.05,.18,.42);
+vec3 w=mix(vec3(.85),iris,E(g,vec2(.028+.018*cat)));w=mix(w,vec3(.004),E(g,vec2(mix(.014,.009,cat),mix(.014,.03,cat))));w=mix(w,vec3(1.6),E(g-vec2(.009,.011),vec2(.0075)));c=mix(c,w,E(o,vec2(.05,lid)));
+if(cat>0.){c=mix(c,vec3(.75,.16,.2),E(q.xy-vec2(0,-.028),vec2(.03,.019)));c=mix(c,vec3(.02),smoothstep(.006,0.,abs(q.y+.1-.35*abs(a.x-.035)))*step(a.x,.075));return;}
+float b=p.y-.062-.012*joy-p.x*mix(-.12,.75,smoothstep(.35,1.,m))+7.*p.x*p.x;c=mix(c,ink,smoothstep(1.,.45,abs(b)/mix(.0125,.008,fem))*smoothstep(.056,.044,abs(p.x))*.9);
+float k=mix(6.5,-7.,smoothstep(.1,.9,m)),wide=mix(.07,.048,m),y=q.y+.158-k*q.x*q.x+k*.0012,in1=smoothstep(wide,wide-.012,a.x);vec3 lip=mix(c*vec3(.72,.42,.4),vec3(.55,.05,.09),fem*.75);
+c=mix(c,lip,E(vec2(q.x,y),vec2(wide*.86,.011+.006*fem)));c=mix(c,vec3(.05,.01,.012),smoothstep(.0045,.0015,abs(y))*in1);
+float open=smoothstep(.12,.0,m);if(open>0.){vec2 z=vec2(q.x,y+.016);c=mix(c,vec3(.09,.01,.015),E(z,vec2(.056,.026*open))*step(z.y,.016));c=mix(c,vec3(.82),E(z-vec2(0,.012),vec2(.042,.009*open)));}}
+else if(M<10.)c=mix(c,vec3(.88),E(mod(q.xy+vec2(0,.03*step(.5,fract(q.x*8.))),.09)-.045,vec2(.017)));
+else if(q.z>0.){c=mix(c,mix(vec3(.75,.42,.05),vec3(.03),step(.5,F)),E(vec2(abs(q.x)-.07,mod(q.y+.02,.105)-.052),vec2(.015)));c*=1.-.35*smoothstep(.006,.001,abs(q.x-.105))*s;}}`;
+
 const SOLID_V = HEAD + `layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec4 a;layout(location=3)in vec4 b;
-layout(location=4)in vec4 c;layout(location=5)in vec4 q;out vec3 w,l,ln,hs;out vec4 col;flat out mat3 R;
+layout(location=4)in vec4 c;layout(location=5)in vec4 q;out vec3 w,l,ln,hs;flat out vec4 col;flat out mat3 R;
 void main(){vec3 x=vec3(a.x,b.x,c.x),y=vec3(a.y,b.y,c.y),z=vec3(a.z,b.z,c.z);hs=vec3(length(x),length(y),length(z));
 R=mat3(x/hs.x,y/hs.y,z/hs.z);l=p*hs;ln=n/hs;hs*=.5;w=x*p.x+y*p.y+z*p.z+vec3(a.w,b.w,c.w);col=q;gl_Position=VP*vec4(w,1);}`;
-const SOLID_F = HEAD + SKY + END + `in vec3 w,l,ln,hs;in vec4 col;flat in mat3 R;uniform float bev,shade;uniform mat4 SM;uniform highp sampler2DShadow map;
+const SOLID_F = HEAD + SKY + END + PAINT.replace('uniform float time;', '') + `in vec3 w,l,ln,hs;flat in vec4 col;flat in mat3 R;uniform float bev,shade;uniform mat4 SM;uniform highp sampler2DShadow map;
 float seen(vec3 p){if(shade==0.)return 1.;vec3 q=(SM*vec4(p,1)).xyz*.5+.5;float s=0.;
-for(int i=0;i<4;i++)s+=texture(map,vec3(q.xy+(vec2(i&1,i>>1)-.5)*.0015,q.z));return s*.25;}
+for(int i=0;i<4;i++)s+=textureLod(map,vec3(q.xy+(vec2(i&1,i>>1)-.5)*.0015,q.z),0.);return s*.25;}
 void main(){vec3 m=normalize(ln);if(bev>0.){float b=min(bev,min(hs.x,min(hs.y,hs.z))*.6);
 m=normalize(m+sign(l)*smoothstep(b,0.,hs-abs(l))*.75);}
-vec3 n=normalize(R*m),v=normalize(eye-w),c=col.rgb*col.rgb;float d=max(dot(n,sun),0.),metal=max(-col.a,0.);if(d>0.)d*=seen(w+normalize(R*ln)*shade);
+vec3 n=normalize(R*m),v=normalize(eye-w),c=col.rgb*col.rgb,q=l/hs*2.;px=length(fwidth(q.xy));
+if(col.a<-1.5){float M=floor(-col.a),t=dot(n,sun),k=step(M,2.5)+step(7.5,M)*step(M,8.5),h=step(6.5,M)*step(M,7.5);c=fract(col.rgb);c*=c;paint(M,fract(-col.a),q,floor(col.rgb),c);
+float s=max((t+.3)/1.3,0.);s*=mix(1.,seen(w+normalize(R*ln)*shade*2.),smoothstep(-.1,.25,t));vec3 a=reflect(-v,n);float rim=pow(1.-max(dot(n,v),0.),3.);
+vec3 r=c*(mix(gnd,top*.7+fog*.5,n.y*.5+.5)*.8+lit*s*1.08)+c*vec3(.5,.12,.05)*k*smoothstep(.45,0.,abs(t-.05))*.4;
+r+=lit*pow(max(dot(n,normalize(sun+v)),0.),mix(22.,34.,h))*(.02+.07*k+.16*h)*s+(c*.5+.06)*rim*(.45+.2*k);done(r,w);return;}
+float d=max(dot(n,sun),0.),metal=max(-col.a,0.);if(d>0.)d*=seen(w+normalize(R*ln)*shade);
 vec3 r=c*(mix(gnd,top*.7+fog*.5,n.y*.5+.5)*.75+lit*d*1.15);
 r+=lit*pow(max(dot(n,normalize(sun+v)),0.),48.)*.55+air(reflect(-v,n))*(.05+.35*pow(1.-max(dot(n,v),0.),4.));
 if(metal>0.){vec3 e=reflect(-v,n);r=mix(r,c*(air(e)*1.5+.25+1.6*smoothstep(.1,.9,sin(e.x*5.+e.y*7.+1.)*.5+.5)*max(e.y,.15))+r*.35,metal);}
@@ -168,7 +201,7 @@ export class Stage {
   private inst: WebGLBuffer;
   private landVao: WebGLVertexArrayObject;
   private glowVao: WebGLVertexArrayObject;
-  private lists: number[][] = [[], [], [], [], [], []];
+  private lists: number[][] = [];
   /** Balls smaller than this are made of fewer triangles */
   fine = 0;
   private map: WebGLTexture;
@@ -213,16 +246,17 @@ export class Stage {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE0);
     for (const k of [BOX, BALL, CONE, TUBE, TILE, BEAD]) {
-      const data = solid(k), vao = gl.createVertexArray()!;
-      gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-      for (const i of [0, 1]) {
-        gl.enableVertexAttribArray(i);
-        gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
+      // Corners that are the same are kept once
+      const all = solid(k), seen = new Map<string, number>(), data: number[] = [], index: number[] = [];
+      for (let i = 0; i < all.length; i += 6) {
+        const v = all.subarray(i, i + 6), key = v.map((x) => Math.round(x * 5000)).join();
+        if (!seen.has(key)) {
+          seen.set(key, seen.size);
+          data.push(...v);
+        }
+        index.push(seen.get(key)!);
       }
-      this.perInstance([2, 3, 4, 5]);
-      this.meshes.push({ vao, n: data.length / 6 });
+      this.load({ data: new Float32Array(data), index: new Uint16Array(index) });
     }
     this.glowVao = gl.createVertexArray()!;
     gl.bindVertexArray(this.glowVao);
@@ -238,6 +272,24 @@ export class Stage {
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindVertexArray(null);
     gl.enable(gl.DEPTH_TEST);
+  }
+
+  /** Takes a shape in and gives its number for `add`. */
+  load({ data, index }: Mesh): number {
+    const gl = this.gl, vao = gl.createVertexArray()!;
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    for (const i of [0, 1]) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 24, i * 12);
+    }
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, index, gl.STATIC_DRAW);
+    this.perInstance([2, 3, 4, 5]);
+    gl.bindVertexArray(null);
+    this.lists.push([]);
+    return this.meshes.push({ vao, n: index.length }) - 1;
   }
 
   private perInstance(slots: number[]) {
@@ -373,22 +425,33 @@ export class Stage {
     c.drawImage(pic, px * w - pw / 2, py * c.canvas.height - ph / 2, pw, ph);
     c.globalAlpha = 1;
   }
-  /** Everything drawn inside `parts` moves, turns and scales as one body. */
+  /** Everything drawn inside `parts` moves, turns and scales as one body. A body can be part of another one. */
   body(x: number, y: number, z: number, rx: number, ry: number, rz: number, s: number, parts: () => void) {
-    this.base = [...spin(rx, ry, rz).map((v) => v * s), x, y, z];
+    const was = this.base;
+    this.base = this.joined(spin(rx, ry, rz).map((v) => v * s), x, y, z);
     parts();
-    this.base = null;
+    this.base = was;
   }
 
   add(mesh: number, x: number, y: number, z: number, sx: number, sy: number, sz: number, c: Vec3, glow = 0, rx = 0, ry = 0, rz = 0) {
-    let m = rx || ry || rz ? spin(rx, ry, rz) : [1, 0, 0, 0, 1, 0, 0, 0, 1];
-    const b = this.base;
-    if (b) {
-      const o: number[] = [];
-      for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) o.push(b[r * 3] * m[k] + b[r * 3 + 1] * m[k + 3] + b[r * 3 + 2] * m[k + 6]);
-      m = o;
-      const p = [0, 1, 2].map((r) => b[r * 3] * x + b[r * 3 + 1] * y + b[r * 3 + 2] * z + b[9 + r]);
-      [x, y, z] = p;
+    this.set(mesh, rx || ry || rz ? spin(rx, ry, rz) : [1, 0, 0, 0, 1, 0, 0, 0, 1], x, y, z, sx, sy, sz, c, glow);
+  }
+  /** A shape whose height reaches from `a` to `b` */
+  bone(mesh: number, a: Vec3, b: Vec3, sx: number, sy: number, sz: number, c: Vec3, glow = 0) {
+    const d = a.map((v, i) => b[i] - v) as Vec3, y = unit(d), x = unit(cross(y, Math.abs(y[2]) > 0.9 ? [0, 1, 0] : [0, 0, 1])), z = cross(x, y);
+    this.set(mesh, [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2, sx, Math.hypot(...d) * sy, sz, c, glow);
+  }
+  private joined(m: number[], x: number, y: number, z: number): number[] {
+    const b = this.base, o: number[] = [];
+    if (!b) return [...m, x, y, z];
+    for (let r = 0; r < 9; r += 3) for (let k = 0; k < 3; k++) o.push(b[r] * m[k] + b[r + 1] * m[k + 3] + b[r + 2] * m[k + 6]);
+    for (let r = 0; r < 3; r++) o.push(b[r * 3] * x + b[r * 3 + 1] * y + b[r * 3 + 2] * z + b[9 + r]);
+    return o;
+  }
+  private set(mesh: number, m: number[], x: number, y: number, z: number, sx: number, sy: number, sz: number, c: Vec3, glow: number) {
+    if (this.base) {
+      m = this.joined(m, x, y, z);
+      [x, y, z] = m.slice(9);
     }
     if (mesh === BALL && Math.max(sx, sy, sz) < this.fine) mesh = BEAD;
     this.lists[mesh].push(m[0] * sx, m[1] * sy, m[2] * sz, x, m[3] * sx, m[4] * sy, m[5] * sz, y, m[6] * sx, m[7] * sy, m[8] * sz, z, c[0], c[1], c[2], glow);
@@ -483,7 +546,7 @@ export class Stage {
       this.gl.bindVertexArray(this.meshes[i].vao);
       this.put(l);
       before(i);
-      this.gl.drawArraysInstanced(this.gl.TRIANGLES, 0, this.meshes[i].n, l.length / 16);
+      this.gl.drawElementsInstanced(this.gl.TRIANGLES, this.meshes[i].n, this.gl.UNSIGNED_SHORT, 0, l.length / 16);
     });
   }
 
