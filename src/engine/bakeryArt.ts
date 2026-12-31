@@ -8,17 +8,17 @@ export const CREAMS = [hex('#ff86b3'), hex('#6b3a22'), hex('#fff3d6'), hex('#9cc
 const pale = (c: Vec3, k = 0.5) => c.map((v) => v + (1 - v) * k) as Vec3;
 const DOUGH = hex('#f7ead0'), mix = (a: Vec3, b: Vec3, k: number) => a.map((v, i) => v + (b[i] - v) * k) as Vec3;
 
-interface Place { ar: string; en: string; wall: Vec3; trim: Vec3; floor: [Vec3, Vec3]; glass: Vec3; dark?: true }
-const place = (ar: string, en: string, wall: string, trim: string, a: string, b: string, glass: string, dark?: true): Place => ({ ar, en, wall: hex(wall), trim: hex(trim), floor: [hex(a), hex(b)], glass: hex(glass), dark });
+interface Place { ar: string; en: string; wall: Vec3; trim: Vec3; floor: [Vec3, Vec3]; dark?: true }
+const place = (ar: string, en: string, wall: string, trim: string, a: string, b: string, dark?: true): Place => ({ ar, en, wall: hex(wall), trim: hex(trim), floor: [hex(a), hex(b)], dark });
 export const PLACES: Place[] = [
-  place('محل الحارة', 'Our street', '#f3dcb8', '#2f8f83', '#ecd9b8', '#d3a273', '#9fd8f0'),
-  place('كورنيش البحر', 'By the sea', '#bfe6f2', '#ff7f6b', '#f1e2bf', '#8fd0d6', '#49b6e6'),
-  place('عيد ميلاد بالمدرسة', 'School birthday', '#ffe08a', '#e2574c', '#f4f0e0', '#9fd3a6', '#a8e0ff'),
-  place('صالة العرس', 'Wedding hall', '#f7d9e6', '#d9a441', '#efdbe2', '#d9a3bb', '#fff0c8'),
-  place('ليالي العيد', 'Eid nights', '#3b2f6b', '#ffc94d', '#7a5fae', '#5a4590', '#1b1c4a', true),
-  place('ليلة تلج', 'Snowy night', '#8fa9c8', '#b23a48', '#e9f1f7', '#a9c2d6', '#27406e', true),
-  place('مدينة الملاهي', 'Fun park', '#ffc2a1', '#7a4cf0', '#ffe9b0', '#ff9d9d', '#8fd8ff'),
-  place('مدينة الليل', 'Night city', '#232c56', '#ff4fb8', '#3b478a', '#283267', '#0d1230', true),
+  place('محل الحارة', 'Our street', '#f3dcb8', '#2f8f83', '#ecd9b8', '#d3a273'),
+  place('كورنيش البحر', 'By the sea', '#bfe6f2', '#ff7f6b', '#f1e2bf', '#8fd0d6'),
+  place('عيد ميلاد بالمدرسة', 'School birthday', '#ffe08a', '#e2574c', '#f4f0e0', '#9fd3a6'),
+  place('صالة العرس', 'Wedding hall', '#f7d9e6', '#d9a441', '#efdbe2', '#d9a3bb'),
+  place('ليالي العيد', 'Eid nights', '#3b2f6b', '#ffc94d', '#7a5fae', '#5a4590', true),
+  place('ليلة تلج', 'Snowy night', '#8fa9c8', '#b23a48', '#e9f1f7', '#a9c2d6', true),
+  place('مدينة الملاهي', 'Fun park', '#ffc2a1', '#7a4cf0', '#ffe9b0', '#ff9d9d'),
+  place('مدينة الليل', 'Night city', '#232c56', '#ff4fb8', '#3b478a', '#283267', true),
 ];
 
 function prism(g: Stage, s: number, y: number, w: number, h: number, c: Vec3) {
@@ -195,17 +195,92 @@ export function drawKettle(g: Stage, full: number, x: number, z: number, trim: V
   } else bar(g, x, 0.6, z + 0.6, 0.9, full, hex('#ff9d4d'), 0.1);
 }
 
-export function drawBin(g: Stage, x: number, z: number) {
+/** A bin with a boxing glove on a spring. `k`: seconds since it hit something */
+export function drawBin(g: Stage, x: number, z: number, k = 9) {
+  const out = k < 0.12 ? k / 0.12 : Math.max(0, 1 - (k - 0.12) * 1.6), up = out * 1.5 * (1 + 0.12 * Math.sin(k * 40));
   g.add(TUBE, x, 0.48, z, 0.9, 0.96, 0.9, hex('#4d5a6b'));
-  g.add(TUBE, x, 1.0, z, 1.04, 0.13, 1.04, hex('#2f3947'));
-  g.add(BALL, x, 1.08, z, 0.9, 0.3, 0.9, hex('#3c4757'));
   for (const k of [-1, 0, 1]) g.add(BOX, x + k * 0.22, 0.5, z + 0.43 - k * k * 0.05, 0.06, 0.62, 0.05, hex('#2f3947'));
+  g.body(x - 0.5, 1, z, 0, 0, Math.min(1.9, out * 4), 1, () => {
+    g.add(TUBE, 0.5, 0, 0, 1.04, 0.13, 1.04, hex('#2f3947'));
+    g.add(BALL, 0.5, 0.08, 0, 0.9, 0.3, 0.9, hex('#3c4757'));
+  });
+  if (out > 0.02) {
+    for (let i = 0; i < 6; i++) g.add(TUBE, x, 1 + (up * i) / 6, z, 0.3, 0.06, 0.3, STEEL, -0.4, 0.25);
+    g.add(BALL, x, 1.2 + up, z, 0.72, 0.66, 0.66, RED);
+    g.add(BALL, x + 0.32, 1.1 + up, z + 0.1, 0.3, 0.4, 0.3, RED);
+    g.add(TUBE, x, 0.9 + up, z, 0.5, 0.16, 0.5, WHITE);
+  }
+}
+
+/** What an angry guest has at hand, by the numbers in PEOPLE: s slipper, c walking stick, b baton, f fish, p pie, g bag, r the ring of a ghutra, t tomato, w flowers, j syringe, n snowball, k sceptre, d record */
+export const ARMS = 'gcgtwpjrstbfpwbnkdcgskctsbrcs';
+/** These are thrown, the others need somebody to come close */
+export const flies = (arm: string) => 'stpnd'.includes(arm);
+export function drawArm(g: Stage, arm: string, c: Vec3) {
+  if (arm === 's') {
+    g.add(BALL, 0, 0.35, 0, 0.42, 1.05, 0.14, c);
+    for (const k of [-1, 1]) g.add(BOX, k * 0.1, 0.5, 0.12, 0.09, 0.42, 0.09, GOLD, 0, 0, 0, k * 0.45);
+  } else if (arm === 'f') {
+    g.add(BALL, 0, 0.75, 0, 0.42, 1.1, 0.26, hex('#6fb7d6'), -0.5);
+    g.add(CONE, 0, 0.12, 0, 0.5, 0.4, 0.12, hex('#4a8fb5'), -0.4);
+    for (const k of [-1, 1]) g.add(BALL, 0.03, 1.05, k * 0.11, 0.13, 0.13, 0.06, WHITE);
+  } else if (arm === 'p' || arm === 'd') {
+    g.add(TUBE, 0, 0.2, 0, 0.85, 0.07, 0.85, arm === 'd' ? DARK : PLATE, arm === 'd' ? -0.4 : 0, PI / 2);
+    g.add(BALL, 0, 0.2, 0.1, arm === 'd' ? 0.28 : 0.75, arm === 'd' ? 0.28 : 0.75, arm === 'd' ? 0.1 : 0.4, arm === 'd' ? RED : WHITE);
+  } else if (arm === 'g') {
+    g.add(BOX, 0, 0.75, 0, 0.75, 0.6, 0.3, c);
+    g.add(BOX, 0, 0.88, 0.16, 0.2, 0.12, 0.05, GOLD, -0.5);
+    for (const k of [-1, 1]) g.add(TUBE, k * 0.16, 0.25, 0, 0.05, 0.55, 0.05, DARK, 0, 0, 0, k * -0.35);
+  } else if (arm === 'r') for (let i = 0; i < 12; i++) g.add(BALL, Math.sin(i * 0.5236) * 0.36, 0.45 + Math.cos(i * 0.5236) * 0.42, 0, 0.22, 0.22, 0.13, DARK);
+  else if (arm === 't' || arm === 'n') {
+    g.add(BALL, 0, 0.2, 0, 0.48, 0.44, 0.48, arm === 'n' ? WHITE : RED);
+    if (arm === 't') g.add(CONE, 0, 0.44, 0, 0.3, 0.1, 0.3, LEAF);
+  } else if (arm === 'w') {
+    g.add(CONE, 0, 0.35, 0, 0.6, 0.8, 0.6, LEAF, 0, PI);
+    for (let i = 0; i < 7; i++) g.add(BALL, Math.sin(i * 2.4) * 0.22, 0.8 + (i % 2) * 0.12, Math.cos(i * 2.4) * 0.22, 0.28, 0.28, 0.28, i % 3 ? RED : WHITE);
+  } else if (arm === 'j') {
+    g.add(TUBE, 0, 0.6, 0, 0.26, 0.85, 0.26, hex('#d8f2ff'), 0.2);
+    g.add(TUBE, 0, 0.45, 0, 0.2, 0.5, 0.2, hex('#7dffb0'), 0.3);
+    g.add(TUBE, 0, 1.25, 0, 0.04, 0.5, 0.04, STEEL);
+  } else {
+    const long = arm === 'b' ? 0.95 : 1.35;
+    g.add(TUBE, 0, long / 2, 0, arm === 'b' ? 0.17 : 0.11, long, arm === 'b' ? 0.17 : 0.11, arm === 'b' ? DARK : arm === 'k' ? GOLD : WOOD);
+    if (arm === 'k') g.add(BALL, 0, long, 0, 0.36, 0.36, 0.36, RED, -0.3);
+    if (arm === 'c') for (let i = 0; i < 5; i++) g.add(BALL, 0.13 - Math.cos(i * 0.75) * 0.13, long + Math.sin(i * 0.75) * 0.13, 0, 0.12, 0.12, 0.12, WOOD);
+  }
+}
+
+/** Where the door is, in the wall of glass */
+export const doorAt = (tall: boolean) => (tall ? -3.55 : -7.5);
+/** Along a line of points: where it is after the part `k` of the way, and which way it looks */
+export function along(p: number[][], k: number): [number, number, number] {
+  const long = p.slice(1).map((q, i) => Math.hypot(q[0] - p[i][0], q[1] - p[i][1]));
+  let d = Math.max(0, Math.min(0.9999, k)) * long.reduce((a, b) => a + b, 0), i = 0;
+  while (d > long[i]) d -= long[i++];
+  const [a, b] = [p[i], p[i + 1]], f = d / (long[i] || 1);
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, Math.atan2(b[0] - a[0], b[1] - a[1])];
+}
+/** One of three candles on the counter */
+export const flameAt = (i: number, wide: number) => (i - 1) * wide * 0.62;
+export function drawFlame(g: Stage, x: number, z: number, lit: boolean) {
+  const f = 0.9 + 0.1 * Math.sin(g.time * 17 + x);
+  g.add(TUBE, x, 1.13, z, 0.5, 0.07, 0.5, GOLD, -0.4);
+  g.add(TUBE, x, 1.45, z, 0.24, 0.62, 0.24, hex('#fff3d6'), 0.12);
+  if (lit) {
+    g.add(BALL, x, 1.92, z, 0.17, 0.36 * f, 0.17, GOLD, 1);
+    g.glow(x, 1.95, z + 0.1, 3 * f, hex('#ff9a3c'), 0.26);
+  } else g.glow(x, 1.7, z + 0.1, 1.5 + 0.5 * Math.sin(g.time * 7), hex('#9fd0ff'), 0.3);
+}
+/** What remains of a cake that fell on something */
+export function drawMess(g: Stage, x: number, y: number, z: number, wide: number) {
+  for (let i = 0; i < 7; i++) g.add(BALL, x + Math.sin(i * 2.4) * wide * 0.32, y, z + Math.cos(i * 2.4) * wide * 0.22, wide * (0.5 - i * 0.04), 0.16, wide * 0.4, i % 3 ? CREAMS[0] : SPONGE);
+  g.add(BALL, x, y + 0.14, z, 0.26, 0.26, 0.26, RED);
 }
 
 /** Every day looks different: colours, floor and walls change a little within a place. */
 export function styleOf(day: number) {
   const p = PLACES[placeOf(day)], d = (day - 1) % 10, c = DRESS[(day * 3) % 8];
-  return { ...p, trim: d ? mix(p.trim, c, 0.7) : p.trim, wall: d ? mix(p.wall, CLOTH[(day * 2) % 7], p.dark ? 0.1 : 0.35) : p.wall, floor: d ? [p.floor[0], mix(p.floor[1], c, 0.22)] : p.floor, tiles: day % 4, paper: day % 3 };
+  return { ...p, trim: d ? mix(p.trim, c, 0.7) : p.trim, wall: d ? mix(p.wall, CLOTH[(day * 2) % 7], p.dark ? 0.1 : 0.35) : p.wall, floor: [pale(p.floor[0], p.dark ? 0.12 : 0.3), mix(p.floor[0], d ? c : p.floor[1], 0.09)] as [Vec3, Vec3] };
 }
 
 /** Where a cat is on its walk through the shop */
@@ -215,7 +290,7 @@ export function catAt(t: number, i: number, tall: boolean, W: number) {
 }
 
 /** What drives by: 0 car, 1 boat, 2 school bus, 3 little train */
-function ride(g: Stage, kind: number, x: number, z: number, dir: number, c: Vec3, dark?: boolean) {
+export function ride(g: Stage, kind: number, x: number, z: number, dir: number, c: Vec3, dark?: boolean) {
   if (Math.abs(x) > 14) return;
   const y = kind === 1 ? Math.sin(g.time * 2 + x) * 0.07 : 0;
   g.body(x, y, z, 0, dir > 0 ? 0 : PI, 0, 1, () => {
@@ -237,9 +312,9 @@ function ride(g: Stage, kind: number, x: number, z: number, dir: number, c: Vec3
   if (dark && kind !== 1) g.glow(x + dir * 1.3, 0.5, z, 1.3, GOLD, 0.4);
 }
 
-const GROUND = [['#cbbfa8', '#5d616d', 0], ['#f3e0b0', '#2a93cc', 1], ['#d6ccb4', '#5d616d', 2], ['#7fc46c', '#c9b48e', 0], ['#6b5a8a', '#2c2a4a', 0], ['#f4f8fc', '#a9b8c8', 0], ['#f0cf9f', '#8f6fd0', 3], ['#3d4676', '#1b2140', 0]] as const;
+const GROUND = [['#cbbfa8', '#9aa6b8', 0], ['#f3e0b0', '#2a93cc', 1], ['#d6ccb4', '#9aa6b8', 2], ['#7fc46c', '#c9b48e', 0], ['#6b5a8a', '#2c2a4a', 0], ['#f4f8fc', '#a9b8c8', 0], ['#f0cf9f', '#8f6fd0', 3], ['#3d4676', '#1b2140', 0]] as const;
 /** The street behind the windows: who walks and drives by, a lamp, a tree and a bin where somebody lives */
-function drawStreet(g: Stage, n: number, w: number, wall: number, p: { dark?: true }, front: number) {
+function drawStreet(g: Stage, n: number, w: number, wall: number, p: { dark?: true }) {
   const [walk, road, kind] = GROUND[n], t = g.time, L = w * 2 + 8;
   for (const i of [0, 1]) {
     // Every time round it is somebody else
@@ -247,19 +322,17 @@ function drawStreet(g: Stage, n: number, w: number, wall: number, p: { dark?: tr
     ride(g, i && kind === 2 ? 0 : kind, dir * ((at % 1) - 0.5) * L, wall - 2.7 - i * 1.5, dir, c, p.dark);
     const go = (t * (1.25 + i * 0.2)) / L + i * 0.45, id = Math.floor(go) * 5 + i * 3;
     drawPerson(g, (id * 7 + n) % PEOPLE.length, id, -dir * ((go % 1) - 0.5) * L, 0, wall - 0.85 - i * 0.55, (-dir * PI) / 2, t * 9 + i);
-    // On a tall screen the street also passes in front
-    if (!front) continue;
-    if (!i) ride(g, kind === 1 ? 0 : kind, dir * (((at + 0.4) % 1) - 0.5) * L, front + 2.9, dir, c, p.dark);
-    drawPerson(g, (id * 5 + n + 3) % PEOPLE.length, id + 2, dir * (((go + 0.3) % 1) - 0.5) * L, 0, front + 1.35, (dir * PI) / 2, t * 9 + i);
   }
-  if (front) {
-    g.add(BOX, 0, 0.06, front + 0.55, w * 2, 0.24, 0.3, WHITE);
-    g.add(BOX, 0, 0, front + 1.3, w * 2, 0.08, 1.4, hex(walk));
-    g.add(BOX, 0, 0, front + 4.4, w * 2, 0.06, 4.8, hex(kind === 1 ? '#5d616d' : road));
+  // Houses on the other side
+  if (kind !== 1) for (let i = -4; i < 5; i++) {
+    const h = 3.6 + ((i * i * 7 + n) % 4), c = CLOTH[(i + 11) % 7];
+    g.add(BOX, i * 5.2, h / 2, wall - 9, 4.6, h, 1.5, p.dark ? mix(c, DARK, 0.65) : c);
+    for (const k of [-1, 1]) g.add(BOX, i * 5.2 + k, h * 0.62, wall - 8.2, 0.9, 1.1, 0.1, p.dark ? GOLD : hex('#8fc4dc'), p.dark ? 0.6 : 0);
+    g.add(BOX, i * 5.2, 1.7, wall - 7.9, 3.6, 0.12, 0.9, DRESS[(i + 12) % 8]);
   }
   if (kind !== 1) for (let i = -6; i < 7; i++) g.add(BOX, i * 1.9, 0.02, wall - 3.45, 0.9, 0.04, 0.12, WHITE);
   else for (let i = 0; i < 14; i++) g.add(BOX, -w + ((i * 0.618) % 1) * w * 2 + Math.sin(t + i) * 0.3, 0.03, wall - 2.2 - (i % 5) * 0.75, 0.9, 0.05, 0.08, WHITE, 0.3);
-  const bin = front ? 1.02 : 7.8, lift = Math.max(0, Math.sin(t * 0.7)) ** 6;
+  const bin = w < 14 ? 2.3 : 7.2, lift = Math.max(0, Math.sin(t * 0.7)) ** 6;
   g.add(TUBE, bin, 0.95, wall - 0.6, 0.72, 1.9, 0.72, hex('#4d5a6b'));
   g.add(TUBE, bin, 1.97 + lift * 0.45, wall - 0.6, 0.82, 0.1, 0.82, hex('#2f3947'), 0, 0, 0, lift * 0.3);
   if (lift > 0.2) for (const k of [-1, 1]) g.add(BALL, bin + k * 0.12, 1.9 + lift * 0.3, wall - 0.3, 0.12, 0.15, 0.06, hex('#b8ff5a'), 0.9);
@@ -272,12 +345,13 @@ function drawStreet(g: Stage, n: number, w: number, wall: number, p: { dark?: tr
   }
   if (n === 5) for (let k = 0; k < 26; k++) g.add(BOX, -w + ((k * 0.618) % 1) * w * 2 + Math.sin(t + k) * 0.2, 6 - ((t * 0.5 + k * 0.37) % 1) * 6, wall - 0.5 - (k % 4) * 0.5, 0.09, 0.09, 0.09, WHITE, 0.6);
   g.add(BOX, 0, -0.1, wall - 1, w * 2, 0.2, 2, hex(walk));
+  g.add(BOX, 0, -0.02, wall - 2.05, w * 2, 0.14, 0.14, WHITE);
   g.add(BOX, 0, -0.15, wall - 4.9, w * 2, 0.2, 6, hex(road));
 }
 
 /** The presents the player chose, each in its place; the level makes it finer. `gap`: between two guests */
 export function drawDecor(g: Stage, d: number[], tall: boolean, back: number, counter: number, seats: number, gap: number, day: number) {
-  const t = g.time, tone = (l: number, a: string, b: string) => (l > 2 ? GOLD : hex(l > 1 ? b : a)), every = tall ? 4.4 : 6.7, wall = back - 0.05;
+  const t = g.time, tone = (l: number, a: string, b: string) => (l > 2 ? GOLD : hex(l > 1 ? b : a)), wall = back - 0.05;
   const side = (i: number, draw: () => void) => {
     const k = i % 2 ? 1 : -1, row = i >> 1;
     g.body(k * (tall ? 4.32 : 8.6 - row * 1.6), 0, tall ? 2.05 + row * 2.5 : 0.35, 0, 0, 0, tall ? 0.66 : 1, draw);
@@ -347,14 +421,14 @@ export function drawDecor(g: Stage, d: number[], tall: boolean, back: number, co
   }
   if (d[6]) {
     // It really tells the time
-    const x = tall ? -every / 2 : -9.75, now = new Date(), m = (now.getMinutes() / 30) * PI, h = (now.getHours() / 6) * PI + m / 12;
-    g.add(TUBE, x, 3.7, wall + 0.12, 1.05, 0.14, 1.05, tone(d[6], '#8a4b22', '#2b4fa8'), 0, PI / 2);
-    g.add(TUBE, x, 3.7, wall + 0.2, 0.86, 0.06, 0.86, WHITE, 0.1, PI / 2);
-    g.add(BOX, x + Math.sin(h) * 0.11, 3.7 + Math.cos(h) * 0.11, wall + 0.26, 0.07, 0.26, 0.03, DARK, 0, 0, 0, -h);
-    g.add(BOX, x + Math.sin(m) * 0.16, 3.7 + Math.cos(m) * 0.16, wall + 0.28, 0.05, 0.36, 0.03, RED, 0, 0, 0, -m);
+    const x = tall ? doorAt(tall) : -9.75, y = tall ? 5.6 : 3.7, now = new Date(), m = (now.getMinutes() / 30) * PI, h = (now.getHours() / 6) * PI + m / 12;
+    g.add(TUBE, x, y, wall + 0.12, 1.05, 0.14, 1.05, tone(d[6], '#8a4b22', '#2b4fa8'), 0, PI / 2);
+    g.add(TUBE, x, y, wall + 0.2, 0.86, 0.06, 0.86, WHITE, 0.1, PI / 2);
+    g.add(BOX, x + Math.sin(h) * 0.11, y + Math.cos(h) * 0.11, wall + 0.26, 0.07, 0.26, 0.03, DARK, 0, 0, 0, -h);
+    g.add(BOX, x + Math.sin(m) * 0.16, y + Math.cos(m) * 0.16, wall + 0.28, 0.05, 0.36, 0.03, RED, 0, 0, 0, -m);
   }
   if (d[7]) {
-    const x = every / 2;
+    const x = tall ? 3.85 : 3.35;
     g.add(BOX, x, 3.7, wall + 0.12, 1.15, 1.4, 0.12, tone(d[7], '#8a4b22', '#c9d2dc'));
     g.add(BOX, x, 3.7, wall + 0.19, 0.95, 1.2, 0.05, hex('#8fd8ff'));
     g.add(BOX, x, 3.32, wall + 0.22, 0.95, 0.45, 0.04, LEAF);
@@ -363,39 +437,50 @@ export function drawDecor(g: Stage, d: number[], tall: boolean, back: number, co
   }
 }
 
-/** Floor, walls with real windows, counter and what makes every place its own. `size`: how big the shop has grown */
-export function drawRoom(g: Stage, day: number, W: number, back: number, front: number, counter: number, wide: number, tv: number, size: number) {
-  const n = placeOf(day), p = styleOf(day), t = g.time, w = W + 8, wall = back - 0.2, tile = 2.2, rows = Math.ceil((front + 2 - back) / tile), cols = Math.ceil(w / tile);
-  for (let i = -cols; i <= cols; i++) for (let j = 0; j < rows; j++) {
-    const x = i * tile, z = back + (j + 0.5) * tile;
-    if (p.tiles === 1) j || !(i % 2) || g.add(BOX, x, -0.05, (back + front) / 2 + 1, tile, 0.06, front - back + 3, p.floor[1]);
-    else if (p.tiles === 2) g.add(BOX, x, -0.05, z, tile * 0.62, 0.06, tile * 0.62, p.floor[1], 0, 0, PI / 4);
-    else if (p.tiles === 3) g.add(BOX, x + (j % 2) * tile * 0.5, -0.05, z, tile * 0.88, 0.06, tile * 0.88, p.floor[1]);
-    else if ((i + j) % 2) g.add(BOX, x, -0.05, z, tile, 0.06, tile, p.floor[1]);
+/** Floor, a front of glass with a door, counter and what makes every place its own. `size`: how big the shop has grown, `door`: how far it is open */
+export function drawRoom(g: Stage, day: number, W: number, back: number, front: number, counter: number, wide: number, tv: number, size: number, door: number, picture: boolean) {
+  const n = placeOf(day), p = styleOf(day), t = g.time, w = W + 8, wall = back - 0.2, pc = W > 6, tile = 2.6, D = doorAt(!pc), H = pc ? 5.2 : 6.7;
+  // Large quiet tiles, and a star of the old town houses in the middle
+  for (let i = -5; i <= 5; i++) for (let j = 0; j * tile < front - back + 2; j++) if ((i + j) % 2) g.add(BOX, i * tile, -0.05, back + (j + 0.5) * tile, tile, 0.06, tile, p.floor[1]);
+  [p.trim, p.floor[0], mix(p.trim, p.floor[0], 0.5)].forEach((c, i) => {
+    for (const r of [0, PI / 4]) g.add(BOX, 0, -0.03 + i * 0.012, pc ? 0.1 : -0.75, (pc ? 2.5 : 1.7) - i * 0.5, 0.04, (pc ? 2.5 : 1.7) - i * 0.5, mix(c, p.floor[0], 0.35), 0, 0, r);
+  });
+  g.add(BOX, 0, 0, counter + 0.75, w * 2, 0.03, 0.12, p.trim);
+  // The front: glass from the knee to the ceiling, so the whole street is part of the shop
+  const L = pc ? -8.7 : -4.55, R = pc ? 8.7 : 2.95, rail = (a: number, b: number, y: number, h: number, c: Vec3, d = 0.24) => g.add(BOX, (a + b) / 2, y, wall, b - a, h, d, c);
+  for (const [a, b] of [[-w, L], [R, w], ...(picture && pc ? [[2.55, 4.15]] : [])]) {
+    rail(a, b, H / 2, H, p.wall, 0.3);
+    rail(a, b, 0.4, 0.8, p.trim, 0.36);
   }
-  g.add(BOX, 0, 0.7, wall + 0.12, w * 2, 1.4, 0.2, p.trim);
-  // Windows: a small shop has one, and the street is seen through them
-  const pc = W > 6, every = pc ? 6.7 : 4.4, half = pc ? 1.9 : 1.5, open = size ? [-every, 0, every] : pc ? [-every, every] : [0];
-  let from = -w;
-  for (const x of [...open, w + half]) {
-    const to = x - half;
-    g.add(BOX, (from + to) / 2, 3.5, wall, to - from, 3.02, 0.3, p.wall);
-    if (p.paper) for (let a = from + 0.35; a < to; a += 0.7) p.paper === 1 ? g.add(BOX, a, 3.7, wall + 0.14, 0.26, 4.4, 0.05, pale(p.wall, 0.25)) : [2.4, 3.4, 4.4].forEach((y, i) => g.add(TUBE, a + (i % 2) * 0.35, y, wall + 0.14, 0.24, 0.05, 0.24, pale(p.wall, 0.35), 0, PI / 2));
-    from = x + half;
-    if (x > w) break;
-    for (const k of [-1, 1]) {
-      g.add(BOX, x + k * half, 3.5, wall + 0.1, 0.16, 3.2, 0.3, WHITE);
-      g.add(BOX, x, 3.5 + k * 1.5, wall + 0.1, half * 2 + 0.16, 0.16, 0.3, WHITE);
-      // Curtains
-      g.add(BOX, x + k * (half - 0.14), 3.7, wall + 0.24, 0.34, 2.7, 0.08, p.trim);
-      g.add(BOX, x + k * (half - 0.32), 4.4, wall + 0.24, 0.3, 1.3, 0.08, pale(p.trim, 0.15), 0, 0, 0, k * 0.25);
-    }
-    g.add(BOX, x, 3.5, wall + 0.1, 0.08, 3, 0.1, WHITE);
+  rail(L, D - 0.8, 0.3, 0.6, p.trim);
+  rail(D + 0.8, R, 0.3, 0.6, p.trim);
+  rail(L, R, H - 0.1, 0.2, WHITE);
+  if (!pc) rail(L, D + 0.8, 5.35, 2.7, p.wall);
+  const many1 = pc ? 5 : 2;
+  for (let i = 0; i <= many1; i++) {
+    const a = D + 0.8 + ((R - D - 0.8) * i) / many1;
+    g.add(BOX, a, H / 2, wall, 0.14, H, 0.24, WHITE);
+    // Light on the glass
+    if (i < many1) for (const k of [0, 1]) g.add(BOX, a + 1.05 + k * 0.3, H - 1.6 - k * 0.2, wall, 0.07 - k * 0.03, 1.5 - k * 0.5, 0.02, hex('#eaf6ff'), 0.35, 0, 0, -0.5);
   }
+  g.add(BOX, D - 0.8, H / 2, wall, 0.14, H, 0.24, WHITE);
+  rail(D - 0.8, D + 0.8, 3.95, 0.14, WHITE);
+  g.body(D - 0.72, 0, wall, 0, -door * 1.35, 0, 1, () => {
+    for (const x of [0.07, 1.37]) g.add(BOX, x, 1.95, 0, 0.15, 3.8, 0.12, p.trim);
+    for (const y of [0.25, 3.78]) g.add(BOX, 0.72, y, 0, 1.4, y < 1 ? 0.5 : 0.15, 0.12, p.trim);
+    g.add(BALL, 1.33, 1.75, 0.13, 0.17, 0.17, 0.17, GOLD, -0.6);
+    g.body(0.72, 2.75, 0.08, 0, 0, Math.sin(t * 9) * 0.25 * door, 1, () => {
+      g.add(BOX, 0, 0, 0, 0.72, 0.42, 0.05, WHITE, 0.1);
+      g.add(BALL, 0, 0, 0.03, 0.26, 0.26, 0.05, hex('#ff5f9e'), 0.2);
+    });
+  });
+  g.add(BALL, D + 0.5, 4.2, wall + 0.25, 0.26, 0.28, 0.26, GOLD, -0.5, 0, 0, Math.sin(t * 24) * 0.7 * door);
+  g.add(BOX, D, 0, wall + 1, 1.7, 0.05, 0.95, p.trim);
+  g.add(BOX, D, 0.02, wall + 1, 1.4, 0.05, 0.65, GOLD);
   // Flags, lanterns, balloons or flowers along the wall
   const many = Math.round(w * 1.1);
   for (let i = 0; i <= many; i++) {
-    const x = -w + (i * 2 * w) / many, sag = 5.85 - 0.3 * Math.abs(Math.sin(i * 0.8)), c = [p.trim, GOLD, hex('#ff86b3'), hex('#43b5ff')][i % 4];
+    const x = -w + (i * 2 * w) / many, sag = H + 0.6 - 0.3 * Math.abs(Math.sin(i * 0.8)), c = [p.trim, GOLD, hex('#ff86b3'), hex('#43b5ff')][i % 4];
     if (n === 4) {
       if (i % 2) continue;
       g.add(TUBE, x, sag - 0.3, wall + 0.7, 0.4, 0.55, 0.4, GOLD, 0.65);
@@ -406,17 +491,16 @@ export function drawRoom(g: Stage, day: number, W: number, back: number, front: 
     else g.add(CONE, x, sag, wall + 0.4, 0.62, 0.6, 0.06, c, p.dark ? 0.5 : 0.05, PI);
   }
   if (tv) {
-    const s = 0.8 + tv * 0.12, x = pc ? 9.75 : 2.2, k = Math.floor(t * 1.5) % 4;
-    g.add(BOX, x, 3.7, wall + 0.55, 1.65 * s, 1.35 * s, 0.2, DARK);
-    g.add(BOX, x, 3.7, wall + 0.68, 1.5 * s, 1.15 * s, 0.06, [hex('#43b5ff'), hex('#57d36a'), hex('#ff86b3'), GOLD][k], 0.7);
-    g.add(BALL, x + Math.sin(t * 2) * 0.5, 3.55 + Math.abs(Math.sin(t * 4)) * 0.2, wall + 0.75, 0.32, 0.32, 0.1, hex('#ffffff'), 0.8);
+    const s = 0.8 + tv * 0.12, x = pc ? 9.75 : 3.85, k = Math.floor(t * 1.5) % 4;
+    g.add(BOX, x, pc ? 3.7 : 5.5, wall + 0.55, 1.65 * s, 1.35 * s, 0.2, DARK);
+    g.add(BOX, x, pc ? 3.7 : 5.5, wall + 0.68, 1.5 * s, 1.15 * s, 0.06, [hex('#43b5ff'), hex('#57d36a'), hex('#ff86b3'), GOLD][k], 0.7);
+    g.add(BALL, x + Math.sin(t * 2) * 0.5, (pc ? 3.55 : 5.35) + Math.abs(Math.sin(t * 4)) * 0.2, wall + 0.75, 0.32, 0.32, 0.1, hex('#ffffff'), 0.8);
   }
   g.add(BOX, 0, 0.5, counter, wide * 2, 1, 0.9, WHITE);
   for (let i = 0; i < wide * 2 - 0.5; i++) if (i % 2) g.add(BOX, -wide + i + 0.5, 0.45, counter + 0.44, 1, 0.8, 0.06, p.trim);
   g.add(BOX, 0, 1.03, counter, wide * 2 + 0.2, 0.12, 1.15, size > 1 ? hex('#e8e2d6') : WOOD);
   // The biggest come at the very end
-  g.add(BOX, 0, 1, wall, w * 2, 2.02, 0.3, p.wall);
-  g.add(BOX, 0, 6.2, wall, w * 2, 2.42, 0.3, p.wall);
+  g.add(BOX, 0, H + 1.3, wall, w * 2, 2.65, 0.3, p.wall);
   g.add(BOX, 0, -0.3, (back + front) / 2 + 1, w * 2, 0.5, front - back + 3, p.floor[0]);
-  drawStreet(g, n, w, wall, p, W > 6 ? 0 : front);
+  drawStreet(g, n, w, wall, p);
 }

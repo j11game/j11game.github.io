@@ -74,12 +74,12 @@ export function warm(g: Stage) {
 }
 
 /** What the hands do: 0 hang, 1 carry, 2 wave, 3 work, 4 lie on the counter, 5 on the hips and drumming, 6 up with joy */
-export interface Pose { act?: number; /** 0 glad … 1 angry */ mood?: number; /** where the head looks, sideways */ look?: number; big?: number; /** The mouth moves */ talk?: boolean; /** The face turns up to whoever looks from above */ up?: number }
+export interface Pose { act?: number; /** 0 glad … 1 angry */ mood?: number; /** where the head looks, sideways */ look?: number; big?: number; /** The mouth moves */ talk?: boolean; /** The face turns up to whoever looks from above */ up?: number; /** Cream all over */ mess?: boolean }
 /** Hands move softly from one thing to the next */
 const hands = new Map<number, { t: number; at: number[] }>();
 
 /** `who` as in PEOPLE, below 0 the cooks. Neighbouring numbers in `id` never look the same. `step` moves the legs. */
-export function drawPerson(g: Stage, who: number, id: number, x: number, y: number, z: number, turn: number, step: number, { act = 0, mood = 0.3, look = 0, big = 1, talk = false, up = 0 }: Pose = {}) {
+export function drawPerson(g: Stage, who: number, id: number, x: number, y: number, z: number, turn: number, step: number, { act = 0, mood = 0.3, look = 0, big = 1, talk = false, up = 0, mess = false }: Pose = {}) {
   if (Math.abs(x) > 14) return;
   const cook = who < 0, wear = cook ? COOK[-1 - who] : WEAR[who] || 'H3', has = (c: string) => wear.includes(c), fem = has('f'), old = has('O'), kid = has('k'), n = cook ? -1 - who : id;
   const tint = cook ? APRON[n] : DRESS[(id * 3) % 8], cloth = cook ? tint : PALE[(id * 2) % 7], hair = old ? GREY : LOCKS[cook ? [2, 1, 0, 0, 1, 2][n] : (id * 2) % 5], dress = cook ? WHITE : ONLY[who] || tint, pattern = -Number(wear.match(/\d+/)![0]) - 0.1 - (cook ? 0.55 : who === 28 ? 0 : ((id * 0.37) % 1) * 0.8), [wrap, weave] = CLOTHS[who] || [cloth, id % 3 ? CLOTH : DOTS];
@@ -157,6 +157,7 @@ export function drawPerson(g: Stage, who: number, id: number, x: number, y: numb
         const f = (t * 1.5 + j) % 1, r = 0.03 + 0.1 * f * (1 - f) * 4;
         g.add(BALL, k * (0.3 + f * 0.25), 0.05 + f * 0.35, 0, r, r, r, WHITE, CLOTH);
       }
+      if (mess) for (let i = 0; i < 8; i++) g.add(BALL, Math.sin(i * 2.4) * 0.24, 0.4 - (i % 4) * 0.11, 0.08 + Math.cos(i * 2.4) * 0.22, 0.24, 0.15 + (i % 3) * 0.06, 0.2, i % 3 ? hex('#ff9cc4') : WHITE, SKIN);
       // Hair and what is worn on it
       if (has('H')) p('short', 0, 0, 0, hair, HAIR);
       if (has('l')) p('long', 0, 0, 0, hair, HAIR);

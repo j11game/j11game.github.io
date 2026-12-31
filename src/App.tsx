@@ -338,7 +338,7 @@ export default function App() {
       style={{ color: 'var(--arcade-text)' }}
       dir={ar ? 'rtl' : 'ltr'}
     >
-      {!full && <ArcadeHeader
+      {!full && (wide || activeGame === null) && <ArcadeHeader
         currentTheme={theme}
         onThemeChange={handleThemeChange}
         soundEnabled={soundEnabled}
@@ -392,7 +392,7 @@ export default function App() {
         </div>
       )}
 
-      <main className={`flex-1 flex flex-col w-full mx-auto ${theater ? `min-h-0 ${full ? '' : 'p-2'}` : 'p-2 sm:p-3 md:p-4 max-w-7xl'}`}>
+      <main className={`flex-1 flex flex-col w-full mx-auto ${theater ? `min-h-0 ${full ? '' : 'p-2'}` : activeGame !== null && !wide ? 'p-1' : 'p-2 sm:p-3 md:p-4 max-w-7xl'}`}>
         {activeGame === null ? (
           <ArcadeLobby
             onSelectGame={handleSelectGame}
@@ -408,7 +408,7 @@ export default function App() {
             lang={lang}
           />
         ) : (
-          <div className={`flex-1 flex flex-col ${theater ? 'min-h-0 gap-2 relative' : 'space-y-3'}`}>
+          <div className={`flex-1 flex flex-col ${theater ? 'min-h-0 gap-2 relative' : 'space-y-1'}`}>
             {full && (
               <div className="absolute top-3 right-3 z-40 flex gap-2 opacity-60 hover:opacity-100 transition-opacity">
                 <button type="button" onClick={handleToggleSound} className="arcade-btn w-10 h-10 rounded-xl flex items-center justify-center" aria-label={ar ? 'الصوت' : 'Sound'}>
@@ -419,23 +419,28 @@ export default function App() {
                 </button>
               </div>
             )}
-            {!full && <div className="arcade-panel flex items-center justify-between flex-wrap gap-2 px-3 py-2 rounded-xl text-xs">
-              <div className="flex items-center gap-2">
+            {!full && <div className={`arcade-panel flex items-center justify-between gap-2 rounded-xl text-xs ${wide ? 'px-3 py-2' : 'pp-slim px-1.5 py-1'}`}>
+              <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={handleBackToLobby}
                   className="arcade-btn flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold"
                 >
                   {ar ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
-                  <span>{t.backToLobby}</span>
+                  {wide && <span>{t.backToLobby}</span>}
                 </button>
-                <span className="arcade-muted">/</span>
-                <span className="font-extrabold">
+                {wide && <span className="arcade-muted">/</span>}
+                <span className="font-extrabold truncate">
                   {ar ? currentGameMeta?.titleAr : currentGameMeta?.titleEn}
                 </span>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className={`flex items-center ${wide ? 'gap-3' : 'gap-1.5 shrink-0'}`}>
+                {!wide && (
+                  <button type="button" onClick={handleToggleSound} className="arcade-btn flex items-center px-2.5 py-1 rounded-lg" aria-label={ar ? 'الصوت' : 'Sound'}>
+                    {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                  </button>
+                )}
                 <span className="text-[11px] arcade-accent font-semibold hidden sm:inline">
                   {t.autoSave}
                 </span>

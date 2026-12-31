@@ -276,12 +276,14 @@ body.theme-terracotta {
 .pp-fill {
   width: 100%;
   max-width: 40rem;
-  height: max(420px, calc(100dvh - 8.6rem));
+  height: max(420px, calc(100dvh - 4.3rem));
   margin-inline: auto;
   border-radius: 1.4rem;
   overflow: hidden;
 }
-:is([data-duel], [data-demo]) ~ * .pp-fill { height: max(400px, calc(100dvh - 12rem)); }
+:is([data-duel], [data-demo]) ~ * .pp-fill { height: max(400px, calc(100dvh - 7.5rem)); }
+/* The bar over a game on a phone: only signs, large enough for a thumb */
+.pp-slim button { min-width: 2.5rem; min-height: 2.25rem; justify-content: center; }
 /* One frame inside another with round corners costs a quarter of the pictures per second: a big game has none */
 .theater .pp-fill.pp-fill {
   border-radius: 0;
