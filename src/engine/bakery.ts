@@ -25,7 +25,7 @@ export const PEOPLE = [
   { calm: 1.5, pay: 1.35, voice: 250 }, // bride
   { calm: 0.95, pay: 1.2, voice: 125 }, // cake critic
   { calm: 0.75, pay: 1.35, voice: 135 }, // doctor
-  { calm: 0.9, pay: 1.1, voice: 160 }, // footballer
+  { calm: 1, pay: 1.35, voice: 120 }, // from the Gulf, white ghutra
   { calm: 1.5, pay: 0.95, voice: 190 }, // grandma
   { calm: 1.25, pay: 1, voice: 360 }, // girl with pigtails
   { calm: 0.9, pay: 1.15, voice: 110 }, // policeman
@@ -33,17 +33,22 @@ export const PEOPLE = [
   { calm: 1.2, pay: 1.1, voice: 290 }, // clown
   { calm: 1.1, pay: 1.3, voice: 130 }, // groom
   { calm: 1.3, pay: 1.1, voice: 115 }, // drummer of the Eid nights
-  { calm: 1.4, pay: 1.05, voice: 210 }, // snowman
+  { calm: 1.4, pay: 1.05, voice: 210 }, // man with a woollen hat
   { calm: 1, pay: 1.25, voice: 140 }, // magician
-  { calm: 1.1, pay: 1.2, voice: 420 }, // robot
-  { calm: 1.15, pay: 1.1, voice: 105 }, // cowboy
-  { calm: 1.2, pay: 1.2, voice: 175 }, // astronaut
-  { calm: 0.85, pay: 1.3, voice: 145 }, // hero with a cape
+  { calm: 1.1, pay: 1.2, voice: 300 }, // disc jockey
+  { calm: 1.15, pay: 1.1, voice: 105 }, // Egyptian with a turban
+  { calm: 1.2, pay: 1.3, voice: 270 }, // lady from the Gulf
+  { calm: 1.05, pay: 1.1, voice: 145 }, // Moroccan in a jellaba
   { calm: 0.9, pay: 1.4, voice: 90 }, // king
-  { calm: 1, pay: 1.1, voice: 480 }, // cat
-  { calm: 1.4, pay: 0.95, voice: 120 }, // farmer
+  { calm: 1.3, pay: 1.1, voice: 80 }, // Sudanese with a large turban
+  { calm: 1.4, pay: 0.95, voice: 120 }, // Palestinian farmer
+  { calm: 1, pay: 1.05, voice: 340 }, // Egyptian lady with a kerchief
+  { calm: 0.9, pay: 1.2, voice: 100 }, // strong man of a Damascus quarter
+  { calm: 1.1, pay: 1.25, voice: 135 }, // Bedouin, red shmagh
+  { calm: 1.35, pay: 1.1, voice: 155 }, // Omani with a kumma
+  { calm: 1.15, pay: 1.05, voice: 250 }, // lady in an embroidered dress
 ];
-const ANYONE = [0, 1, 8, 9, 7, 22, 18, 23, 19, 20, 21];
+const ANYONE = [7, 1, 18, 0, 24, 9, 25, 19, 8, 26, 22, 28, 23, 20, 27, 21];
 const KID = 3, BRIDE = 4, CRITIC = 5, LOCAL = 10;
 /** The small ones stand on a box to see over the counter */
 export const small = (who: number) => who === KID || who === 9;
@@ -89,7 +94,7 @@ export const GOODS = [
   { icon: '☕', ar: 'شاي يهدّيهم', en: 'Calming tea', most: 4, cost: 180 },
   { icon: '🏪', ar: 'كبّر المحل', en: 'Bigger shop', most: 2, cost: 350 },
   { icon: '🥣', ar: 'خلاطة كريمة', en: 'Cream mixer', most: 4, cost: 120 },
-  { icon: '🤖', ar: 'روبوت بيخبز لحاله', en: 'Robot that bakes', most: 3, cost: 2500 },
+  { icon: '👦', ar: 'صبي بيخبز معك', en: 'Boy who bakes', most: 3, cost: 2500 },
 ];
 export const priceOf = (i: number, have: number) => Math.round((GOODS[i].cost * 3.2 ** have) / 10) * 10;
 /** Seconds in the oven. The first days bake fast, so that nobody waits while learning. */

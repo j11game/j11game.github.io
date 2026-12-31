@@ -1,6 +1,6 @@
 import { BALL, BOX, CONE, TUBE, hex, type Stage, type Vec3 } from './stage';
 import { DRESS, PALE as CLOTH, drawPerson } from './people';
-import { CANDLE, CHERRY, COUPLE, DAISY, FLOWER, HEART, KUNAFA, MAAMOUL, MOON, NUTS, SQUARE, STAR, placeOf, type Cake } from './bakery';
+import { CANDLE, CHERRY, COUPLE, DAISY, FLOWER, HEART, KUNAFA, MAAMOUL, MOON, NUTS, PEOPLE, SQUARE, STAR, placeOf, type Cake } from './bakery';
 
 /** Everything in the cake shop is put together from boxes, balls, cones and tubes. */
 const PI = Math.PI, WHITE = hex('#fffaf2'), DARK = hex('#2a2230'), GOLD = hex('#ffc22e'), SPONGE = hex('#d9a05b'), RED = hex('#e3263b'), LEAF = hex('#4f9a3d'), STEEL = hex('#c9d2dc'), WOOD = hex('#a9673c'), PLATE = hex('#f4f1ea');
@@ -246,11 +246,11 @@ function drawStreet(g: Stage, n: number, w: number, wall: number, p: { dark?: tr
     const at = (t * (2.6 - i * 0.7)) / L + i * 0.55, dir = i ? -1 : 1, c = DRESS[(Math.floor(at) * 3 + i * 2) % 8];
     ride(g, i && kind === 2 ? 0 : kind, dir * ((at % 1) - 0.5) * L, wall - 2.7 - i * 1.5, dir, c, p.dark);
     const go = (t * (1.25 + i * 0.2)) / L + i * 0.45, id = Math.floor(go) * 5 + i * 3;
-    drawPerson(g, (id * 7 + n) % 24, id, -dir * ((go % 1) - 0.5) * L, 0, wall - 0.85 - i * 0.55, (-dir * PI) / 2, t * 9 + i);
+    drawPerson(g, (id * 7 + n) % PEOPLE.length, id, -dir * ((go % 1) - 0.5) * L, 0, wall - 0.85 - i * 0.55, (-dir * PI) / 2, t * 9 + i);
     // On a tall screen the street also passes in front
     if (!front) continue;
     if (!i) ride(g, kind === 1 ? 0 : kind, dir * (((at + 0.4) % 1) - 0.5) * L, front + 2.9, dir, c, p.dark);
-    drawPerson(g, (id * 5 + n + 3) % 24, id + 2, dir * (((go + 0.3) % 1) - 0.5) * L, 0, front + 1.35, (dir * PI) / 2, t * 9 + i);
+    drawPerson(g, (id * 5 + n + 3) % PEOPLE.length, id + 2, dir * (((go + 0.3) % 1) - 0.5) * L, 0, front + 1.35, (dir * PI) / 2, t * 9 + i);
   }
   if (front) {
     g.add(BOX, 0, 0.06, front + 0.55, w * 2, 0.24, 0.3, WHITE);
