@@ -8,7 +8,7 @@ import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade
 import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
-import { Hand, ArrowLeft, ArrowRight, HelpCircle, Save, Play, RefreshCw, X, Gamepad2, Wifi, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
+import { Hand, ArrowLeft, ArrowRight, HelpCircle, Save, Play, X, Gamepad2, Wifi, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import { Fit, useFullScreen, useWide } from './components/Theater';
 import { btManager } from './utils/bluetooth';
 import { DUELS, Duel } from './components/Duel';
@@ -16,7 +16,7 @@ import { useLink } from './hooks/useLink';
 import { buildFlightFile, flightInvite } from './utils/flightFile';
 import { translations } from './utils/i18n';
 import { clearGameState, loadGameState } from './utils/storage';
-import { startUpdates, onUpdateReady, checkForUpdate, applyUpdate, isReplaced } from './utils/autoUpdate';
+import { startUpdates, onUpdateReady, checkForUpdate, applyUpdate, isReplaced, isUntouched } from './utils/autoUpdate';
 import { initGlobalRankSync } from './utils/globalRank';
 
 if (import.meta.env.VITE_TEST) Object.assign(window, { __bt: btManager, __file: buildFlightFile });
@@ -157,23 +157,22 @@ export default function App() {
   const activeGameRef = useRef<ArcadeGameId | null>(activeGame);
   activeGameRef.current = activeGame;
 
-  // A new version opens by itself only from an idle lobby, and only once it is stored in full.
-  const idleRef = useRef(false);
-  idleRef.current =
-    activeGame === null && !showP2PModal && !showOfflineModal && !showLeaderboardModal && !previewGameId;
   useEffect(() => {
     const check = () => {
       if (document.visibilityState === 'visible') void checkForUpdate();
     };
-    const off = onUpdateReady(() => {
-      if (idleRef.current && !btManager.status.connected && !document.querySelector('input:focus')) applyUpdate();
-      else setUpdateReady(true);
-    });
+    const off = onUpdateReady(() => setUpdateReady(true));
     void startUpdates().then(check);
+    const every = window.setInterval(check, 600_000);
+    if (sessionStorage.getItem('pp_updated')) {
+      sessionStorage.removeItem('pp_updated');
+      showToast(ar ? 'تحدّث الموقع لآخر نسخة ✓' : 'Updated to the latest version ✓');
+    }
     window.addEventListener('online', check);
     document.addEventListener('visibilitychange', check);
     return () => {
       off();
+      window.clearInterval(every);
       window.removeEventListener('online', check);
       document.removeEventListener('visibilitychange', check);
     };
@@ -291,6 +290,11 @@ export default function App() {
 
   // On a computer a game gets the whole window; the button takes the bars away too.
   const link = useLink();
+  // A stored new version opens by itself: at once on a page nobody has touched, else on the way back to the lobby.
+  const free = !showP2PModal && !link.connected && (isUntouched() || (activeGame === null && !showOfflineModal && !showLeaderboardModal && !previewGameId));
+  useEffect(() => {
+    if (updateReady && free && !document.querySelector('input:focus')) applyUpdate();
+  }, [updateReady, free]);
   /** The cake shop can be shared by two linked devices, or each has an own one and the richer wins */
   const [versus, setVersus] = useState(false);
   useEffect(() => {
@@ -378,29 +382,6 @@ export default function App() {
         >
           <Save className="w-3.5 h-3.5" />
           <span>{saveToast}</span>
-        </div>
-      )}
-
-      {updateReady && (
-        <div
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-2.5 rounded-2xl border text-xs font-bold shadow-2xl"
-          style={{
-            backgroundColor: 'var(--arcade-surface)',
-            borderColor: 'var(--arcade-primary)',
-            color: 'var(--arcade-text)',
-          }}
-        >
-          <span>
-            {ar ? 'تتوفر نسخة جديدة (تقدمك ومراحلك محفوظة ✓)' : 'New update ready (progress preserved ✓)'}
-          </span>
-          <button
-            type="button"
-            onClick={applyUpdate}
-            className="arcade-btn-primary px-3 py-1 rounded-xl flex items-center gap-1.5 text-xs font-black whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>{ar ? 'تحديث الآن' : 'Update'}</span>
-          </button>
         </div>
       )}
 
