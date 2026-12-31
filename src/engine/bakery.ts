@@ -4,28 +4,49 @@ import { seeded } from './seeded';
  * The rules of the cake shop, without any drawing: guests, ovens, cooks and money. One device runs `step`;
  * a linked friend only gets the state and keeps it moving with `glide` until the next one comes.
  */
-export const DAYS = 160, SEATS = 4, ENTER = 1.1;
+export const DAYS = 160, ENTER = 1.1;
 /** Cakes by number. The last two are baked treats that take no cream. */
 export const ROUND = 0, SQUARE = 1, HEART = 2, FLOWER = 3, KUNAFA = 4, MAAMOUL = 5;
 export const CHERRY = 0, CANDLE = 1, DAISY = 2, STAR = 3, MOON = 4, COUPLE = 5, NUTS = 6;
 export const bare = (shape: number) => shape >= KUNAFA;
 
 /** Places in the shop: the kind times ten, plus the number */
-export const GUEST = 0, OVEN = 1, CREAM = 2, TOP = 3, SHELF = 4, TEA = 5, BIN = 6;
+export const GUEST = 0, OVEN = 1, CREAM = 2, TOP = 3, SHELF = 4, TEA = 5, BIN = 6, CAT = 7;
 export const kindOf = (spot: number) => Math.floor(spot / 10);
 
 export interface Tier { s: number; c: number }
 export interface Cake { tiers: Tier[]; top: number }
-/** Who comes in. `calm`: how long they wait, `pay`: how much they give. */
+/** Who comes in. `calm`: how long they wait, `pay`: how much they give, `voice`: how high they speak. From 10 on: one for every place. */
 export const PEOPLE = [
-  { ar: 'جارة', en: 'Neighbour', calm: 1, pay: 1 },
-  { ar: 'ختيار صبور', en: 'Patient grandpa', calm: 1.6, pay: 0.9 },
-  { ar: 'مستعجل', en: 'In a hurry', calm: 0.66, pay: 1.5 },
-  { ar: 'ولد بيغيّر رأيه', en: 'Kid who changes his mind', calm: 1.1, pay: 1 },
-  { ar: 'عروس', en: 'Bride', calm: 1.5, pay: 1.35 },
-  { ar: 'ناقد حلويات', en: 'Cake critic', calm: 0.95, pay: 1.2 },
+  { calm: 1, pay: 1, voice: 230 }, // neighbour
+  { calm: 1.6, pay: 0.9, voice: 95 }, // patient grandpa
+  { calm: 0.66, pay: 1.5, voice: 150 }, // in a hurry
+  { calm: 1.1, pay: 1, voice: 330 }, // kid who changes his mind
+  { calm: 1.5, pay: 1.35, voice: 250 }, // bride
+  { calm: 0.95, pay: 1.2, voice: 125 }, // cake critic
+  { calm: 0.75, pay: 1.35, voice: 135 }, // doctor
+  { calm: 0.9, pay: 1.1, voice: 160 }, // footballer
+  { calm: 1.5, pay: 0.95, voice: 190 }, // grandma
+  { calm: 1.25, pay: 1, voice: 360 }, // girl with pigtails
+  { calm: 0.9, pay: 1.15, voice: 110 }, // policeman
+  { calm: 1.1, pay: 1.2, voice: 85 }, // sea captain
+  { calm: 1.2, pay: 1.1, voice: 290 }, // clown
+  { calm: 1.1, pay: 1.3, voice: 130 }, // groom
+  { calm: 1.3, pay: 1.1, voice: 115 }, // drummer of the Eid nights
+  { calm: 1.4, pay: 1.05, voice: 210 }, // snowman
+  { calm: 1, pay: 1.25, voice: 140 }, // magician
+  { calm: 1.1, pay: 1.2, voice: 420 }, // robot
+  { calm: 1.15, pay: 1.1, voice: 105 }, // cowboy
+  { calm: 1.2, pay: 1.2, voice: 175 }, // astronaut
+  { calm: 0.85, pay: 1.3, voice: 145 }, // hero with a cape
+  { calm: 0.9, pay: 1.4, voice: 90 }, // king
+  { calm: 1, pay: 1.1, voice: 480 }, // cat
+  { calm: 1.4, pay: 0.95, voice: 120 }, // farmer
 ];
-const KID = 3, BRIDE = 4, CRITIC = 5;
+const ANYONE = [0, 1, 8, 9, 7, 22, 18, 23, 19, 20, 21];
+const KID = 3, BRIDE = 4, CRITIC = 5, LOCAL = 10;
+/** The small ones stand on a box to see over the counter */
+export const small = (who: number) => who === KID || who === 9;
 
 interface Menu { shapes: number[]; creams: number[]; tops: number[] }
 /** One place every ten days. What stands first comes first. Creams: strawberry, chocolate, vanilla, pistachio, blueberry. */
@@ -50,31 +71,65 @@ export function menuOf(day: number): Menu {
   };
 }
 
-export const OVENS = 0, TRAYS = 1, SHOES = 2, TV = 3, SHELVES = 4, KETTLE = 5;
+export const OVENS = 0, TRAYS = 1, SHOES = 2, TV = 3, SHELVES = 4, KETTLE = 5, SIZE = 6, MIXER = 7;
 export const GOODS = [
-  { icon: '🔥', ar: 'فرن أسرع', en: 'Faster ovens', most: 4, cost: 160 },
-  { icon: '🥧', ar: 'صينيتين بكل فرن', en: 'Two trays per oven', most: 1, cost: 1800 },
-  { icon: '👟', ar: 'بوط سريع', en: 'Fast shoes', most: 4, cost: 180 },
-  { icon: '📺', ar: 'تلفزيون للزباين', en: 'TV for the guests', most: 4, cost: 220 },
-  { icon: '🍽', ar: 'رف زيادة', en: 'One more shelf', most: 2, cost: 300 },
-  { icon: '☕', ar: 'شاي يهدّيهم', en: 'Calming tea', most: 4, cost: 240 },
+  { icon: '🔥', ar: 'فرن أسرع', en: 'Faster ovens', most: 4, cost: 80 },
+  { icon: '🥧', ar: 'صينيتين بكل فرن', en: 'Two trays per oven', most: 1, cost: 1400 },
+  { icon: '👟', ar: 'بوط سريع', en: 'Fast shoes', most: 4, cost: 100 },
+  { icon: '📺', ar: 'تلفزيون للزباين', en: 'TV for the guests', most: 4, cost: 150 },
+  { icon: '🍽', ar: 'رف زيادة', en: 'One more shelf', most: 2, cost: 220 },
+  { icon: '☕', ar: 'شاي يهدّيهم', en: 'Calming tea', most: 4, cost: 180 },
+  { icon: '🏪', ar: 'كبّر المحل', en: 'Bigger shop', most: 2, cost: 350 },
+  { icon: '🥣', ar: 'خلاطة كريمة', en: 'Cream mixer', most: 4, cost: 120 },
 ];
-export const priceOf = (i: number, have: number) => Math.round((GOODS[i].cost * 2.9 ** have) / 10) * 10;
-export const bakeTime = (up: number[]) => [6.5, 5.2, 4.2, 3.4, 2.7][up[OVENS]];
+export const priceOf = (i: number, have: number) => Math.round((GOODS[i].cost * 3.2 ** have) / 10) * 10;
+/** Seconds in the oven. The first days bake fast, so that nobody waits while learning. */
+export const bakeTime = (up: number[], day: number) => [6.5, 5.2, 4.2, 3.4, 2.7][up[OVENS]] * Math.min(1, 0.5 + day * 0.07);
 const pace = (up: number[]) => 1 + up[SHOES] * 0.18;
+
+/** Something nice for the shop: one of three to choose after every day won. Even ones calm the guests, odd ones bring tips. */
+export const DECOR = [
+  { icon: '🪴', ar: 'زريعة', en: 'Plant' },
+  { icon: '💐', ar: 'ورد عالطاولة', en: 'Flowers' },
+  { icon: '🟥', ar: 'سجادة', en: 'Rug' },
+  { icon: '🍬', ar: 'مرطبان سكاكر', en: 'Candy jar' },
+  { icon: '🐠', ar: 'حوض سمك', en: 'Fish tank' },
+  { icon: '🎶', ar: 'فونوغراف', en: 'Gramophone' },
+  { icon: '🕰', ar: 'ساعة حيط', en: 'Wall clock' },
+  { icon: '🖼', ar: 'لوحة', en: 'Painting' },
+  { icon: '💡', ar: 'لمبة طويلة', en: 'Tall lamp' },
+  { icon: '🎂', ar: 'برج كيك', en: 'Cake tower' },
+  { icon: '🐈', ar: 'رفيق للقطة', en: 'A friend for the cat' },
+  { icon: '💰', ar: 'صندوق محاسبة', en: 'Cash register' },
+];
+export const RICH = 3;
+const sum = (l: number[], odd: number) => l.reduce((a, v, i) => a + (i % 2 === odd ? v : 0), 0);
+/** Days won that still wait for their present, and the three to choose from */
+export const owed = (p: Prog) => Math.max(0, Math.min(DECOR.length * RICH, p.reached - 1) - sum(p.decor, 0) - sum(p.decor, 1));
+export function offers(p: Prog): number[] {
+  const r = seeded(p.decor.reduce((a, v, i) => a + v * (i + 7), 3) * 31), left = DECOR.map((_, i) => i).filter((i) => p.decor[i] < RICH);
+  while (left.length > 3) left.splice(Math.floor(r() * left.length), 1);
+  return left;
+}
+
+export const seatsOf = (s: { p: Prog }) => 3 + s.p.up[SIZE];
 
 interface Plan { at: number; who: number; order: Cake; other: number }
 const plans = new Map<string, Plan[]>();
-/** All guests of a day, the same on every device */
-export function planOf(day: number, duo: boolean): Plan[] {
-  const key = `${day}${duo}`, old = plans.get(key);
+const crowd = (day: number, duo: boolean, size: number) => Math.round((6 + 14 * (1 - Math.exp(-day / 34)) + (day % 10 ? 0 : 3)) * (duo ? 1.7 : 1) * (1 + size * 0.12));
+/** All guests of a day, the same on every device. A bigger shop gets more of them. */
+export function planOf(day: number, duo: boolean, size = 0): Plan[] {
+  const key = `${day}${duo}${size}`, old = plans.get(key);
   if (old) return old;
   const r = seeded(day * 77 + (duo ? 5 : 0)), m = menuOf(day), pick = (l: number[]) => l[Math.floor(r() * l.length)];
   const sweet = m.shapes.filter((s) => !bare(s)), list: Plan[] = [], hard = 1 - Math.exp(-day / 34);
-  const n = Math.round((6 + 14 * hard + (day % 10 ? 0 : 3)) * (duo ? 1.7 : 1));
+  const n = crowd(day, duo, size);
   let at = 0.8;
   for (let i = 0; i < n; i++) {
-    const w = r(), who = day === 1 ? 0 : day > 23 && w < 0.07 + (placeOf(day) === 3 ? 0.12 : 0) ? BRIDE : day > 14 && w < 0.17 ? CRITIC : day > 6 && w < 0.32 ? KID : day > 3 && w < 0.5 ? 2 : w < 0.68 ? 1 : 0;
+    const w = r(), v = r(), pool = Math.min(ANYONE.length, 6 + day / 2), late = list.slice(-6).map((x) => x.who);
+    let who = day === 1 ? ANYONE[i % 6] : day > 23 && w < 0.07 + (placeOf(day) === 3 ? 0.12 : 0) ? BRIDE : day > 14 && w < 0.17 ? CRITIC : day > 6 && w < 0.32 ? KID : day > 3 && w < 0.48 ? (v < 0.55 ? 2 : 6) : day > 2 && w < 0.64 ? LOCAL + placeOf(day) : ANYONE[Math.floor(v * pool)];
+    // Never the same one twice in the shop at the same time
+    if (late.includes(who)) who = ANYONE.map((_, k) => ANYONE[(k + i) % ANYONE.length]).find((x) => !late.includes(x) && ANYONE.indexOf(x) < pool) ?? who;
     let s = pick(m.shapes);
     const order: Cake = { tiers: [], top: -1 };
     if (bare(s) && who !== BRIDE) {
@@ -90,7 +145,7 @@ export function planOf(day: number, duo: boolean): Plan[] {
     const rest = m.tops.filter((x) => x !== order.top);
     list.push({ at, who, order, other: who === KID && rest.length && !bare(order.tiers[0].s) ? pick(rest) : -1 });
     // Now and then two come together
-    at += (10.4 - 6.4 * hard) * (duo ? 0.62 : 1) * (day > 5 && r() < 0.18 ? 0.3 : 0.8 + r() * 0.5) * (0.72 + 0.28 * order.tiers.length);
+    at += ((10.4 - 6.4 * hard) / (1 + size * 0.1)) * (duo ? 0.62 : 1) * (day > 5 && r() < 0.18 ? 0.3 : 0.8 + r() * 0.5) * (0.72 + 0.28 * order.tiers.length);
   }
   if (plans.size > 8) plans.clear();
   plans.set(key, list);
@@ -99,8 +154,8 @@ export function planOf(day: number, duo: boolean): Plan[] {
 const worth = (o: Cake, who: number) => Math.round((8 + o.tiers.length * 10 + (o.top < 0 ? 0 : 4)) * PEOPLE[who].pay);
 /** Money for one, two and three stars */
 export function goalsOf(day: number, duo: boolean): number[] {
-  const all = planOf(day, duo).reduce((a, p) => a + worth(p.order, p.who), 0), k = Math.min(1, 0.55 + day * 0.03);
-  return [0.85, 1.15, 1.4].map((x) => Math.round((all * x * k) / 5) * 5);
+  const all = planOf(day, duo).reduce((a, p) => a + worth(p.order, p.who), 0), k = Math.min(1.1, 0.55 + day * 0.03);
+  return [0.85, 1.2, 1.6].map((x) => Math.round((all * x * k) / 5) * 5);
 }
 
 export interface Guest { id: number; who: number; order: Cake; other: number; seat: number; t: number; mood: number; out: number; got: Cake | null }
@@ -108,19 +163,29 @@ export interface Cook { at: number; to: number; k: number; busy: number; hand: C
 /** Something to hear and see: `k` what, `at` where, `v` how much */
 export interface Note { n: number; k: string; at: number; v: number; who: number }
 /** What stays from day to day */
-export interface Prog { day: number; reached: number; coins: number; stars: string; up: number[]; best: number }
-export const newProg = (): Prog => ({ day: 1, reached: 1, coins: 0, stars: '', up: [0, 0, 0, 0, 0, 0], best: 0 });
+export interface Prog { day: number; reached: number; coins: number; stars: string; up: number[]; best: number; decor: number[] }
+export const newProg = (): Prog => ({ day: 1, reached: 1, coins: 0, stars: '', up: GOODS.map(() => 0), best: 0, decor: DECOR.map(() => 0) });
+/** What was saved, also by an older version that knew less */
+export function oldProg(p?: Partial<Prog>): Prog {
+  const n = newProg();
+  return { ...n, ...p, up: n.up.map((v, i) => p?.up?.[i] ?? v), decor: n.decor.map((v, i) => p?.decor?.[i] ?? v) };
+}
 const newCook = (at: number): Cook => ({ at, to: at, k: 0, busy: 0, hand: null, cup: false, todo: [] });
 
 export interface Shop {
   phase: 'ready' | 'play' | 'pause' | 'end';
   p: Prog; day: number; duo: boolean; t: number; money: number; next: number; guests: Guest[]; ovens: number[][]; shelf: (Cake | null)[]; tea: number; cooks: Cook[];
   served: number; lost: number; tips: number; chain: number; most: number; got: number; news: Note[]; count: number;
+  /** Which cook each player chose */
+  looks: number[];
+  /** When the cat was petted */
+  pet: number;
 }
 export const newShop = (p: Prog, duo = false, phase: Shop['phase'] = 'ready'): Shop => ({
   phase, p, day: p.day, duo, t: 0, money: 0, next: 0, guests: [], ovens: menuOf(p.day).shapes.map(() => Array(1 + p.up[TRAYS]).fill(-1)), shelf: Array(1 + p.up[SHELVES]).fill(null), tea: 1,
-  cooks: duo ? [newCook(1), newCook(2)] : [newCook(1)], served: 0, lost: 0, tips: 0, chain: 0, most: 0, got: 0, news: [], count: 0,
+  cooks: duo ? [newCook(1), newCook(2)] : [newCook(1)], served: 0, lost: 0, tips: 0, chain: 0, most: 0, got: 0, news: [], count: 0, looks: [0, 1], pet: -99,
 });
+export const COOKS = 5;
 
 const note = (s: Shop, k: string, at: number, v = 0, who = 0) => {
   s.news.push({ n: ++s.count, k, at, v, who });
@@ -135,13 +200,15 @@ const open = (c: Cake) => c.top < 0 && c.tiers.length < 3 && !bare(c.tiers[0].s)
 /** Only time passes: nothing is decided here, so a linked friend can run it too. */
 export function glide(s: Shop, dt: number) {
   if (s.phase !== 'play') return;
-  const { up } = s.p, calm = (43 - 17 * (1 - Math.exp(-s.day / 60))) * (1 + up[TV] * 0.12);
+  const { up } = s.p, calm = (43 - 17 * (1 - Math.exp(-s.day / 60))) * (1 + up[TV] * 0.12 + sum(s.p.decor, 0) * 0.01);
   s.t += dt;
-  for (const o of s.ovens) for (let i = 0; i < o.length; i++) if (o[i] >= 0) o[i] = Math.min(1, o[i] + dt / bakeTime(up));
+  for (const o of s.ovens) for (let i = 0; i < o.length; i++) if (o[i] >= 0) o[i] = Math.min(1, o[i] + dt / bakeTime(up, s.day));
   s.tea = Math.min(1, s.tea + dt / [99, 18, 13, 9, 6][up[KETTLE]]);
   for (const g of s.guests) {
     g.t += dt;
     if (!g.out && g.t > ENTER) g.mood = Math.max(0, g.mood - dt / (calm * PEOPLE[g.who].calm * (0.72 + 0.28 * g.order.tiers.length)));
+    // Nobody leaves before the very first cake was served
+    if (s.day === 1 && !s.served && !g.out) g.mood = Math.max(0.5, g.mood);
   }
   for (const c of s.cooks) {
     if (c.busy > 0) c.busy -= dt;
@@ -152,10 +219,18 @@ export function glide(s: Shop, dt: number) {
   }
 }
 
+/** Can the cook take what comes out of this oven? */
+const takes = (c: Cook, shape: number) => !c.cup && (!c.hand || (open(c.hand) && !bare(shape)));
+/** Is there nothing to do at this oven but to wait? */
+const baking = (s: Shop, c: Cook, spot: number) => kindOf(spot) === OVEN && s.ovens[spot % 10].every((x) => x >= 0 && x < 1) && takes(c, menuOf(s.day).shapes[spot % 10]);
+
+/** Why it did not work: wait for the oven, get a cake, cream first, not finished, hands full, tea not ready */
+export const WAIT = 1, NOCAKE = 2, NOCREAM = 3, PART = 4, FULL = 5, BREW = 6;
+
 /** The cook stands at `spot` and does what can be done there. */
 function act(s: Shop, c: Cook, me: number, spot: number) {
-  const kind = kindOf(spot), i = spot % 10, m = menuOf(s.day), h = c.hand, quick = 1 / pace(s.p.up);
-  const no = () => note(s, 'no', spot, 0, me);
+  const kind = kindOf(spot), i = spot % 10, m = menuOf(s.day), h = c.hand, quick = 1 / pace(s.p.up), stir = quick * [1, 0.7, 0.45, 0.25, 0.1][s.p.up[MIXER]];
+  const no = (why = 0) => note(s, 'no', spot, why, me), none = () => no(s.ovens.some((o) => o.some((x) => x >= 0 && x < 1)) && !s.ovens.some((o) => o.some((x) => x >= 1)) ? WAIT : NOCAKE);
   if (kind === GUEST) {
     const g = seated(s, i);
     if (!g) return no();
@@ -164,12 +239,13 @@ function act(s: Shop, c: Cook, me: number, spot: number) {
       g.mood = Math.min(1, g.mood + 0.4);
       return note(s, 'tea', spot, 0, me);
     }
-    if (!h) return no();
+    if (!h) return none();
     if (!same(h, g.order)) {
+      if (fits(h, g.order)) return no(PART);
       g.mood = Math.max(0.02, g.mood - 0.07);
       return note(s, 'wrong', spot, 0, me);
     }
-    const base = worth(g.order, g.who), tip = Math.round(base * 0.6 * g.mood * (g.who === CRITIC && g.mood > 0.55 ? 2.5 : 1));
+    const base = worth(g.order, g.who), tip = Math.round(base * (0.6 + sum(s.p.decor, 1) * 0.012) * g.mood * (g.who === CRITIC && g.mood > 0.55 ? 2.5 : 1));
     s.chain++;
     s.most = Math.max(s.most, s.chain);
     // Guests who leave happy one after another bring a little more
@@ -183,28 +259,30 @@ function act(s: Shop, c: Cook, me: number, spot: number) {
   }
   if (kind === OVEN) {
     const o = s.ovens[i], shape = m.shapes[i], done = o.findIndex((x) => x >= 1), free = o.findIndex((x) => x < 0);
-    if (done >= 0 && !c.cup && (!h || (open(h) && !bare(shape)))) {
+    if (done >= 0 && takes(c, shape)) {
       o[done] = -1;
       if (h) h.tiers.push({ s: shape, c: -1 });
       else c.hand = { tiers: [{ s: shape, c: -1 }], top: -1 };
       c.busy = 0.12 * quick;
       return note(s, 'take', spot, 0, me);
     }
-    if (free < 0) return no();
+    if (free < 0) return no(FULL);
     o[free] = 0;
     c.busy = 0.12 * quick;
     return note(s, 'bake', spot, 0, me);
   }
   if (kind === CREAM) {
-    if (!h || h.top >= 0 || last(h).c >= 0 || bare(last(h).s)) return no();
+    if (!h) return none();
+    if (h.top >= 0 || last(h).c >= 0 || bare(last(h).s)) return no();
     last(h).c = m.creams[i];
-    c.busy = 0.5 * quick;
+    c.busy = 0.5 * stir;
     return note(s, 'cream', spot, m.creams[i], me);
   }
   if (kind === TOP) {
-    if (!h || h.top >= 0 || (last(h).c < 0 && !bare(last(h).s))) return no();
+    if (!h) return none();
+    if (h.top >= 0 || (last(h).c < 0 && !bare(last(h).s))) return no(h.top < 0 ? NOCREAM : 0);
     h.top = m.tops[i];
-    c.busy = 0.35 * quick;
+    c.busy = 0.35 * stir;
     return note(s, 'top', spot, 0, me);
   }
   if (kind === SHELF) {
@@ -213,7 +291,7 @@ function act(s: Shop, c: Cook, me: number, spot: number) {
     return note(s, 'put', spot, 0, me);
   }
   if (kind === TEA) {
-    if (h || c.cup || s.tea < 1) return no();
+    if (h || c.cup || s.tea < 1) return no(h || c.cup ? FULL : BREW);
     s.tea = 0;
     c.cup = true;
     return note(s, 'cup', spot, 0, me);
@@ -227,12 +305,16 @@ function act(s: Shop, c: Cook, me: number, spot: number) {
 /** One moment of the day. */
 export function step(s: Shop, dt: number) {
   if (s.phase !== 'play') return;
-  const was = s.ovens.map((o) => o.filter((x) => x >= 1).length), plan = planOf(s.day, s.duo);
+  const was = s.ovens.map((o) => o.filter((x) => x >= 1).length), plan = planOf(s.day, s.duo, s.p.up[SIZE]);
   glide(s, dt);
   s.ovens.forEach((o, i) => o.filter((x) => x >= 1).length > was[i] && note(s, 'ding', OVEN * 10 + i));
   s.cooks.forEach((c, me) => {
     if (c.busy > 0 || c.at !== c.to || !c.todo.length) return;
-    if (c.todo[0] === c.at) act(s, c, me, c.todo.shift()!);
+    if (c.todo[0] === c.at && baking(s, c, c.at)) {
+      // He waits for the cake, but puts others in when asked to
+      const i = c.todo.findIndex((x) => kindOf(x) === OVEN && s.ovens[x % 10].some((t) => t < 0));
+      if (i > 0) c.todo.unshift(c.todo.splice(i, 1)[0]);
+    } else if (c.todo[0] === c.at) act(s, c, me, c.todo.shift()!);
     else {
       c.to = c.todo[0];
       c.k = 0;
@@ -256,7 +338,7 @@ export function step(s: Shop, dt: number) {
   // The next one comes in when it is time and a place at the counter is free
   const p = plan[s.next];
   if (p && s.t >= p.at) {
-    const free = [1, 2, 0, 3].find((x) => !s.guests.some((g) => g.seat === x && (!g.out || g.t < 0.5)));
+    const n = seatsOf(s), free = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.abs(a - (n - 1.1) / 2) - Math.abs(b - (n - 1.1) / 2)).find((x) => !s.guests.some((g) => g.seat === x && (!g.out || g.t < 0.5)));
     if (free !== undefined) {
       s.guests.push({ id: s.next++, who: p.who, order: p.order, other: p.other, seat: free, t: 0, mood: 1, out: 0, got: null });
       note(s, 'in', free);
@@ -279,6 +361,17 @@ function close(s: Shop) {
   }
   s.phase = 'end';
   note(s, 'end', 0, s.got);
+}
+
+/** Petting the cat makes everybody a little happier, but not all the time. */
+export function pet(s: Shop, me: number) {
+  if (s.phase !== 'play') return;
+  const glad = s.t - s.pet > 14;
+  if (glad) {
+    s.pet = s.t;
+    for (const g of s.guests) if (!g.out) g.mood = Math.min(1, g.mood + 0.1);
+  }
+  note(s, 'cat', CAT * 10, glad ? 1 : 0, me);
 }
 
 /** A touch on something: the cook will go there after what was asked before. */
