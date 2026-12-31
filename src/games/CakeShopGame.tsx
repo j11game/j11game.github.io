@@ -18,7 +18,9 @@ const ID = 'cake_shop', GOLD = hex('#ffc22e'), RED = hex('#ff3b30'), GREEN = hex
 const KEYS: Record<number, string> = { [OVEN]: '1234', [CREAM]: 'QWER', [TOP]: 'ASDF', [GUEST]: 'ZXCVB', [SHELF]: 'NMHJ', [TEA]: 'T', [BIN]: 'G' };
 
 /** The cooks to choose from, and why something did not work, as in the rules */
-const FACES = [['👩‍🍳', 'لولو', 'Lulu'], ['👨‍🍳', 'أبو العبد', 'Abu Abed'], ['👵', 'تيتا', 'Teta'], ['👦', 'سامي', 'Sami'], ['🐱', 'مشمش', 'Mishmish']];
+const FACES = [['👩‍🍳', 'لولو', 'Lulu'], ['🧔', 'أبو العبد', 'Abu Abed'], ['👵', 'تيتا', 'Teta'], ['👦', 'سامي', 'Sami'], ['👳‍♂️', 'بو سعود', 'Bu Saud']];
+/** How high the cooks speak */
+const TALK = [380, 110, 270, 460, 140];
 const WHY = [['', ''], ['استنى الفرن ⏳', 'Wait for the oven ⏳'], ['خود كيكة من الفرن أول', 'Take a cake first'], ['الكريمة أول', 'Cream first'], ['لسا ناقصها شي', 'Not finished yet'], ['إيديك مليانين', 'Hands are full'], ['لسا عم يغلي', 'Still brewing']];
 const COACH: Record<string, [string, string]> = {
   bake: ['👇 اكبس الفرن أبو نفس الشكل لتخبز', '👇 Tap the oven with the same shape to bake'],
@@ -84,9 +86,10 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const s = loadGameState<Partial<Save>>(ID);
     save.current = { v: 1, solo: oldProg(s?.solo), duo: oldProg(s?.duo), look: s?.look || 0 };
   }
-  const shop = useRef<Shop>(null as unknown as Shop), cookX = useRef(0);
+  const shop = useRef<Shop>(null as unknown as Shop), cookX = useRef(0), chat = useRef(new Map<number, [number, number]>()), chosen = useRef(0);
   /** A shop with the cooks both players chose */
   const fresh = (p: Prog, duo = false, phase: Shop['phase'] = 'ready') => {
+    chat.current.clear();
     const now = newShop(p, duo, phase), was = shop.current?.looks[1];
     now.looks = [save.current.look, was ?? (save.current.look + 1) % COOKS];
     return now;
@@ -350,8 +353,14 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
       if (small(b.who) && !moving && !b.out) g.add(BOX, x, 0.27, z, 0.9, 0.54, 0.8, P.trim);
       drawPerson(g, b.who, b.id + s.day * 5, x + (angry > 0.55 && !b.out ? Math.sin(g.time * 34) * 0.03 : 0), jump, z, moving ? PIH : Math.sin(g.time * 0.8 + b.id) * 0.12, moving ? g.time * 9 + b.id : 0, {
         act: b.got ? 1 : b.out === 2 ? 5 : moving ? 0 : b.t < ENTER + 1.3 ? 2 : angry > 0.3 ? 5 : 4,
-        big: 1.12, mood: b.out === 2 ? 1 : b.out ? 0 : 1 - b.mood, look: moving ? 0 : Math.max(-0.6, Math.min(0.6, (cookX.current - x) * 0.13)),
+        big: 1.2, up: moving ? 0 : tall ? 0.5 : 0.32, talk: b.out ? b.t < 1.3 : (come >= 1 && b.t < ENTER + 1.1) || g.time < (chat.current.get(b.id)?.[1] ?? 0), mood: b.out === 2 ? 1 : b.out ? 0 : 1 - b.mood, look: moving ? 0 : Math.max(-0.6, Math.min(0.6, (cookX.current - x) * 0.13)),
       });
+      // Those who wait too long begin to grumble
+      const level = b.mood < 0.22 ? 2 : b.mood < 0.5 ? 1 : 0, said = chat.current.get(b.id);
+      if (!b.out && s.phase === 'play' && level !== (said?.[0] ?? 0)) {
+        chat.current.set(b.id, [level, g.time + 0.9]);
+        if (level > (said?.[0] ?? 0)) soundFx.voice(PEOPLE[b.who].voice, level > 1 ? -1 : 0);
+      }
       if (b.got) drawCake(g, b.got, x + (moving ? 0.75 : 0), 1.12 + jump, z + (moving ? 0 : 0.8), 0.8);
       if (b.out || come < 1) continue;
       const y = 4.5, pop = Math.min(1, (b.t - ENTER) * 5), layers = b.order.tiers.length, zz = z - 0.35;
@@ -372,19 +381,19 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
       if (q >= 0) g.say(String(q + 1), x + 0.95, y + 1.05, zz + 0.4, 0.55, '#fff');
     }
 
-    if (up[ROBOT] && !ready) drawPerson(g, 17, 4, tall ? W - 0.75 : 8.7, 0, tall ? -1.5 : -1.1, -0.5, 0, { act: s.t - s.robot < 0.7 ? 6 : 0, mood: 0, big: 0.62 + up[ROBOT] * 0.08 });
+    if (up[ROBOT] && !ready) drawPerson(g, -6, 9, tall ? W - 0.75 : 8.7, 0, tall ? -1.5 : -1.1, -0.5, 0, { act: s.t - s.robot < 0.9 && s.robot ? 6 : 3, mood: 0.1, big: 0.8 + up[ROBOT] * 0.06 });
     s.cooks.forEach((c, i) => {
       const a = spotAt(s, c.at, tall), b = spotAt(s, c.to, tall), k = smooth(Math.min(1, c.k)), side = s.duo ? (i - 0.5) * 0.7 : 0, moving = c.at !== c.to;
       const x = ready ? (s.duo ? i * 1.7 - 0.85 : 0) - (tall ? 0 : 3.3) : a.cx + (b.cx - a.cx) * k + side, z = ready ? -1.5 : a.cz + (b.cz - a.cz) * k, far = Math.abs(b.cz - a.cz) > 1.3, y = moving && tall && far ? Math.sin(Math.PI * k) * 0.9 : 0;
       const waits = !moving && c.todo[0] === c.at && kindOf(c.at) === OVEN && c.busy <= 0;
       const turn = ready ? Math.sin(g.time * 0.9) * 0.45 : moving ? Math.atan2(b.cx - a.cx, b.cz - a.cz) : kindOf(c.at) === GUEST || (!tall && kindOf(c.at) >= SHELF) ? Math.PI : 0, load = c.hand || c.cup;
       if (waits) g.say('⏳', x, y + 3.1, z, 0.6);
-      drawPerson(g, -1 - (s.looks[i] || 0), i, x, y, z, turn, moving ? g.time * 14 : 0, { act: ready ? (Math.sin(g.time * 1.1 + i) > 0 ? 2 : 0) : load ? 1 : c.busy > 0 ? 3 : 0, mood: 0.12 });
+      drawPerson(g, -1 - (s.looks[i] || 0), i, x, y, z, turn, moving ? g.time * 14 : 0, { act: ready ? (Math.sin(g.time * 1.1 + i) > 0 ? 2 : 0) : load ? 1 : c.busy > 0 ? 3 : 0, mood: ready ? 0.03 : 0.12, talk: ready && performance.now() < chosen.current });
       if (!i) cookX.current = x;
       // What is carried is always held where it can be seen
-      if (c.hand) drawCake(g, c.hand, x + Math.sin(turn) * 0.72, y + 1.18, z + (turn === Math.PI ? 0.1 : Math.cos(turn) * 0.72), 0.95);
+      if (c.hand) drawCake(g, c.hand, x + Math.sin(turn) * 0.85, y + 1.04, z + (turn === Math.PI ? 0.1 : Math.cos(turn) * 0.85), 0.95);
       if (c.hand && turn === Math.PI) drawCake(g, c.hand, x, y + 2.75, z, 0.95);
-      if (c.cup) drawCup(g, x + Math.sin(turn) * 0.72, y + 1.2, z + Math.cos(turn) * 0.72, 1.1);
+      if (c.cup) drawCup(g, x + Math.sin(turn) * 0.8, y + 1.06, z + Math.cos(turn) * 0.8, 1.1);
       if (s.duo) g.say(i === r.me ? (ar ? 'إنت' : 'You') : ar ? 'صاحبك' : 'Friend', x, y + 3.1, z, 0.42, i ? '#9fd6ff' : '#ffc0d9');
     });
     if (tip >= 0) {
@@ -498,7 +507,7 @@ export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const cooks = (
     <div className="flex justify-center gap-1.5" data-cooks={s.looks[me]}>
       {FACES.map(([face, a, b], i) => (
-        <button key={b} type="button" data-cook={i} onClick={() => please('look', i)} className={`w-[3.9rem] rounded-xl py-1 border-2 cursor-pointer leading-tight ${s.looks[me] === i ? 'bg-pink-500/60 border-pink-200' : 'bg-black/45 border-white/20'}`}>
+        <button key={b} type="button" data-cook={i} onClick={() => { please('look', i); chosen.current = performance.now() + 1100; soundFx.voice(TALK[i], 1); }} className={`w-[3.9rem] rounded-xl py-1 border-2 cursor-pointer leading-tight ${s.looks[me] === i ? 'bg-pink-500/60 border-pink-200' : 'bg-black/45 border-white/20'}`}>
           <div className="text-2xl leading-none">{face}</div>
           <div className="text-[11px] font-bold mt-0.5 whitespace-nowrap">{ar ? a : b}</div>
         </button>

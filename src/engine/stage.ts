@@ -40,10 +40,10 @@ return c+lit*(pow(s,700.)*3.+pow(s,14.)*.22);}`;
 const END = `out vec4 o;void done(vec3 c,vec3 w){float d=length(w-eye);
 if(d>far*.35)c=mix(c,air(normalize(w-eye)*vec3(1,.25,1)),smoothstep(far*.35,far,d));c=c/(1.+c*.22);o=vec4(sqrt(c),1);}`;
 
-/** Soft stuff instead of plastic. The glow of a solid below -1.5 says what it is made of: 2 skin, 3 cloth, 4 stripes, 5 checks, 6 a suit, 7 hair, 8 a face, 9 dots, 10 buttons. */
+/** Soft stuff instead of plastic. The glow of a solid below -1.5 says what it is made of: 2 skin, 3 cloth, 4 stripes, 5 checks, 6 a suit, 7 hair, 8 a face, 9 dots, 10 buttons, 11 an eye, 12 a waistcoat, 13 the net of a keffiyeh, 14 a face that talks. */
 const PAINT = `uniform float time;float px;float E(vec2 p,vec2 r){float a=.08+px/min(r.x,r.y);return 1.-smoothstep(1.-a,1.+a,length(p/r));}
 vec3 hue(float f){vec3 h=.42+.3*cos(6.28*(f+vec3(0,.33,.67)));return h*h;}
-void paint(float M,float F,vec3 q,vec3 e,inout vec3 c){float s=smoothstep(.02,.004,px);
+void paint(float M,float F,vec3 q,vec3 e,inout vec3 c,float talk){float s=smoothstep(.02,.004,px);
 if(M<3.)return;
 if(M<4.)c*=1.+.05*s*sin(q.x*190.)*sin(q.y*190.);
 else if(M<5.)c=mix(c,vec3(.86),smoothstep(-.15,.15,sin((F>.5?q.x:q.y)*55.)));
@@ -53,19 +53,26 @@ c=mix(c,hue(F),step(0.,v)*smoothstep(.004,-.004,x-.02-.05*(.33-q.y)));c=mix(c,ve
 else if(M<8.)c*=.8+.3*sin(q.x*62.+sin(q.y*17.)*1.6)*sin(q.y*9.+q.z*50.)*s;
 else if(M<9.){if(q.z<.04)return;float m=clamp((F-.05)/.9,0.,1.),old=mod(e.b,2.),fem=step(4.,e.g),cat=step(8.,e.b);vec2 a=vec2(abs(q.x),q.y),p=a-vec2(.09,.022);
 vec3 ink=e.r<1.?vec3(.012):e.r<2.?vec3(.05,.022,.01):e.r<3.?vec3(.3,.17,.05):vec3(.55);
-c*=mix(vec3(1),vec3(1.05,.62,.58),(.3+.3*fem)*exp(-dot(a-vec2(.13,-.075),a-vec2(.13,-.075))*330.)*(1.-cat));
-c*=1.-.3*old*(smoothstep(.007,0.,abs(a.x-.075-(-.06-a.y)*.45))*step(a.y,-.06)*step(-.16,a.y)+smoothstep(.006,0.,abs(a.y-.165-.6*a.x*a.x))*step(a.x,.1));
+if(cat<1.){c*=mix(vec3(1),vec3(1.05,.6,.55),(.4+.3*fem)*exp(-dot(a-vec2(.17,-.11),a-vec2(.17,-.11))*260.));
+c*=1.-.3*old*smoothstep(.008,0.,abs(a.x-.1-(-.08-a.y)*.4))*step(a.y,-.08)*step(-.2,a.y);
+float joy=max(0.,.45-m),o=max(smoothstep(.16,.04,m)*.8,talk*(.25+.75*abs(sin(time*17.)*cos(time*6.7)))),k=mix(4.6,-5.,smoothstep(.15,.85,m)),W=mix(.115,.085,m)*(1.-.35*talk*abs(sin(time*9.))),y=q.y+.165-k*q.x*q.x+k*.0035;
+vec2 z=vec2(q.x,y+.036*o);vec3 lip=mix(c*vec3(.7,.4,.38),vec3(.6,.05,.1),fem*.8);c=mix(c,lip,E(z,vec2(W+.014,.02+.05*o)));vec3 in1=vec3(.1,.008,.015);
+in1=mix(in1,vec3(.75,.16,.2),E(z+vec2(0,.04*o),vec2(W*.6,.028*o+.001)));float gap=mod(e.b,3.)<1.?.0:.03,T=step(abs(q.x-gap),.031)*step(.0025,abs(q.x-gap))+step(1.5,mod(e.b,3.))*step(abs(a.x-.062),.028);
+in1=mix(in1,vec3(.85),clamp(T,0.,1.)*step(-.03-.004*o,y));c=mix(c,mix(vec3(.05,.01,.012),in1,smoothstep(.05,.3,o)),E(z,vec2(W,.006+.046*o)));return;}
 float shut=smoothstep(.988,.997,sin(time*1.1+e.b*2.3+e.r)),joy=max(0.,.45-m),lid=mix(mix(.034+.006*fem+.012*cat,.021,max(joy,smoothstep(.6,1.,m)*.8)),.003,shut);
 float slant=p.x*mix(.1,.35,m)*step(.5,m);vec2 o=vec2(p.x,p.y-slant);c=mix(c,ink*.4,E(o-vec2(0,.006),vec2(.056,lid+.009))*smoothstep(-.012,.004,o.y)*(.65+.35*fem));
 float look=.012*sin(time*.6+e.b);vec2 g=vec2(q.x-sign(q.x)*.09-look,p.y);vec3 iris=cat>0.?vec3(.25,.55,.08):mod(e.g,4.)<1.?vec3(.05,.02,.01):mod(e.g,4.)<2.?vec3(.16,.07,.02):mod(e.g,4.)<3.?vec3(.05,.2,.09):vec3(.05,.18,.42);
 vec3 w=mix(vec3(.85),iris,E(g,vec2(.028+.018*cat)));w=mix(w,vec3(.004),E(g,vec2(mix(.014,.009,cat),mix(.014,.03,cat))));w=mix(w,vec3(1.6),E(g-vec2(.009,.011),vec2(.0075)));c=mix(c,w,E(o,vec2(.05,lid)));
-if(cat>0.){c=mix(c,vec3(.75,.16,.2),E(q.xy-vec2(0,-.028),vec2(.03,.019)));c=mix(c,vec3(.02),smoothstep(.006,0.,abs(q.y+.1-.35*abs(a.x-.035)))*step(a.x,.075));return;}
-float b=p.y-.062-.012*joy-p.x*mix(-.12,.75,smoothstep(.35,1.,m))+7.*p.x*p.x;c=mix(c,ink,smoothstep(1.,.45,abs(b)/mix(.0125,.008,fem))*smoothstep(.056,.044,abs(p.x))*.9);
-float k=mix(6.5,-7.,smoothstep(.1,.9,m)),wide=mix(.07,.048,m),y=q.y+.158-k*q.x*q.x+k*.0012,in1=smoothstep(wide,wide-.012,a.x);vec3 lip=mix(c*vec3(.72,.42,.4),vec3(.55,.05,.09),fem*.75);
-c=mix(c,lip,E(vec2(q.x,y),vec2(wide*.86,.011+.006*fem)));c=mix(c,vec3(.05,.01,.012),smoothstep(.0045,.0015,abs(y))*in1);
-float open=smoothstep(.12,.0,m);if(open>0.){vec2 z=vec2(q.x,y+.016);c=mix(c,vec3(.09,.01,.015),E(z,vec2(.056,.026*open))*step(z.y,.016));c=mix(c,vec3(.82),E(z-vec2(0,.012),vec2(.042,.009*open)));}}
+if(cat>0.){c=mix(c,vec3(.75,.16,.2),E(q.xy-vec2(0,-.028),vec2(.03,.019)));c=mix(c,vec3(.02),smoothstep(.006,0.,abs(q.y+.1-.35*abs(a.x-.035)))*step(a.x,.075));}}
 else if(M<10.)c=mix(c,vec3(.88),E(mod(q.xy+vec2(0,.03*step(.5,fract(q.x*8.))),.09)-.045,vec2(.017)));
-else if(q.z>0.){c=mix(c,mix(vec3(.75,.42,.05),vec3(.03),step(.5,F)),E(vec2(abs(q.x)-.07,mod(q.y+.02,.105)-.052),vec2(.015)));c*=1.-.35*smoothstep(.006,.001,abs(q.x-.105))*s;}}`;
+else if(M<11.){if(q.z>0.){c=mix(c,mix(vec3(.75,.42,.05),vec3(.03),step(.5,F)),E(vec2(abs(q.x)-.07,mod(q.y+.02,.105)-.052),vec2(.015)));c*=1.-.35*smoothstep(.006,.001,abs(q.x-.105))*s;}}
+else if(M<12.){vec3 u=q/.12;float m=clamp((F-.05)/.9,0.,1.),side=floor(e.r)*2.-1.,fem=step(4.,e.g),w=.05+px*9.,mad=smoothstep(.45,1.,m),shut=smoothstep(.986,.996,sin(time*1.3+e.b*2.1));
+float hi=mix(mix(.74,.5,smoothstep(0.,.5,m)),.42,mad)-(mod(e.b,3.)<1.?.28:0.)+side*u.x*.5*mad,lo=-.82+.4*max(0.,.3-m)/.3;hi=mix(hi,-.35,shut);lo=mix(lo,-.36,shut);
+vec2 g=u.xy-vec2(.16*sin(time*.7+e.b)-side*.1,.02+.1*sin(time*.53+e.b*2.));float r=length(g),b=mod(e.g,4.);vec3 iris=b<1.?vec3(.09,.035,.012):b<2.?vec3(.2,.09,.02):b<3.?vec3(.05,.24,.1):vec3(.05,.2,.45);
+vec3 ball=mix(vec3(.92),vec3(.9,.55,.5),mad*.35);ball=mix(ball,iris*(.55+r*1.3),smoothstep(.5+w,.5-w,r));ball=mix(ball,iris*.15,smoothstep(.05,0.,abs(r-.5)));ball=mix(ball,vec3(.004),smoothstep(w,-w,r-.27));ball=mix(ball,vec3(1.7),smoothstep(w,-w,length(g-vec2(.13,.15))-.095));
+float in1=smoothstep(-w,w,hi-u.y)*smoothstep(-w,w,u.y-lo)*step(0.,q.z);c=mix(c*vec3(.9,.8,.78),ball,in1);c*=1.-(.55+.4*fem)*smoothstep(.09+.05*fem,.02,abs(u.y-hi))*step(0.,q.z);}
+else if(M<13.){float x=abs(q.x),v=.05+.05*(q.y+.4);if(q.z>0.&&F<2.){if(e.r>9.)return;c=mix(vec3(.85),c,smoothstep(v-.003,v+.003,x));float g=smoothstep(.012,.006,abs(x-v-.016))*(.6+.4*sin(q.y*170.));g=max(g,smoothstep(.009,.004,abs(length(vec2(x-v-.06,mod(q.y,.11)-.055))-.02)));c=mix(c,vec3(.75,.42,.06),g*.9);}}
+else{vec2 g=abs(fract(vec2(q.x+q.y,q.x-q.y)*13.)-.5);c=mix(vec3(.86),c,mix(.45,smoothstep(.3,.38,max(g.x,g.y)),smoothstep(.03,.008,px)));}}`;
 
 const SOLID_V = HEAD + `layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec4 a;layout(location=3)in vec4 b;
 layout(location=4)in vec4 c;layout(location=5)in vec4 q;out vec3 w,l,ln,hs;flat out vec4 col;flat out mat3 R;
@@ -77,7 +84,7 @@ for(int i=0;i<4;i++)s+=textureLod(map,vec3(q.xy+(vec2(i&1,i>>1)-.5)*.0015,q.z),0
 void main(){vec3 m=normalize(ln);if(bev>0.){float b=min(bev,min(hs.x,min(hs.y,hs.z))*.6);
 m=normalize(m+sign(l)*smoothstep(b,0.,hs-abs(l))*.75);}
 vec3 n=normalize(R*m),v=normalize(eye-w),c=col.rgb*col.rgb,q=l/hs*2.;px=length(fwidth(q.xy));
-if(col.a<-1.5){float M=floor(-col.a),t=dot(n,sun),k=step(M,2.5)+step(7.5,M)*step(M,8.5),h=step(6.5,M)*step(M,7.5);c=fract(col.rgb);c*=c;paint(M,fract(-col.a),q,floor(col.rgb),c);
+if(col.a<-1.5){float M=floor(-col.a),talk=step(14.,M);if(talk>0.)M=8.;float t=dot(n,sun),k=step(M,2.5)+step(7.5,M)*step(M,8.5),h=step(6.5,M)*step(M,7.5);c=fract(col.rgb);c*=c;paint(M,fract(-col.a),q,floor(col.rgb),c,talk);
 float s=max((t+.3)/1.3,0.);s*=mix(1.,seen(w+normalize(R*ln)*shade*2.),smoothstep(-.1,.25,t));vec3 a=reflect(-v,n);float rim=pow(1.-max(dot(n,v),0.),3.);
 vec3 r=c*(mix(gnd,top*.7+fog*.5,n.y*.5+.5)*.8+lit*s*1.08)+c*vec3(.5,.12,.05)*k*smoothstep(.45,0.,abs(t-.05))*.4;
 r+=lit*pow(max(dot(n,normalize(sun+v)),0.),mix(22.,34.,h))*(.02+.07*k+.16*h)*s+(c*.5+.06)*rim*(.45+.2*k);done(r,w);return;}
@@ -426,9 +433,9 @@ export class Stage {
     c.globalAlpha = 1;
   }
   /** Everything drawn inside `parts` moves, turns and scales as one body. A body can be part of another one. */
-  body(x: number, y: number, z: number, rx: number, ry: number, rz: number, s: number, parts: () => void) {
+  body(x: number, y: number, z: number, rx: number, ry: number, rz: number, s: number, parts: () => void, tall = 1) {
     const was = this.base;
-    this.base = this.joined(spin(rx, ry, rz).map((v) => v * s), x, y, z);
+    this.base = this.joined(spin(rx, ry, rz).map((v, i) => v * s * (i % 3 === 1 ? tall : 1)), x, y, z);
     parts();
     this.base = was;
   }

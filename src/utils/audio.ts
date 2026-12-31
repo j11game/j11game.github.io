@@ -882,16 +882,39 @@ class SoundSynthesizer {
     osc.start(at);
     osc.stop(at + dur + 0.02);
   }
-  /** Somebody says something nobody understands. `mood`: 1 glad, 0 asking, -1 cross. */
+  /** Somebody small says something nobody understands, high and quick. `mood`: 1 glad (and giggles), 0 asking, -1 cross (and blows a raspberry). */
   public voice(pitch: number, mood: number, wait = 0) {
     const ctx = this.enabled ? this.initCtx() : null;
     if (!ctx) return;
-    const VOWELS = [[750, 1250], [450, 1900], [330, 2300], [500, 900], [360, 800]], n = mood < 0 ? 3 : 2 + Math.floor(Math.random() * 3), size = 0.85 + pitch / 1300;
+    const VOWELS = [[750, 1250], [450, 1900], [330, 2300], [500, 900], [360, 800]], n = mood < 0 ? 4 : 3 + Math.floor(Math.random() * 3), size = 1.18 + pitch / 1500, tone = 190 + pitch * 0.85;
     let at = ctx.currentTime + wait + 0.01;
     for (let i = 0; i < n; i++) {
-      const [a, b] = VOWELS[Math.floor(Math.random() * 5)], [c, d] = VOWELS[Math.floor(Math.random() * 5)], k = i / (n - 1), p = pitch * (mood > 0 ? 1.05 + k * 0.35 : mood < 0 ? 1.15 - k * 0.35 : 1 + (k > 0.9 ? 0.25 : Math.random() * 0.12)), dur = 0.1 + Math.random() * 0.05 + (mood < 0 ? 0.04 : 0);
-      this.throat(ctx, at, dur, pitch < 150 ? 0.36 : 0.22, [p * 0.95, p, p * (mood < 0 ? 0.88 : 1.06)], [a * size, c * size], [b * size, d * size]);
-      at += dur * 0.92;
+      const [a, b] = VOWELS[Math.floor(Math.random() * 5)], [c, d] = VOWELS[Math.floor(Math.random() * 5)], k = i / (n - 1), p = tone * (mood > 0 ? 1 + k * 0.3 + (i % 2) * 0.22 : mood < 0 ? 1.2 - k * 0.45 : 1 + (k > 0.9 ? 0.5 : (i % 2) * 0.16)), dur = 0.085 + Math.random() * 0.05 + (k > 0.9 ? 0.06 : 0), lips = i % 2 || Math.random() < 0.5 ? 260 : a * size;
+      this.throat(ctx, at, dur, pitch < 150 ? 0.27 : 0.21, [p * 0.86, p * 1.06, p * (mood < 0 ? 0.8 : k > 0.9 && !mood ? 1.35 : 0.97)], [lips, a * size, c * size], [lips * 3, b * size, d * size]);
+      at += dur * 0.95;
+    }
+    if (mood > 0 && Math.random() < 0.6) for (let i = 0; i < 5; i++, at += 0.075) this.throat(ctx, at + 0.04, 0.055, 0.16, [tone * (1.75 - i * 0.1), tone * (1.5 - i * 0.1)], [420 * size, 380 * size], [2200 * size, 2100 * size]);
+    if (mood < 0) {
+      // Pfffrrt
+      const osc = ctx.createOscillator(), beat = ctx.createOscillator(), low = ctx.createBiquadFilter(), amp = ctx.createGain(), flap = ctx.createGain(), end = at + 0.42;
+      osc.type = beat.type = 'sawtooth';
+      osc.frequency.setValueAtTime(150, at);
+      osc.frequency.linearRampToValueAtTime(75, end);
+      beat.frequency.value = 27;
+      low.frequency.value = 900;
+      flap.gain.value = 0.09;
+      amp.gain.setValueAtTime(0.0001, at);
+      amp.gain.linearRampToValueAtTime(0.11, at + 0.04);
+      amp.gain.linearRampToValueAtTime(0.0001, end);
+      beat.connect(flap);
+      flap.connect(amp.gain);
+      osc.connect(low);
+      low.connect(amp);
+      this.routeOut(ctx, amp, 0.05);
+      for (const o of [osc, beat]) {
+        o.start(at);
+        o.stop(end);
+      }
     }
   }
   public meow() {
