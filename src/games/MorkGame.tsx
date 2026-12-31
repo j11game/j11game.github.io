@@ -113,7 +113,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       soundFx.playBeep(180, 0.09, 'triangle');
       if (type === 'TOSS' && payload === s.ban) tell('هي نفسها اللي لمّيتها، زت غيرها', 'You just took this one. Throw another');
       else if (type === 'TOSS' && kept(s, mine, payload)) tell('الجوكر والـ 2 ما بينزتّوا إلا إذا ما ضل بإيدك غيرهن', 'Jokers and twos are only thrown when you hold nothing else');
-      else if (s.open[us]) tell('لتخلّصوا ورقكم لازم مروك بـ 40، ووحدة منهن نضيفة (20)', 'To finish you need morks for 40, one of them clean (20)');
+      else if (s.open[us]) tell('لتخلّصوا ورقكم لازم مروك بـ 40، منهن 20 سيري نضيف', 'To finish you need morks for 40, one of them a clean run (20)');
       else if (s.rules.first === 20) tell('حسب الشروط، الفتوح لازم مرك نضيف بـ 20', 'By your rules you open with a clean mork of 20');
       else tell('لتفضّي إيدك لازم مرك بـ 10 أو 20', 'To empty your hand you need a mork of 10 or 20');
       return false;
@@ -193,6 +193,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const frame = (ours: boolean): React.CSSProperties => (wide
     ? { top: px(plan.top + plan.mid), bottom: px(plan.low), left: ours ? 'calc(50% + var(--u) * 0.1)' : 'var(--pad)', right: ours ? 'var(--pad)' : 'calc(50% + var(--u) * 0.1)' }
     : { left: 'var(--pad)', right: 'var(--pad)', ...(ours ? { top: `calc(50% + var(--u) * ${shift + plan.mid})`, bottom: px(plan.low) } : { top: px(plan.top), bottom: `calc(50% - var(--u) * ${shift - plan.mid})` }) });
+  // Who went out, if the deal did not end for lack of cards
+  const out = s.phase === 'sum' ? s.hands.findIndex((h) => !h.length) : -1;
   const teams = ar ? ['نحنا', 'هنّن'] : ['Us', 'Them'];
   const bar = (
     <div className="ms-auto flex items-center gap-1.5 text-sm font-extrabold font-num">
@@ -243,7 +245,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         {s.phase === 'sum' && s.winner === null && (
           <Board f={f} ar={ar} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
             <>
-              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح بأول دور، بينخلط الورق من جديد 🔀' : 'Nobody opened in the first deal: the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 مقابل 0' : '💥 Slam! 80 to 0') : s.stock.length ? (ar ? 'خلصوا الورق!' : 'Out of cards!') : ar ? 'خلص ورق السحب' : 'The stock is empty'}</div>
+              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح بأول دور، بينخلط الورق من جديد 🔀' : 'Nobody opened in the first deal: the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 مقابل 0' : '💥 Slam! 80 to 0') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
               {!s.slam && !redeal(s) && names.map((n, k) => (
                 <div key={n} className="grid grid-cols-3 text-xs font-num" dir={ar ? 'rtl' : 'ltr'}><span className="text-start opacity-75">{n}</span>{[us, 1 - us].map((t, i) => <span key={t} dir="ltr" style={{ color: TEAM[i] }}>{s.parts[t][k]}</span>)}</div>
               ))}

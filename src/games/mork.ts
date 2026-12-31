@@ -159,10 +159,10 @@ export function newMork(rules: Rules = MORK_BASE, scores = [0, 0], dealer = Math
 }
 export const isDealt = (s: Mork) => s.stock.length === 27 && !s.floor.length && !s.melds.some((m) => m.length);
 
-/** May this team empty a hand now? First with any mork of ten, or of twenty when that was agreed; the last time with forty, a clean one among them. */
+/** May this team empty a hand now? First with any mork of ten, or of twenty when that was agreed; the last time with forty, a clean run among them. */
 export function mayOpen(s: Mork, team: number): boolean {
   const v = s.melds[team].map(worth);
-  return s.open[team] ? v.includes(20) && v.reduce((a, b) => a + b, 0) >= 40 : v.some((n) => n >= (s.rules.first || 10));
+  return s.open[team] ? s.melds[team].some((m) => m.suit >= 0 && worth(m) === 20) && v.reduce((a, b) => a + b, 0) >= 40 : v.some((n) => n >= (s.rules.first || 10));
 }
 /** Laying is allowed in the whole turn, also before a card is drawn; throwing only after it */
 const mine = (s: Mork, seat: number) => s.phase !== 'sum' && s.turn === seat;
