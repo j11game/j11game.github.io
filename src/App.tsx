@@ -156,7 +156,7 @@ export default function App() {
         // ignore malformed hash
       }
     }
-    remember(activeGame);
+    if (activeGame || hash) remember(activeGame);
     // A link tapped while the site is already open changes only the address
     const onLink = () => {
       const id = linkedGame();
