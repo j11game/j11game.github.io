@@ -23,12 +23,12 @@ export const BasraGame: React.FC<{ lang: Language }> = ({ lang }) => {
   };
   const [level, setLevel] = useState<Level>(() => saved()?.level || 'easy');
   const [state, setState] = useState<Basra>(() => saved() || newRound());
-  const { linked, host, seat, ask } = useTable<Basra>('basra', state, setState, newRound, () => saved() || newRound(), (type, payload, from) => {
+  const { linked, host, seat: at, ask } = useTable<Basra>('basra', state, setState, newRound, () => saved() || newRound(), (type, payload, from) => {
     if (type === 'PLAY') setState((s) => (s.turn === from ? playCard(s, payload) : s));
     else if (type === 'NEXT') setState((s) => (s.sum && s.winner === null ? newRound(s.scores, s.round + 1, (1 - s.starter) as Seat) : s));
     else if (type === 'NEW') setState(newRound());
   });
-  const other = (1 - seat) as Seat, mine = state.turn === seat && !state.play && !state.sum;
+  const seat = at as Seat, other = (1 - seat) as Seat, mine = state.turn === seat && !state.play && !state.sum;
 
   useEffect(() => {
     if (!linked) saveGameState('basra', { ...state, level });
