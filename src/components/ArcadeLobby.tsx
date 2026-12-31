@@ -29,6 +29,7 @@ import { PlayerNameForm } from './PlayerNameForm';
 interface ArcadeLobbyProps {
   onSelectGame: (gameId: ArcadeGameId) => void;
   onPreviewGame: (gameId: ArcadeGameId) => void;
+  onShareGame: (gameId: ArcadeGameId) => void;
   onOpenP2P: () => void;
   onOpenOfflineShare: () => void;
   onOpenLeaderboard: () => void;
@@ -46,6 +47,7 @@ const CATEGORIES: { id: GameCategory; icon: React.ReactNode; labelEn: string; la
 export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
   onSelectGame,
   onPreviewGame,
+  onShareGame,
   onOpenP2P,
   onOpenOfflineShare,
   onOpenLeaderboard,
@@ -389,6 +391,8 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
               )}
             </button>
 
+            <span dir="auto" className="-my-1 text-base font-extrabold" style={{ color: 'var(--arcade-text)' }} data-name>{ar ? featured.titleAr : featured.titleEn}</span>
+
             {/* Universal Action Buttons directly under spotlight */}
             <div className="flex items-center gap-2.5">
               <button
@@ -412,6 +416,17 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
               >
                 <Play className="w-5 h-5 fill-current" />
                 {featScore > 0 && <span className="font-num text-xs opacity-90">{featScore}</span>}
+              </button>
+
+              <button
+                type="button"
+                data-share
+                onClick={() => onShareGame(featured.id)}
+                className="arcade-btn w-11 h-11 rounded-2xl flex items-center justify-center cursor-pointer"
+                title={ar ? 'شارك هاللعبة' : 'Share this game'}
+                aria-label={ar ? 'شارك هاللعبة' : 'Share this game'}
+              >
+                <Share2 className="w-5 h-5" />
               </button>
             </div>
           </div>
@@ -461,7 +476,7 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
       </div>
 
       {/* Icon-Only Category Filter Strip (Universal, zero words required) */}
-      <div className="flex items-center justify-center gap-2">
+      <div className="flex items-center justify-center gap-1 sm:gap-2">
         {CATEGORIES.map((cat) => {
           const active = activeCategory === cat.id;
           return (
@@ -502,14 +517,13 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
               onMouseEnter={() => setSlideIdx(idx)}
               onClick={() => handleLaunch(game.id)}
               title={ar ? game.titleAr : game.titleEn}
-              aria-label={ar ? game.titleAr : game.titleEn}
-              className="group relative aspect-square rounded-2xl overflow-hidden cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95"
-              style={{
+              className="group flex flex-col gap-1 min-w-0 cursor-pointer transition-transform duration-150 hover:scale-105 active:scale-95"
+            >
+              <div className="relative w-full aspect-square rounded-2xl overflow-hidden" style={{
                 boxShadow: isActive
                   ? '0 0 0 2.5px var(--arcade-primary), 0 8px 20px -6px rgba(0,0,0,0.65)'
                   : '0 0 0 1px var(--arcade-border-strong), 0 4px 10px -4px rgba(0,0,0,0.4)',
-              }}
-            >
+              }}>
               <GameArtTile gameId={game.id} />
 
               {/* Tiny corner cue for saved game */}
@@ -529,6 +543,8 @@ export const ArcadeLobby: React.FC<ArcadeLobbyProps> = ({
               <span className="absolute inset-0 bg-black/0 group-hover:bg-black/28 transition-colors flex items-center justify-center">
                 <Play className="w-6 h-6 text-white opacity-0 group-hover:opacity-100 scale-75 group-hover:scale-100 transition-all fill-current drop-shadow" />
               </span>
+              </div>
+              <span data-label dir="auto" className="w-full text-center text-xs font-bold leading-normal line-clamp-2" style={{ color: 'var(--arcade-text)' }}>{ar ? game.titleAr : game.titleEn}</span>
             </button>
           );
         })}
