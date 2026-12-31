@@ -3,10 +3,10 @@ import React, { useEffect, useRef, useState } from 'react';
 /** Room for a big picture: a computer or a wide tablet. Phones keep their own layout. */
 const WIDE = '(min-width: 900px) and (min-height: 480px)';
 
-export function useWide(): boolean {
-  const [wide, setWide] = useState(() => matchMedia(WIDE).matches);
+export function useWide(query = WIDE): boolean {
+  const [wide, setWide] = useState(() => matchMedia(query).matches);
   useEffect(() => {
-    const m = matchMedia(WIDE), on = () => setWide(m.matches);
+    const m = matchMedia(query), on = () => setWide(m.matches);
     m.addEventListener('change', on);
     return () => m.removeEventListener('change', on);
   }, []);

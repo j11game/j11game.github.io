@@ -3,7 +3,7 @@ import { CardFace, type RenderableCard } from './CardRenderer';
 import { useCards, type Deck } from './decks';
 
 /** Where a card lies. One unit is the width of a card; its height is 1.36. */
-export interface Laid { card: RenderableCard; x: number; y: number; z: number; tilt?: number; delay?: number; can?: boolean; glow?: boolean; dim?: boolean; /** Travel time in ms */ slow?: number }
+export interface Laid { card: RenderableCard; x: number; y: number; z: number; tilt?: number; delay?: number; can?: boolean; glow?: boolean; dim?: boolean; /** Travel time in ms */ slow?: number; /** Smaller than the others; x and y stay its corner */ k?: number; /** A small note on the card, and a big one */ tag?: string; mark?: string }
 /** A place for cards: an empty frame, and a target for a card that is dragged (`tall`: anywhere below it too). */
 export interface Spot { id: string; x: number; y: number; tall?: boolean; hidden?: boolean; label?: React.ReactNode }
 
@@ -23,9 +23,9 @@ interface Props {
 
 const TALL = 1.36;
 type One = Laid & { u: number; dx: number; dy: number; held: boolean; deck: Deck };
-const same = (a: One, b: One) => a.card.id === b.card.id && a.card.faceUp === b.card.faceUp && (['x', 'y', 'z', 'tilt', 'delay', 'can', 'glow', 'dim', 'slow', 'u', 'dx', 'dy', 'held', 'deck'] as const).every((k) => a[k] === b[k]);
+const same = (a: One, b: One) => a.card.id === b.card.id && a.card.faceUp === b.card.faceUp && (['x', 'y', 'z', 'tilt', 'delay', 'can', 'glow', 'dim', 'slow', 'k', 'tag', 'mark', 'u', 'dx', 'dy', 'held', 'deck'] as const).every((k) => a[k] === b[k]);
 
-const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, dim, slow, u, dx, dy, held, deck }) => {
+const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, dim, slow, k = 1, tag, mark, u, dx, dy, held, deck }) => {
   const el = useRef<HTMLDivElement>(null), place = useRef(''), up = card.faceUp !== false;
   const [drawn, setDrawn] = useState(up);
   useEffect(() => {
@@ -48,13 +48,15 @@ const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, dim, sl
       ref={el}
       data-card={card.id}
       className={`pc ${held ? 'held' : ''} ${can ? 'can' : ''} ${glow ? 'glow' : ''} ${dim ? 'dim' : ''}`}
-      style={{ width: u, height: u * TALL, zIndex: held ? 900 + z : z, transform: `translateX(${x * u + dx}px)`, transitionDelay: `${delay}ms`, ...(slow && { '--t': `${slow}ms` }) } as React.CSSProperties}
+      style={{ width: u, height: u * TALL, zIndex: held ? 900 + z : z, transform: `translateX(${(x - (1 - k) / 2) * u + dx}px)`, transitionDelay: `${delay}ms`, ...(slow && { '--t': `${slow}ms` }) } as React.CSSProperties}
     >
-      <div className="pc-y" style={{ transform: `translateY(${y * u + dy}px) rotate(${tilt}deg)` }}>
+      <div className="pc-y" style={{ transform: `translateY(${(y - ((1 - k) / 2) * TALL) * u + dy}px) rotate(${tilt}deg) scale(${k})` }}>
         <div className="pc-turn" style={{ transform: up ? 'none' : 'rotateY(180deg)' }}>
           <div className="card-front">{(up || drawn) && <CardFace suit={card.suit} value={card.value} deck={deck} />}</div>
           <div className="card-back-pattern" />
         </div>
+        {tag && <b className="pc-tag font-num">{tag}</b>}
+        {mark && <b className="pc-tag pc-mark font-num" data-mark={mark}>{mark}</b>}
       </div>
     </div>
   );
@@ -108,7 +110,7 @@ export const CardTable: React.FC<Props> = ({ need, lay, spots, onTap, onSpot, gr
     }
   };
   return (
-    <div ref={box} className="velvet flex-1 min-h-0 w-full" style={{ '--u': `${Math.max(u, 1)}px` } as React.CSSProperties} dir="ltr" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { press.current = null; setDrag(null); }}>
+    <div ref={box} className="velvet flex-1 min-h-0 w-full" style={{ '--u': `${Math.max(u, 1)}px`, '--pad': `${pad}px` } as React.CSSProperties} dir="ltr" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { press.current = null; setDrag(null); }}>
       <div className="absolute" style={{ left: pad, top: pad }}>
         {places.map((s) => !s.hidden && (
           <div key={s.id} data-spot={s.id} className={`pc-spot ${onSpot ? 'cursor-pointer' : ''}`} onClick={() => onSpot?.(s.id)} style={{ left: s.x * u, top: s.y * u, width: u, height: u * TALL, fontSize: u * 0.4 }}>{s.label}</div>

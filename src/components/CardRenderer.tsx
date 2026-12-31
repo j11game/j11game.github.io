@@ -344,9 +344,24 @@ const CourtArtwork: React.FC<{ value: number; suit: CardSuit }> = ({ value, suit
 const ARABIC = ['', 'أص', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩', '١٠', 'شب', 'بنت', 'شيخ'];
 const pipSize = (v: number) => (v <= 4 ? 24 : v <= 6 ? 21 : v <= 8 ? 19 : 17);
 
-/** The drawing on one card, sharp at any size. The player chooses the style, see decks.ts. */
+/** The drawing on one card (value 0 is the joker), sharp at any size. The player chooses the style, see decks.ts. */
 export const CardFace = memo<{ suit: CardSuit; value: number; deck: Deck }>(({ suit, value, deck }) => {
   const sham = deck === 'sham', big = deck === 'big', label = sham ? ARABIC[value] : VALUE_LABELS[value];
+  if (!value) return (
+    <svg viewBox="0 0 100 136" fill="currentColor" className="w-full h-full block" style={{ color: suit === 'H' ? '#d6293e' : '#5b3fc4' }} aria-hidden="true">
+      <text x="50" y="29" textAnchor="middle" fontSize="30" className="pc-n">★</text>
+      <g stroke="#2b211b" strokeWidth="1.8" strokeLinejoin="round">
+        <path d="M22 88Q8 76 12 58q14-2 21 12 2-24 17-28 15 4 17 28 7-14 21-12 4 18-10 30z" />
+        <path d="M33 70q2-24 17-28v42H34z" fill="#f2b632" />
+        <circle cx="12" cy="57" r="5" fill="#f2b632" /><circle cx="50" cy="41" r="5" fill="#f2b632" /><circle cx="88" cy="57" r="5" fill="#f2b632" />
+        <path d="M27 86h46q3 38-23 38T27 86z" fill="#f6d1b5" />
+        <path d="M37 107q13 12 26 0-3 11-13 11t-13-11z" fill="#fff" />
+        <path d="M22 122l11-7 7 11 10-6 10 6 7-11 11 7-6 9H28z" />
+      </g>
+      <g fill="#231a15"><circle cx="41" cy="97" r="3" /><circle cx="59" cy="97" r="3" /></g>
+      <circle cx="50" cy="104" r="4.5" fill="#e5484d" />
+    </svg>
+  );
   return (
     <svg viewBox="0 0 100 136" fill="currentColor" className="w-full h-full block" style={{ color: `var(--card-${suit}, var(--card-${suit === 'H' || suit === 'D' ? 'red' : 'black'}))` }} aria-hidden="true">
       {deck === 'noir' && <path d="M6 13q7 0 7-7h74q0 7 7 7v110q-7 0-7 7H13q0-7-7-7z" fill="none" stroke="var(--card-line)" strokeWidth="1.4" />}

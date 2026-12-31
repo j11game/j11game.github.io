@@ -58,6 +58,13 @@ const VIBES: Partial<Record<ArcadeGameId, GameVibe>> = {
     glyphs: ['♛', '♚', '♥', '♦'],
     colors: ['#fbbf24', '#f43f5e', '#ffffff', '#a78bfa'],
   },
+  mork: {
+    accent: '#a78bfa',
+    glow: 'rgba(167,139,250,0.45)',
+    badge: '★',
+    glyphs: ['★', '♠', '♥', '♦', '♣'],
+    colors: ['#a78bfa', '#fbbf24', '#ffffff', '#f43f5e'],
+  },
   hearts: {
     accent: '#fb7185',
     glow: 'rgba(251,113,133,0.48)',
