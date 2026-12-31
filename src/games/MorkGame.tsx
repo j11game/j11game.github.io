@@ -231,7 +231,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           <div data-grab={grab.who} className="pack-gone" style={{ '--c': TEAM[Number(grab.t !== us)], '--x': ['50%', '90%', '50%', '10%'][placeOf(grab.who, mine)], '--y': placeOf(grab.who, mine) ? '6%' : '90%' } as React.CSSProperties}>
             <i /><i />
             <div>{[-2, -1, 0, 1, 2].map((k) => <span key={k} className="card-back-pattern" style={{ '--r': `${k * 15}deg` } as React.CSSProperties} />)}</div>
-            <b dir="auto">{grab.who === mine ? (ar ? 'المرك صار معك! 🎉' : 'You took the pack! 🎉') : ar ? `المرك صار مع ${nameOf(f, grab.who, ar)}` : `${nameOf(f, grab.who, ar)} took the pack`}<small>{teams[Number(grab.t !== us)]} · {ar ? '11 ورقة 📦' : '11 cards 📦'}</small></b>
+            <b dir="auto">{grab.who === mine ? (ar ? 'المرك صار معك! 🎉' : 'You took the pack! 🎉') : ar ? `المرك صار مع ${nameOf(f, grab.who, ar)}` : `${nameOf(f, grab.who, ar)} took the pack`}<small>{grab.who === mine && s.turn === mine ? (ar ? 'الدور لسا معك، كمّل لعب' : 'Still your turn, play on') : <>{teams[Number(grab.t !== us)]} · {ar ? '11 ورقة 📦' : '11 cards 📦'}</>}</small></b>
           </div>
         )}
         {ways && (
