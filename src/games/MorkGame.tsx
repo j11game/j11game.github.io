@@ -17,7 +17,7 @@ const GAME: FourGame<Mork> = {
   auto: (s) => (s.phase === 'sum' ? [20000, nextMork] : null),
   think,
   // People remember what was thrown: time to see it, and more before the whole floor goes away
-  pause: (s, next) => (s.got.length > 10 ? 2400 : s.phase !== 'draw' ? 500 : next.floor.length ? 1300 : 2300),
+  pause: (s, next) => (s.got.length > 10 && s.got.every((c) => s.hands.some((h) => h.includes(c))) ? 2400 : s.phase !== 'draw' ? 500 : next.floor.length ? 1300 : 2300),
   act: (s, seat, type, p) => (type === 'DRAW' ? draw(s, seat) : type === 'TAKE' ? take(s, seat) : type === 'LAY' ? lay(s, seat, p?.c, p?.k) : type === 'ADD' ? add(s, seat, p?.i, p?.c, p?.k) : type === 'MOVE' ? shift(s, seat, p) : type === 'TOSS' ? toss(s, seat, p) : s),
   winners: (s) => (s.winner === null ? null : [s.winner, s.winner + 2]),
   partners: () => true,
@@ -32,7 +32,7 @@ const NO = new Map(Array.from({ length: 106 }, (_, c) => [face(c, true).id, c]))
  * The table, in widths of a card. Upright: names, their melds, stock and floor, our melds, buttons, hand.
  * Lying: names, stock and floor, both teams side by side, buttons, hand. The frames below use the same numbers.
  */
-const PLAN = { tall: { need: [6.2, 8.6] as [number, number], top: 0.95, low: 2.86, mid: 0.62 }, wide: { need: [10.5, 6.25] as [number, number], top: 0.85, low: 2.16, mid: 1.2 } };
+const PLAN = { tall: { need: [6.2, 8.6] as [number, number], top: 0.95, low: 2.86, mid: 0.62 }, wide: { need: [10.5, 6.35] as [number, number], top: 0.97, low: 2.16, mid: 1.2 } };
 const STEP = 0.36, HEAD = 0.3;
 
 /** Melds in rows, as big as the frame allows */
@@ -103,6 +103,9 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   useEffect(() => {
     if (s.phase === 'play' && s.got.length) soundFx.playCardFlip();
   }, [s.stock.length, s.phase]);
+  useEffect(() => {
+    if (dealt && !s.stock.length && s.phase !== 'sum') tell('خلصت الكومة! كمّلوا من الأرض، لتمرق لفة ما حدا ينزّل فيها', 'The stock is gone! Go on with the floor, until a whole round brings nothing');
+  }, [dealt && !s.stock.length]);
 
   /** Sends it, or says why it cannot be. The rules are the same on every device. */
   const go = (type: 'LAY' | 'ADD' | 'TOSS', payload: any) => {
@@ -151,13 +154,13 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const tip = () => {
     const next = think(s, mine, 2);
     if (s.phase !== 'draw') return setPicked(hand.filter((c) => !next.hands[mine].includes(c)));
-    next.floor.length ? tell('اسحب ورقة', 'Draw a card') : tell('لمّ الأرض', 'Take the floor');
+    !next.floor.length ? tell('لمّ الأرض', 'Take the floor') : s.stock.length ? tell('اسحب ورقة', 'Draw a card') : next.phase === 'draw' && next.turn === mine ? setPicked(hand.filter((c) => !next.hands[mine].includes(c))) : tell('مرّر الدور', 'Pass');
   };
 
   const table = (w: number, h: number): Laid[] => {
     const out: Laid[] = [], put = (c: number, up: boolean, at: Omit<Laid, 'card'>) => void out.push({ card: face(c, up), ...at });
     if (!dealt) return Array.from({ length: 106 }, (_, c) => ({ card: face(c, false), x: w / 2 - 0.5 + (c % 13) * 0.004, y: h * 0.36 - c * 0.004, z: c }));
-    const start = isDealt(s), { top, low, mid } = plan, middle = h - top - low, half = middle / 2 - mid, deck = 0.82, left = wide ? 1.7 : 0, floorAt = wide ? top - 0.05 : top + middle / 2 - mid + 0.07;
+    const start = isDealt(s), { top, low, mid } = plan, middle = h - top - low, half = middle / 2 - mid, deck = 0.82, left = wide ? 2.1 : 0, floorAt = wide ? top - 0.05 : top + middle / 2 - mid + 0.07;
     // Stock, the two packs under it, and the floor: all of it can be seen, because all of it is taken
     s.packs.forEach((p, k) => p.forEach((c, i) => put(c, false, { x: left + 0.12 + k * 0.05, y: floorAt + 0.05 + i * 0.003, z: k * 11 + i, k: deck, tilt: k ? 5 : -5 })));
     s.stock.forEach((c, i) => put(c, false, { x: left + 0.05, y: floorAt - i * 0.003, z: 30 + s.stock.length - i, k: deck, can: drawing, glow: drawing && !i, tag: i ? undefined : String(s.stock.length) }));
@@ -168,7 +171,14 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     rows(s.melds[us], (wide ? w / 2 + 0.12 : 0) + 0.1, top + (wide ? mid : middle / 2 + mid) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, at), fit);
     s.hands.forEach((cards, i) => {
       const at = placeOf(i, mine), n = cards.length;
-      if (at) return cards.forEach((c, k) => put(c, false, { x: [0, w - 1.25, w / 2 - 0.5, 0.35][at] + k * Math.min(0.04, 0.6 / n), y: 0.33, z: 2 + k, k: 0.42, delay: start ? 60 * at + k * 40 : 0 }));
+      // The others hold an open fan: how wide it is tells how much is left, as at a real table
+      if (at) {
+        const one = 0.42, step = Math.min(0.085, ((wide ? left : w / 3) - 0.2 - one) / Math.max(1, n - 1)), long = one + (n - 1) * step;
+        return cards.forEach((c, k) => {
+          const bend = (k - (n - 1) / 2) * Math.min(1, 14 / n);
+          put(c, false, { x: [0, w - 0.08 - long, (w - long) / 2, 0.08][at] + k * step, y: 0.3 + (bend / 7) ** 2 * 0.07, z: 2 + k, k: one, tilt: bend * 1.3, delay: start ? 60 * at + k * 40 : 0 });
+        });
+      }
       const lines = wide ? 1 : n > 24 ? 3 : n > 8 ? 2 : 1, per = Math.ceil(n / lines), rise = lines > 2 ? 0.42 : 0.74;
       inOrder(cards, byRank).forEach((c, k) => {
         const line = Math.floor(k / per), many = Math.min(per, n - line * per), step = Math.min(0.78, (w - 1) / Math.max(1, many - 1)), j = (k % per) - (many - 1) / 2, on = sel.includes(c);
@@ -198,7 +208,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       <FourTable
         f={f} ar={ar} lay={table} need={plan.need} bar={bar} turn={s.turn >= 0 ? [s.turn] : []} onTap={onTap}
         spots={[{ display: 'none' }, { right: 4, top: 3 }, { left: '50%', top: 3, translate: '-50% 0' }, { left: 4, top: 3 }]}
-        chip={(i) => <div className="font-num" data-held={s.hands[i].length}>🂠 {s.hands[i].length}</div>}
+        chip={(i) => <i hidden data-held={s.hands[i].length} />}
       >
         {dealt && [1 - us, us].map((t, i) => (
           <div key={t} data-frame={i} className="absolute rounded-xl pointer-events-none px-2 text-[11px] font-extrabold leading-tight" style={{ ...frame(t === us), border: `1.5px dashed ${TEAM[1 - i]}77`, background: `${TEAM[1 - i]}12`, color: TEAM[1 - i], fontSize: 'max(10px, calc(var(--u) * 0.17))' }}>
@@ -207,7 +217,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         ))}
         <div className="absolute inset-x-1 z-[700] flex items-center justify-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
           {!(drawing && ready) && <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn} !px-2`}><SortAsc className="w-4 h-4" />{byRank ? '7 7' : '♠'}</button>}
-          {drawing && <button type="button" data-draw onClick={() => ask('DRAW')} className={`${ready ? 'arcade-btn' : 'arcade-btn-primary'} ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>}
+          {drawing && <button type="button" data-draw onClick={() => ask('DRAW')} className={`${ready ? 'arcade-btn' : 'arcade-btn-primary'} ${btn}`}>{s.stock.length ? (ar ? 'اسحب' : 'Draw') : ar ? 'مرّر' : 'Pass'}</button>}
           {drawing && <button type="button" data-take aria-label={ar ? 'لمّ الأرض' : 'Take all'} onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}><Layers className="w-4 h-4" />{ready ? '' : ar ? 'لمّ الأرض' : 'Take all'} {s.floor.length}</button>}
           {my && can.length > 0 && <button type="button" data-lay onClick={() => put(can)} className={`arcade-btn-primary ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>}
           {my && fit.length > 0 && <button type="button" data-add onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`arcade-btn-primary ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>}

@@ -26,6 +26,8 @@ export interface Mork extends Play {
   /** For each team: morks, cards on the table, cards still held, no pack taken */
   parts: number[][];
   slam: boolean;
+  /** Without a stock: turns in a row in which nothing was laid */
+  idle?: number;
   scores: number[];
   gain: number[];
   round: number;
@@ -166,8 +168,15 @@ export function mayOpen(s: Mork, team: number): boolean {
 const mine = (s: Mork, seat: number) => s.phase !== 'sum' && s.turn === seat;
 const held = (s: Mork, seat: number, cards: unknown): cards is number[] => Array.isArray(cards) && cards.length > 0 && new Set(cards).size === cards.length && cards.every((c) => s.hands[seat].includes(c));
 
+/** Without a stock play goes on with the floor, until everybody had a turn and nothing was laid */
+const turnOver = (s: Mork, got: number[] = []): Mork => {
+  const idle = s.stock.length ? undefined : (s.idle ?? -1) + 1;
+  return idle === 4 ? count(s, -1) : { ...s, phase: 'draw', turn: (s.turn + 1) % 4, ban: -1, got, idle };
+};
+/** Without a stock this passes the turn on */
 export function draw(s: Mork, seat: number): Mork {
-  if (s.phase !== 'draw' || s.turn !== seat || !s.stock.length) return s;
+  if (s.phase !== 'draw' || s.turn !== seat) return s;
+  if (!s.stock.length) return turnOver(s);
   const c = s.stock[0];
   return { ...s, phase: 'play', stock: s.stock.slice(1), hands: s.hands.map((h, i) => (i === seat ? [...h, c] : h)), got: [c], ban: -1 };
 }
@@ -181,12 +190,12 @@ function emptied(s: Mork, seat: number): Mork | null {
   if (!mayOpen(s, t)) return null;
   if (s.open[t]) return count(s, t);
   const pack = s.packs[0];
-  return { ...s, packs: s.packs.slice(1), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), got: pack, ban: -1 };
+  return { ...s, packs: s.packs.slice(1), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), got: pack, ban: -1, idle: -1 };
 }
 /** Puts the cards of a meld down. At the end of a turn one card must go to the floor, so there has to be one that may, unless one is still to be drawn. */
 function place(s: Mork, seat: number, cards: number[], melds: Meld[]): Mork {
   const t = seat % 2, hand = s.hands[seat].filter((c) => !cards.includes(c));
-  const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)) };
+  const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)), idle: -1 };
   if (!hand.length) return emptied(next, seat) || s;
   return s.phase === 'play' && hand.length === 1 && (hand[0] === s.ban || !mayOpen(next, t)) ? s : next;
 }
@@ -212,11 +221,11 @@ export function toss(s: Mork, seat: number, c: number): Mork {
   if (!next.hands[seat].length) next = emptied(next, seat);
   if (!next) return s;
   if (next.phase === 'sum') return next;
-  return next.stock.length ? { ...next, phase: 'draw', turn: (seat + 1) % 4, ban: -1, got: next.hands[seat] === s.packs[0] ? next.got : [] } : count(next, -1);
+  return turnOver(next, next.hands[seat] === s.packs[0] ? next.got : []);
 }
 /** Nobody opened in the first deal: it does not count and the cards are dealt again */
 export const redeal = (s: Mork) => s.round === 1 && !s.open[0] && !s.open[1];
-/** The deal is over: `out` is the team that emptied its last hand, or -1 when the stock ran out. */
+/** The deal is over: `out` is the team that emptied its last hand, or -1 when nobody can go on. */
 export function count(s: Mork, out: number): Mork {
   const slam = out >= 0 && !s.open[1 - out];
   const parts = [0, 1].map((t) => [s.melds[t].reduce((n, m) => n + worth(m), 0), halves(s.melds[t].flatMap((m) => m.cards)) / 2, -halves([...s.hands[t], ...s.hands[t + 2]]) / 2, s.open[t] ? 0 : -10]);
@@ -318,9 +327,11 @@ export function think(s: Mork, seat: number, level: number): Mork {
     const all = [...hand, ...s.floor], used = new Set([...runs(all).flat(), ...s.floor.filter((c) => wild(c) || fits(s, t, c))]);
     // Many cards make long runs, and what stays there is for the next one: one useful card is enough, until what is held may soon be counted
     const good = s.floor.filter((c) => used.has(c)).length, bad = s.floor.length - good, ending = s.open[1 - t] > 0 && (s.hands[(seat + 1) % 4].length < 4 || s.hands[(seat + 3) % 4].length < 4), slow = late || ending ? 1.6 : s.open[t] && dump ? 2 : -0.1;
-    return good - bad * slow > 0.4 ? take(s, seat) : draw(s, seat);
+    if (good - bad * slow > 0.4) return take(s, seat);
+    // Without a stock, first lay what can be laid and then pass
+    if (s.stock.length) return draw(s, seat);
   }
-  if (s.phase !== 'play') return s;
+  if (s.phase === 'sum') return s;
   const out = hand.length < 9 && finish(s, seat);
   if (out) return out;
   const moves: [good: number, next: Mork][] = [], tryIt = (good: number, next: Mork) => next !== s && moves.push([good, next]);
@@ -347,6 +358,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
   }
   const best = moves.sort((a, b) => b[0] - a[0])[0];
   if (best) return best[1];
+  if (s.phase === 'draw') return draw(s, seat);
   const cost = (c: number) => {
     const theirs = level > 0 && fits(s, 1 - t, c) ? 3 + Math.min(8, s.floor.length) : 0;
     return (wild(c) ? 90 : 0) + ties(c, hand, melds, dump) + (fits(s, t, c) ? 9 : 0) + theirs - (late ? half(c) * 3 : half(c)) + Math.random() * [4, 2, 0][level];
