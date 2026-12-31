@@ -68,7 +68,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const [picked, setPicked] = useState<number[]>([]), [byRank, setByRank] = useState(false), [ways, setWays] = useState<{ list: Meld[]; i?: number } | null>(null);
   const [note, setNote] = useState(''), taught = useRef(false), [grab, setGrab] = useState<{ who: number; t: number } | null>(null);
   const sel = picked.filter((c) => hand.includes(c)), my = s.turn === mine && dealt, drawing = my && s.phase === 'draw', playing = my && s.phase === 'play';
-  const adding = (i: number) => adds(s.melds[us][i], sel, s.rules.swap !== 0), fit = playing && sel.length ? s.melds[us].flatMap((_, i) => (adding(i).length ? [i] : [])) : [], can = playing ? layouts(sel) : [];
+  const adding = (i: number) => adds(s.melds[us][i], sel, s.rules.swap !== 0), fit = my && s.phase !== 'sum' && sel.length ? s.melds[us].flatMap((_, i) => (adding(i).length ? [i] : [])) : [], can = my ? layouts(sel) : [], ready = can.length + fit.length > 0;
   const tell = (a: string, e: string) => setNote(ar ? a : e);
 
   useEffect(() => {
@@ -139,9 +139,12 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       setNote('');
       return setPicked(sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]);
     }
-    if (drawing) return s.stock.includes(c) ? ask('DRAW') : s.floor.includes(c) ? ask('TAKE') : undefined;
+    if (drawing) return s.stock.includes(c) ? ask('DRAW') : s.floor.includes(c) ? ask('TAKE') : tapMeld(c);
     if (!playing) return;
     if (s.floor.includes(c)) return sel.length === 1 ? go('TOSS', sel[0]) : false;
+    return tapMeld(c);
+  };
+  const tapMeld = (c: number) => {
     const i = s.melds[us].findIndex((m) => m.cards.includes(c));
     if (i >= 0) return fit.includes(i) ? put(adding(i), i) : sel.length ? false : slide(i);
   };
@@ -203,11 +206,11 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           </div>
         ))}
         <div className="absolute inset-x-1 z-[700] flex items-center justify-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
-          <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn} !px-2`}><SortAsc className="w-4 h-4" />{byRank ? '7 7' : '♠'}</button>
-          {drawing && <button type="button" data-draw onClick={() => ask('DRAW')} className={`arcade-btn-primary ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>}
-          {drawing && <button type="button" data-take onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}><Layers className="w-4 h-4" />{ar ? 'لمّ الأرض' : 'Take all'} {s.floor.length}</button>}
-          {playing && can.length > 0 && <button type="button" data-lay onClick={() => put(can)} className={`arcade-btn-primary ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>}
-          {playing && fit.length > 0 && <button type="button" data-add onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`arcade-btn-primary ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>}
+          {!(drawing && ready) && <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn} !px-2`}><SortAsc className="w-4 h-4" />{byRank ? '7 7' : '♠'}</button>}
+          {drawing && <button type="button" data-draw onClick={() => ask('DRAW')} className={`${ready ? 'arcade-btn' : 'arcade-btn-primary'} ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>}
+          {drawing && <button type="button" data-take aria-label={ar ? 'لمّ الأرض' : 'Take all'} onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}><Layers className="w-4 h-4" />{ready ? '' : ar ? 'لمّ الأرض' : 'Take all'} {s.floor.length}</button>}
+          {my && can.length > 0 && <button type="button" data-lay onClick={() => put(can)} className={`arcade-btn-primary ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>}
+          {my && fit.length > 0 && <button type="button" data-add onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`arcade-btn-primary ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>}
           {/* Throwing a card is what ends a turn, so this button is always there and always answers */}
           {playing && <button type="button" data-toss onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${sel.length === 1 && !fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}><ArrowDownToLine className="w-4 h-4" />{sel.length === 1 ? (ar ? 'زتها وخلّص دورك' : 'Throw, end turn') : sel.length ? (ar ? 'زت' : 'Throw') : ar ? 'زت ورقة لتخلّص' : 'Throw one to end'}</button>}
           {my && <button type="button" data-tip aria-label={ar ? 'دلّني' : 'Hint'} onClick={tip} className={`arcade-btn ${btn} !px-2`}><Lightbulb className="w-4 h-4 text-amber-400" /></button>}

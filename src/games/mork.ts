@@ -162,7 +162,8 @@ export function mayOpen(s: Mork, team: number): boolean {
   const v = s.melds[team].map(worth);
   return s.open[team] ? v.includes(20) && v.reduce((a, b) => a + b, 0) >= 40 : v.some((n) => n >= (s.rules.first || 10));
 }
-const mine = (s: Mork, seat: number) => s.phase === 'play' && s.turn === seat;
+/** Laying is allowed in the whole turn, also before a card is drawn; throwing only after it */
+const mine = (s: Mork, seat: number) => s.phase !== 'sum' && s.turn === seat;
 const held = (s: Mork, seat: number, cards: unknown): cards is number[] => Array.isArray(cards) && cards.length > 0 && new Set(cards).size === cards.length && cards.every((c) => s.hands[seat].includes(c));
 
 export function draw(s: Mork, seat: number): Mork {
@@ -182,12 +183,12 @@ function emptied(s: Mork, seat: number): Mork | null {
   const pack = s.packs[0];
   return { ...s, packs: s.packs.slice(1), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), got: pack, ban: -1 };
 }
-/** Puts the cards of a meld down. At the end of a turn one card must go to the floor, so there has to be one that may. */
+/** Puts the cards of a meld down. At the end of a turn one card must go to the floor, so there has to be one that may, unless one is still to be drawn. */
 function place(s: Mork, seat: number, cards: number[], melds: Meld[]): Mork {
   const t = seat % 2, hand = s.hands[seat].filter((c) => !cards.includes(c));
   const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)) };
   if (!hand.length) return emptied(next, seat) || s;
-  return hand.length === 1 && (hand[0] === s.ban || !mayOpen(next, t)) ? s : next;
+  return s.phase === 'play' && hand.length === 1 && (hand[0] === s.ban || !mayOpen(next, t)) ? s : next;
 }
 export function lay(s: Mork, seat: number, cards: unknown, pick = 0): Mork {
   if (!mine(s, seat) || !held(s, seat, cards)) return s;
@@ -206,7 +207,7 @@ export function shift(s: Mork, seat: number, i: number): Mork {
   return to ? { ...s, melds: s.melds.map((m, k) => (k === t ? m.map((x, n) => (n === i ? to : x)) : m)) } : s;
 }
 export function toss(s: Mork, seat: number, c: number): Mork {
-  if (!mine(s, seat) || !s.hands[seat].includes(c) || c === s.ban) return s;
+  if (s.phase !== 'play' || !mine(s, seat) || !s.hands[seat].includes(c) || c === s.ban) return s;
   let next: Mork | null = { ...s, hands: s.hands.map((h, i) => (i === seat ? h.filter((x) => x !== c) : h)), floor: [...s.floor, c] };
   if (!next.hands[seat].length) next = emptied(next, seat);
   if (!next) return s;
@@ -260,11 +261,24 @@ function ties(c: number, hand: number[], melds: Meld[], dump: boolean) {
   return n;
 }
 const fits = (s: Mork, t: number, c: number) => s.melds[t].some((m) => adds(m, [c], swaps(s)).length > 0);
+/** Both cards of this place lie in other melds */
+const gone = (s: Mork, m: Meld, place: number) => s.melds.flat().filter((x) => x !== m).flatMap((x) => x.cards).filter((c) => atHome(c, m.suit, place)).length > 1;
+/** Would these cards go on with a clean run of the team, either now or once the one or two between them come? Then they are added or wait in the hand: two short runs never become one. */
+export function awaits(s: Mork, t: number, cards: number[]): boolean {
+  const at = Math.min(...cards.map(spot)), end = Math.max(...cards.map(spot));
+  return s.melds[t].some((m) => {
+    if (m.suit !== suit(cards[0]) || standIns(m) || m.cards.length > 6) return false;
+    const last = m.at + m.cards.length - 1, [from, to] = at > last ? [last + 1, at - 1] : [end + 1, m.at - 1];
+    if (to - from > 1 || (at <= last && end >= m.at)) return false;
+    for (let p = from; p <= to; p++) if (gone(s, m, p)) return false;
+    return true;
+  });
+}
 /** Can this clean run still become a clean mork? Not when both cards of a place it needs lie on the table already, or time is short. */
 export function hopeful(s: Mork, m: Meld): boolean {
-  const n = m.cards.length, down = s.melds.flat().filter((x) => x !== m).flatMap((x) => x.cards);
+  const n = m.cards.length;
   if (m.suit < 0 || standIns(m) || (7 - n) * 5 > s.stock.length) return false;
-  const lost = (p: number) => (p < m.at || p >= m.at + n) && down.filter((c) => atHome(c, m.suit, p)).length > 1;
+  const lost = (p: number) => (p < m.at || p >= m.at + n) && gone(s, m, p);
   for (let at = Math.max(0, m.at + n - 7); at <= Math.min(7, m.at); at++) if (![0, 1, 2, 3, 4, 5, 6].some((k) => lost(at + k))) return true;
   return n > 6;
 }
@@ -324,7 +338,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
   });
   for (const cards of finds(hand)) {
     const set = spot(cards[0]) === spot(cards[1]);
-    if (!blind() && (!set || dump || edge(cards[0]))) tryIt(18 + cards.length * 3 - (set ? 10 : 0), lay(s, seat, cards));
+    if (!blind() && (set ? dump || edge(cards[0]) : late || !awaits(s, t, cards))) tryIt(18 + cards.length * 3 - (set ? 10 : 0), lay(s, seat, cards));
   }
   const wilds = hand.filter(wild);
   if (wilds.length && late) {
