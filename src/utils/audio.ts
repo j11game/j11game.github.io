@@ -951,73 +951,90 @@ class SoundSynthesizer {
     this.playSubPunch(ctx, wet ? 240 : 190, 60, 0.12, 0.26, at, 0.05);
   }
 
-  /** A ney: hardly more than a sine with breath, that begins to tremble when it is held */
-  private ney(ctx: AudioContext, freq: number, dur: number, vol: number, at: number) {
-    const osc = ctx.createOscillator(), two = ctx.createOscillator(), lfo = ctx.createOscillator(), deep = ctx.createGain(), half = ctx.createGain(), amp = ctx.createGain();
-    osc.frequency.setValueAtTime(freq * 0.965, at);
-    osc.frequency.linearRampToValueAtTime(freq, at + 0.07);
-    two.frequency.value = freq * 2;
-    half.gain.value = 0.22;
-    lfo.frequency.value = 5.4;
-    deep.gain.setValueAtTime(0, at);
-    deep.gain.linearRampToValueAtTime(freq * 0.011, at + Math.max(0.2, dur * 0.6));
-    lfo.connect(deep);
-    deep.connect(osc.frequency);
-    osc.connect(amp);
-    two.connect(half);
-    half.connect(amp);
+  /** A held voice: the mijwiz, the double reed pipe of the dabke, or with `bow` a few violins that begin to tremble */
+  private reed(ctx: AudioContext, freq: number, above: number, dur: number, vol: number, at: number, bow = false) {
+    const amp = ctx.createGain(), body = ctx.createBiquadFilter(), rise = bow ? Math.min(0.07, dur / 3) : 0.012, end = at + dur;
+    body.type = bow ? 'lowpass' : 'bandpass';
+    body.frequency.value = bow ? 2600 : 1500;
+    body.Q.value = 0.6;
     amp.gain.setValueAtTime(0.0001, at);
-    amp.gain.linearRampToValueAtTime(vol, at + 0.06);
-    amp.gain.setValueAtTime(vol * 0.85, at + dur * 0.75);
-    amp.gain.linearRampToValueAtTime(0.0001, at + dur);
-    this.routeOut(ctx, amp, 0.4);
-    this.grit(ctx, at, 0.07, vol * 0.5, freq * 3, 2, 0.2);
-    for (const o of [osc, two, lfo]) {
-      o.start(at);
-      o.stop(at + dur + 0.02);
+    amp.gain.linearRampToValueAtTime(vol, at + rise);
+    amp.gain.setValueAtTime(vol * 0.8, at + dur * 0.8);
+    amp.gain.linearRampToValueAtTime(0.0001, end);
+    const shake = bow && dur > 0.5 ? ctx.createOscillator() : null, deep = ctx.createGain();
+    if (shake) {
+      shake.frequency.value = 5.6;
+      deep.gain.setValueAtTime(0, at + 0.2);
+      deep.gain.linearRampToValueAtTime(freq * 0.009, at + 0.5);
+      shake.connect(deep);
+      shake.start(at);
+      shake.stop(end + 0.02);
     }
+    for (const k of [0.996, 1.005]) {
+      const osc = ctx.createOscillator();
+      osc.type = bow ? 'sawtooth' : 'square';
+      osc.frequency.setValueAtTime(above * k, at);
+      if (bow) osc.frequency.linearRampToValueAtTime(freq * k, at + 0.05);
+      else osc.frequency.setValueAtTime(freq * k, at + 0.035);
+      if (shake) deep.connect(osc.frequency);
+      osc.connect(body);
+      osc.start(at);
+      osc.stop(end + 0.02);
+    }
+    body.connect(amp);
+    this.routeOut(ctx, amp, bow ? 0.35 : 0.16, bow ? -0.1 : 0.1);
   }
 
   /**
-   * An Arabic band for the cake shop: oud, qanun, ney, darbuka and tambourine. A song has three tunes made of two-bar questions
-   * and answers that walk down to the root, and between them drums alone and a free solo. After a song comes another one in another
-   * maqam and rhythm, and nobody has ever heard it before. Every place has its own speed and begins with its own maqam.
+   * The band of the cake shop. By turns it plays a long song with violins and oud (an intro, two verses, a chorus and a bridge, written
+   * for this game) and a fast dabke with mijwiz, buzuq and brass, put together from other phrases every time. Both build up and change
+   * key, maqam, speed and voices, so it takes many minutes until anything sounds familiar.
    */
   public cafe(n: number) {
     window.clearInterval(this.band);
     this.band = 0;
     if (n < 0) return;
-    // Steps of the scale in half tones; the .5 are the quarter tones that no piano has. Rast, Bayati, Hijaz, Nahawand, Kurd, Ajam
-    const MAQAM = [[0, 2, 3.5, 5, 7, 9, 10.5], [0, 1.5, 3, 5, 7, 8, 10], [0, 1, 4, 5, 7, 8, 10], [0, 2, 3, 5, 7, 8, 11], [0, 1, 3, 5, 7, 8, 10], [0, 2, 4, 5, 7, 9, 11]];
-    // D dum, T tak. Maqsum, Baladi, Saidi, Malfuf, Khaliji, Ayyub, Samai with ten
-    const IQA = ['DT.TD.T.', 'DD.TD.T.', 'DT.DD.T.', 'D..T..T.', 'D..D..T.', 'D..TD.T.', 'D..T.DDT..'], FORM = 'iAABAsCCBAsA';
-    const any = <T>(l: ArrayLike<T>) => l[Math.floor(Math.random() * l.length)];
-    let song = n, at = 0, slot = 0, bar = 0, part = 0, beat = 0.19, root = 50, scale = MAQAM[0], drums = IQA[0], tunes: Record<string, (number | null)[]> = {}, lead = 0;
-    const hz = (deg: number, up = 0) => 440 * 2 ** ((root + up + scale[((deg % 7) + 7) % 7] + 12 * Math.floor(deg / 7) - 69) / 12);
-    /** Eight bars: a question, the same one step lower, an answer, and the way home */
-    const tune = (start: number) => {
-      const len = drums.length, mask = () => Array.from({ length: len }, (_, i) => i === 0 || Math.random() < (i % 2 ? 0.35 : 0.75)), m1 = mask(), m2 = mask(), out: (number | null)[] = [];
-      const ask = (from: number, masks: boolean[][]) => {
-        let d = from;
-        return masks.flatMap((m, b) => m.map((on, i) => {
-          if (b && i > len / 2) return null;
-          if (!on) return null;
-          if (b || i) d = Math.max(-2, Math.min(10, d + any([-1, -1, -1, 1, 1, 1, -2, 2, 0])));
-          return d;
-        }));
-      };
-      const one = ask(start, [m1, m2]);
-      out.push(...one, ...one.map((d) => (d === null ? d : d - 1)), ...ask(start + any([1, 2, -2]), [m1, m1]));
-      // Home: down the ladder until the root is reached and held
-      const home = [4, 3, 4, 2, 3, 1, 2, 1, 1, 0], walk = m1.map((on, i) => (on ? home[Math.min(7, Math.round((i * 8) / len))] : null));
-      return [...out, ...walk, ...Array.from({ length: len }, (_, i) => (i === 0 ? 1 : i === 2 ? 0 : null))];
+    // Steps of the scale in half tones; the .5 are the quarter tones that no piano has. Nahawand, Bayati, Hijaz, Rast, Kurd
+    const MAQAM = [[0, 2, 3, 5, 7, 8, 11], [0, 1.5, 3, 5, 7, 8, 10], [0, 1, 4, 5, 7, 8, 10], [0, 2, 3.5, 5, 7, 9, 10.5], [0, 1, 3, 5, 7, 8, 10]];
+    // The long song, eight steps to a bar: numbers are steps of the scale, - holds. In front of it the chord of every bar
+    const SONG: Record<string, [string, string]> = {
+      i: ['0350', ''],
+      w: ['03405340', '0-2-4--35-4-3-2-1-3-6--54-------5-4-5--77-6-5-4-3-2-1-3-2-1-0---'],
+      x: ['03405340', '4-4-5-4-3--23-5-4-3-4-6-7-----4-7-8-9--87--65-7-6-5-6-8-7-------'],
+      Y: ['03405340', '9--8-7--8--7-5--7--6-4--5-4-3-4-9--8-7-87--65-3-4-6-8-6-7---0---'],
+      z: ['50345344', '2--.2-1-5-4-----3---4-3-2-1-----5---6-7-8-7-5-4-6-6-5-6-8-7-6-8-'],
     };
+    // Dabke, sixteen steps to a bar. D dum, T tak, t a light finger
+    const IQA = ['D.TtttD.D.ttT.tt', 'D.T.ttT.D.ttT.tt', 'D..TD.T.D..TD.Tt', 'D..D..T.D.tD..Tt'], BASS = ['0..0..0.0..0..4.', '..0...0...0...4.', '0.00..0.4.0...0.'];
+    // Phrases of one bar, a is one below the root. A beginning, an end that asks and one that comes home
+    const START = ['4.445.4.3.334.3.', '0.2.4.4-5.4.3.2.', '7-7.6.5.6-6.5.4.', '4..4..4.5.4.3.4.', '2.3.4-4.4.5.4-..', '0.0.4.4.3.3.2-2.', '4.3.4.5.4-..4.5.', '7.7.7-6.5.6.7-..'];
+    const ASK = ['3.332.3.4---..4.', '3.4.3.2.1-1.2...', '5.4.3.2.4---....', '3..3..2.1---..1.', '6.5.4.5.4---4.4.'], HOME = ['3.2.1.2.0---....', '2.3.2.1.0-0.0...', '3..2..1.0---..0.', '4.3.2.1.0.0.0-..', '1.2.1.a.0---..0.'];
+    const any = <T>(l: ArrayLike<T>) => l[Math.floor(Math.random() * l.length)];
+    // d drums, small letters one voice, capitals everybody, / a break that winds up
+    let song = 0, slow = true, form = '', at = 0, slot = 0, bar = 0, part = 0, beat = 0.12, root = 50, scale = MAQAM[0], drums = '', bass = '', tunes: Record<string, string[]> = {};
+    const hz = (deg: number, up = 0) => 440 * 2 ** ((root + up + scale[((deg % 7) + 7) % 7] + 12 * Math.floor(deg / 7) - 69) / 12);
     const compose = () => {
-      scale = MAQAM[song % 6];
-      drums = IQA[(song * 3 + n) % 7];
-      root = 48 + ((song * 5 + n) % 6);
-      beat = [0.185, 0.165, 0.155, 0.2, 0.17, 0.205, 0.15, 0.175][n % 8] * (0.95 + Math.random() * 0.1);
-      tunes = { A: tune(4), B: tune(7), C: tune(2) };
+      const free = [...START], turn = song >> 1, tune = () => {
+        const a = free.splice(Math.floor(Math.random() * free.length), 1)[0];
+        return [a, any(ASK), a, any(HOME)];
+      };
+      slow = song % 2 === 0;
+      root = 48 + ((song * 5 + n * 2) % 6);
+      if (slow) {
+        form = ['iwxYzwxYY', 'izwxYzxYY', 'iwwYxzxYY'][(turn + n) % 3];
+        scale = MAQAM[0];
+        drums = 'D.T.t.T.D.t.T.tt';
+        beat = 15 / (106 + ((turn + n) % 3) * 5);
+        // Every step is held into the next one
+        tunes = Object.fromEntries(Object.entries(SONG).map(([k, [, s]]) => [k, (s.replace(/./g, (c) => c + (c === '.' ? c : '-')).match(/.{16}/g) || []) as string[]]));
+      } else {
+        form = 'daAbB/AcC/BA';
+        scale = MAQAM[1 + ((turn + n) % 4)];
+        drums = IQA[(turn + n) % 4];
+        bass = BASS[turn % 3];
+        beat = 15 / ([124, 130, 134, 122, 128, 120, 136, 126][n % 8] + (turn % 3) * 3);
+        tunes = { a: tune(), b: tune(), c: tune() };
+      }
       song++;
     };
     compose();
@@ -1026,48 +1043,48 @@ class SoundSynthesizer {
       if (!ctx || ctx.state !== 'running') return void (at = 0);
       if (at < ctx.currentTime) at = ctx.currentTime + 0.08;
       for (; at < ctx.currentTime + 0.35; at += beat) {
-        const len = drums.length, kind = FORM[part], bars = kind === 'i' ? 2 : 8, hit = drums[slot], fill = bar % 4 === 3 && slot >= len - 3;
-        // Darbuka and tambourine; every fourth bar rolls into the next one
-        if (hit === 'D') this.playSubPunch(ctx, 150, 62, 0.17, 0.17, at, 0.1);
-        else if (hit === 'T') this.grit(ctx, at, 0.045, 0.17, 1900, 3, 0.12);
-        else if (fill || Math.random() < 0.4) this.grit(ctx, at, 0.03, fill ? 0.12 : 0.05, 2500, 3, 0.1);
-        if (fill) this.grit(ctx, at + beat / 2, 0.03, 0.08, 2300, 3, 0.1);
-        if (part && slot % 2 === 0) this.grit(ctx, at, 0.05, 0.035, 7200, 1.5, 0.08);
-        // The oud holds the ground
-        if (hit === 'D') this.playPluckVoice(ctx, hz(slot && bar % 2 ? 4 : 0, slot && bar % 2 ? -12 : 0), beat * 3, 0.1, at, -0.1, 0.1);
-        const line = tunes[kind], i = bar * len + slot;
-        if (line && line[i] !== null && line[i] !== undefined) {
+        const kind = form[part], all = kind !== '/' && kind < 'a', bars = slow && kind !== 'i' ? 8 : 4, wind = kind === '/' && bar > 1, hit = drums[slot], roll = bar === bars - 1 && slot > 11;
+        // Feet, claps and the little cymbals of the tambourine
+        if (slot % 4 === 0 && !wind && (!slow || all)) this.playSubPunch(ctx, 140, 46, 0.15, slow ? 0.17 : 0.24, at, 0.03);
+        if (slot % 8 === 4 && (slow ? all : kind !== 'a')) for (const k of [0, 0.011, 0.022]) this.grit(ctx, at + k, 0.06, 0.12, 1300, 1.2, 0.15);
+        if (slot % 4 === 2 && kind !== 'i') this.grit(ctx, at, 0.05, all ? 0.07 : 0.045, 7600, 1.5, 0.05);
+        // Darbuka; before something new comes it rolls faster and louder
+        if (wind || roll) this.grit(ctx, at, 0.035, wind ? 0.05 + (bar * 16 + slot - 32) * 0.004 : 0.13, 2300, 3, 0.1);
+        else if (kind === 'i') this.grit(ctx, at, 0.03, 0.02 + (slot % 4 ? 0 : 0.03), 2600, 3, 0.1);
+        else if (hit === 'D') this.playSubPunch(ctx, 190, 85, 0.13, 0.14, at, 0.08);
+        else if (hit !== '.') this.grit(ctx, at, 0.04, hit === 'T' ? 0.2 : 0.07, hit === 'T' ? 1900 : 2600, 3, 0.1);
+        if (slow) {
+          // Violins hold the chord, the oud walks through it, the bass answers the drum
+          const c = +SONG[kind][0][bar], low = c > 3 ? c - 7 : c;
+          if (!slot) for (const d of [c, c + 2, c + 4]) this.reed(ctx, hz(d % 7), hz(d % 7), beat * 16, all ? 0.022 : 0.016, at, true);
+          if (slot % 2 === 0) this.playPluckVoice(ctx, hz(c + [0, 2, 4, 7, 4, 2, 4, 2][slot / 2]), beat * 4, kind === 'i' ? 0.09 : 0.045, at, 0.25, 0.2);
+          if (kind !== 'i' && '0 6 8 12'.split(' ').includes(String(slot))) this.playPluckVoice(ctx, hz(slot === 12 ? low + 4 : low), beat * 3, 0.15, at, 0, 0.02);
+        } else if (bass[slot] !== '.' && kind !== 'd' && !wind) this.playPluckVoice(ctx, hz(+bass[slot] + (bar === 1 ? 3 : 0)), beat * 2.2, 0.17, at, 0, 0.02);
+        // The joy cry of a wedding just before everybody comes in
+        if (slot === 4 && (slow ? bar === 7 && form[part + 1] === 'Y' : wind && bar === 3)) this.swoop(880, 1180, beat * 11, 0.05, 0.1, at - ctx.currentTime);
+        const line = tunes[slow ? kind : kind.toLowerCase()]?.[bar], c = line?.[slot];
+        if (line && c && c !== '.' && c !== '-') {
           let hold = 1;
-          while (hold < 6 && line[i + hold] === null) hold++;
-          this.sing(ctx, (lead + part) % 3, hz(line[i]!, 12), hz(line[i]! + 1, 12), hold, beat, at);
-        } else if (kind === 's' && (slot === 0 || slot === 3 || (slot === 6 && Math.random() < 0.6))) {
-          // A solo, made up on the spot: a run of quick steps, then a long tone
-          const from = any([4, 5, 7, 8]), low = Math.max(0, 4 - bar), run = slot === 0 && bar % 2 === 0;
-          for (let k = 0; k < (run ? 4 : 1); k++) this.sing(ctx, (lead + part) % 3, hz(run ? from - k : bar === 7 ? 0 : low + any([0, 1, 2]), 12), hz(from + 1, 12), run ? 0.6 : 3, beat, at + (k * beat) / 2);
+          while (line[slot + hold] === '-') hold++;
+          const d = c === 'a' ? -1 : +c, f = hz(d, 12), long = beat * hold * (hold > 1 ? 1 : 1.5), who = slow ? 3 + ((part + (kind === 'z' ? bar >> 1 : 0)) % 2) : (song + part) % 3;
+          if (!slow && (all || who === 0)) this.reed(ctx, f, hz(d + 1, 12), long, 0.075, at);
+          // The violins sing and slide into every tone
+          if (slow && (all || who === 3)) this.reed(ctx, f, hz(hold > 5 ? d + 1 : d, 12) * (hold > 5 ? 1 : 0.97), long * 1.04, 0.07, at, true);
+          // Buzuq and oud: struck twice, long tones tremble
+          if (all || who === 1 || who === 4) for (let k = 0; k < Math.max(2, hold * (slow ? 1 : 2)); k++) this.playPluckVoice(ctx, f * (all ? 2 : 1), beat * (slow ? 2 : 1), (all ? 0.05 : 0.11) * (k ? 0.6 : 1), at + k * beat * (slow ? 1 : 0.5), -0.2, 0.12);
+          if (who === 2) this.playBrassVoice(ctx, f, long, 0.09, at, 0.2, 0.12);
         }
-        if (++slot < len) continue;
+        // Everybody shouts the first beat with brass
+        if (all && !slow && slot === 0 && bar % 2 === 0) for (const d of [0, 4, 7]) this.playBrassVoice(ctx, hz(d), beat * 2, 0.05, at, -0.2, 0.2);
+        if (++slot < 16) continue;
         slot = 0;
         if (++bar < bars) continue;
         bar = 0;
-        if (++part < FORM.length) continue;
+        if (++part < form.length) continue;
         part = 0;
-        lead++;
         compose();
       }
     }, 90);
-  }
-  /** One tone of the tune: 0 qanun, 1 oud, 2 ney. Long ones tremble or are touched from above. */
-  private sing(ctx: AudioContext, who: number, freq: number, above: number, hold: number, beat: number, at: number) {
-    const long = hold * beat, late = Math.random() * 0.012;
-    if (hold > 1 && Math.random() < 0.3) {
-      if (who === 2) this.ney(ctx, above, beat * 0.4, 0.05, at);
-      else this.playPluckVoice(ctx, above, beat * 0.5, 0.05, at, 0.15, 0.2);
-      at += beat * 0.33;
-    }
-    if (who === 2) return this.ney(ctx, freq, long * 0.95, 0.085, at + late);
-    this.playPluckVoice(ctx, freq * (who ? 0.5 : 1), Math.max(0.3, long * 1.3), who ? 0.13 : 0.09, at + late, 0.15, 0.25);
-    if (!who) this.playPluckVoice(ctx, freq * 2, Math.max(0.25, long), 0.035, at + late, 0.2, 0.35);
-    if (hold > 2) for (let k = 1; k < hold * 2 - 1; k++) this.playPluckVoice(ctx, freq * (who ? 0.5 : 1), beat * 0.8, (who ? 0.055 : 0.04) * (1 - k / hold / 2.4), at + (k * beat) / 2, 0.15, 0.25);
   }
 
   /** Modern tactile UI/gameplay chime (replaces raw 8-bit square beeps!) */

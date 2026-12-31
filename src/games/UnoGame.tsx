@@ -13,6 +13,7 @@ import { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { saveGameState, loadGameState, recordGameStats } from '../utils/storage';
 import { btManager } from '../utils/bluetooth';
+import { useLink } from '../hooks/useLink';
 import { useResult } from '../hooks/useResult';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
@@ -436,8 +437,9 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     return createInitialState(4, DEFAULT_RULES);
   });
 
-  // Which seat the local human controls (Host = 0, Guest = 1)
-  const mySeat = p2pConnected && p2pRole === 'guest' ? 1 : 0;
+  const { seat: mySeat, here, names } = useLink();
+  /** Fewer players than this cannot sit down with everybody who is linked */
+  const need = Math.max(2, ...here.map((s) => s + 1)) as 2 | 3 | 4;
   const isHost = !p2pConnected || p2pRole !== 'guest';
 
   useEffect(() => {
@@ -453,12 +455,14 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
     }
   }, [state, isHost]);
 
-  // A new link starts a fresh game of two. The guest asks for the cards as soon as the game is open.
+  // Whoever links gets a chair in a fresh game. The guest asks for the cards as soon as the game is open.
+  const guest = useRef(false);
   useEffect(() => {
-    if (!p2pConnected) return;
-    if (isHost) setState((s) => (s.duo && s.winner === null ? s : { ...createInitialState(2, s.rules), duo: true }));
-    else btManager.send({ game: 'uno', type: 'JOIN' });
-  }, [p2pConnected, isHost]);
+    if (p2pConnected && isHost) setState((s) => (s.duo && s.winner === null && s.playerCount >= need ? s : { ...createInitialState(need, s.rules), duo: true }));
+    else if (p2pConnected) btManager.send({ game: 'uno', type: 'JOIN' });
+    else if (guest.current) setState((s) => createInitialState(s.playerCount, s.rules));
+    guest.current = p2pConnected && !isHost;
+  }, [p2pConnected, isHost, need]);
 
   // The host's phone holds the game and shows it to the other one over the Wi-Fi
   useEffect(() => {
@@ -469,21 +473,22 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
 
   useEffect(() => {
     return btManager.listen('uno', (msg) => {
+      const from = msg.seat || 1;
       if (msg.type === 'STATE' && !isHost && msg.payload) {
         setState(msg.payload as UnoState);
       } else if (isHost && msg.type === 'PLAY') {
         const d = msg.payload as { cardId: number; color?: UnoColor };
-        setState((prev) => applyPlayLogic(prev, 1, d.cardId, d.color));
+        setState((prev) => applyPlayLogic(prev, from, d.cardId, d.color));
       } else if (isHost && msg.type === 'JOIN') {
         setState((prev) => ({ ...prev }));
       } else if (isHost && msg.type === 'AGAIN') {
         setState((prev) => (prev.winner === null ? prev : { ...createInitialState(prev.playerCount, prev.rules), duo: true }));
       } else if (isHost && msg.type === 'DRAW') {
-        setState((prev) => applyDrawLogic(prev, 1));
+        setState((prev) => applyDrawLogic(prev, from));
       } else if (isHost && msg.type === 'UNO') {
         setState((prev) => {
           const u = [...prev.unoCalled];
-          u[1] = true;
+          u[from] = true;
           return { ...prev, unoCalled: u };
         });
       }
@@ -602,14 +607,13 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
   // Host runs CPU turns for seats that aren't controlled by humans
   useEffect(() => {
     if (!isHost || state.winner !== null) return;
-    const isHumanSeat = state.currentTurn === 0 || (p2pConnected && state.currentTurn === 1);
-    if (isHumanSeat) return;
+    if (here.includes(state.currentTurn)) return;
 
     const timer = window.setTimeout(() => {
       setState((prev) => {
         if (prev.winner !== null) return prev;
         const turn = prev.currentTurn;
-        if (turn === 0 || (p2pConnected && turn === 1)) return prev;
+        if (here.includes(turn)) return prev;
         const hand = prev.hands[turn];
         const playable = hand.filter((c) => canPlayCard(c, prev, hand));
 
@@ -635,7 +639,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
       });
     }, 780);
     return () => window.clearTimeout(timer);
-  }, [state.currentTurn, state.winner, state.hands, isHost, p2pConnected]);
+  }, [state.currentTurn, state.winner, state.hands, isHost, here]);
 
   const topCard = state.discardPile[state.discardPile.length - 1];
   const myHand = state.hands[mySeat] || [];
@@ -648,7 +652,7 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
 
   const seatLabel = (seat: number) => {
     if (seat === mySeat) return ar ? 'أنت' : 'You';
-    if (p2pConnected && seat < 2) return ar ? 'صاحبك' : 'Friend';
+    if (here.includes(seat)) return names[seat] || (ar ? 'صاحبك' : 'Friend');
     return ar ? `كمبيوتر ${seat}` : `CPU ${seat}`;
   };
 
@@ -662,9 +666,9 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
               <button
                 key={cnt}
                 type="button"
-                disabled={!isHost}
+                disabled={!isHost || cnt < need}
                 onClick={() => restart(cnt, state.rules)}
-                className={`px-2.5 py-1 rounded-lg font-black font-num text-[11px] cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg font-black font-num text-[11px] cursor-pointer disabled:opacity-25 ${
                   state.playerCount === cnt ? 'arcade-btn-primary' : 'opacity-75 hover:opacity-100'
                 }`}
               >
@@ -672,6 +676,10 @@ export const UnoGame: React.FC<Props> = ({ lang, onOpenP2P }) => {
               </button>
             ))}
           </div>
+          {/* Who sits at the table: persons and computers */}
+          <span data-who className="text-sm tracking-tighter" dir="ltr">
+            {Array.from({ length: state.playerCount }, (_, i) => (here.includes(i) ? '🧑' : '🤖')).join('')}
+          </span>
 
           <button
             type="button"

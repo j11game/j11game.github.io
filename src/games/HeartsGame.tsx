@@ -5,7 +5,7 @@ import { Play, User, Monitor } from 'lucide-react';
 import { CardRenderer, VALUE_LABELS, SUIT_NAMES, type CardSuit, type SolitaireCard } from '../components/CardRenderer';
 import type { Language } from '../types/arcade';
 import { DeckPicker } from '../components/DeckPicker';
-import { useTable } from '../hooks/useTable';
+import { chair, useTable } from '../hooks/useTable';
 import { VictoryOverlay } from '../components/VictoryOverlay';
 import { Defeat } from '../components/Defeat';
 
@@ -114,16 +114,16 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
     return startNewHeartsRound();
   });
 
-  const { linked, host, seat, ask } = useTable<HeartsState>('hearts', state, setState, startNewHeartsRound, () => loadGameState<HeartsState>('hearts') || startNewHeartsRound(), (type, payload, from) => {
+  const { linked, host, seat, here, names: called, ask } = useTable<HeartsState>('hearts', state, setState, startNewHeartsRound, () => loadGameState<HeartsState>('hearts') || startNewHeartsRound(), (type, payload, from) => {
     if (type === 'PLAY') {
-      const card = state.hands[from * 2].find((c) => c.id === payload);
-      if (card && state.currentTurn === from * 2 && !state.isGameOver && isCardPlayable(card, from * 2)) playCard(from * 2, card);
+      const at = chair(from, 2), card = state.hands[at].find((c) => c.id === payload);
+      if (card && state.currentTurn === at && !state.isGameOver && isCardPlayable(card, at)) playCard(at, card);
     } else if (type === 'NEXT') handleNextRound();
     else if (type === 'NEW') handleRestartFullGame();
   });
   // Two phones sit facing each other with a computer on each side; everyone sees themselves at the bottom
-  const mine = seat * 2, human = (i: number) => i === 0 || (linked && i === 2);
-  const names = [0, 1, 2, 3].map((i) => (linked && human(i) && i !== mine ? (ar ? 'صاحبك' : 'Friend') : (ar ? NAMES_AR : NAMES_EN)[(i - mine + 4) % 4]));
+  const mine = chair(seat, 2), person = (i: number) => here.find((p) => chair(p, 2) === i) ?? -1, human = (i: number) => person(i) >= 0;
+  const names = [0, 1, 2, 3].map((i) => (linked && human(i) && i !== mine ? called[person(i)] || (ar ? 'صاحبك' : 'Friend') : (ar ? NAMES_AR : NAMES_EN)[(i - mine + 4) % 4]));
 
   const trickTimerRef = useRef<number | null>(null);
   const sweepTimerRef = useRef<number | null>(null);
@@ -350,7 +350,7 @@ export const HeartsGame: React.FC<HeartsProps> = ({ lang }) => {
       }, 600);
       return () => window.clearTimeout(timer);
     }
-  }, [state.currentTurn, state.hands, state.isGameOver, state.currentTrick, isCardPlayable, playCard, host, linked]);
+  }, [state.currentTurn, state.hands, state.isGameOver, state.currentTrick, isCardPlayable, playCard, host, linked, here]);
 
   const handleHumanPlay = (card: SolitaireCard) => {
     if (state.currentTurn !== mine || state.isGameOver) return;

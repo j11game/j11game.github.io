@@ -6,7 +6,7 @@ import { useLink } from './useLink';
 const kept: Record<string, unknown> = {};
 
 /**
- * One table for two phones. The host's phone holds the game and shows it to the other one;
+ * One table for all linked devices. The host's phone holds the game and shows it to the other one;
  * the guest only says what they want to do. `act` runs on the host for both of them.
  */
 export function useTable<S extends object>(
@@ -15,9 +15,9 @@ export function useTable<S extends object>(
   setState: Dispatch<SetStateAction<S>>,
   open: () => S,
   home: () => S,
-  act: (type: string, payload: any, seat: 0 | 1) => void
+  act: (type: string, payload: any, seat: number) => void
 ) {
-  const { connected, me } = useLink(), host = !connected || me === 1;
+  const { connected, me, seat, here, names } = useLink(), host = !connected || me === 1;
   const doing = useRef(act), was = useRef(false), old = useRef<S | null>(null);
   doing.current = act;
   useEffect(() => {
@@ -38,13 +38,16 @@ export function useTable<S extends object>(
   }, [state, connected, host]);
   useEffect(
     () =>
-      btManager.listen(id, ({ type, payload }) => {
+      btManager.listen(id, ({ type, payload, seat: from }) => {
         if (type === 'STATE') !host && setState(payload as S);
         else if (host && type === 'JOIN') setState((s) => ({ ...s }));
-        else if (host) doing.current(type, payload, 1);
+        else if (host) doing.current(type, payload, from || 1);
       }),
     [host]
   );
   const ask = (type: string, payload?: unknown) => (host ? doing.current(type, payload, 0) : void btManager.send({ game: id, type, payload }));
-  return { linked: connected, host, seat: (host ? 0 : 1) as 0 | 1, ask };
+  return { linked: connected, host, seat: connected ? seat : 0, here, names, ask };
 }
+
+/** Where the persons sit at a table for four: the first two `apart` places from each other, then the free places. */
+export const chair = (person: number, apart: number) => (person === 1 ? apart : person === 2 ? 3 - apart : person);

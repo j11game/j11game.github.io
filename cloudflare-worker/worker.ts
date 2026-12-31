@@ -4,6 +4,7 @@
  * Endpoints:
  *   GET  /health  -> service status
  *   GET  /lb.bin  -> ~3-6 KB PPLB v1 micro-binary global snapshot (ETag + 304 + Edge Cache)
+ *   POST /near    -> devices behind one router find each other and pass notes to link up
  *   POST /sync    -> offline-first player score upsert + immediate rank snapshot response
  */
 
@@ -40,7 +41,7 @@ const FASTEST_WIN = 4;
 /** Rough brake against scripts, per data centre. A whole plane or school behind one address still fits. */
 const hits = new Map<string, number>();
 let hitsWindow = 0;
-function tooMany(ip: string): boolean {
+function tooMany(ip: string, most = 90): boolean {
   const minute = Math.floor(Date.now() / 60_000);
   if (minute !== hitsWindow) {
     hitsWindow = minute;
@@ -48,7 +49,7 @@ function tooMany(ip: string): boolean {
   }
   const n = (hits.get(ip) || 0) + 1;
   hits.set(ip, n);
-  return n > 90;
+  return n > most;
 }
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -82,14 +83,14 @@ function pidToId32(pid: string): number {
   return (parseInt(clean, 16) >>> 0) || 1;
 }
 
-function sanitizeName(raw: unknown): string {
+function sanitizeName(raw: unknown, most = 14): string {
   if (typeof raw !== 'string') return 'Player';
   // Strip control characters and collapse whitespace
   const cleaned = raw
     .replace(/[\u0000-\u001F\u007F-\u009F<>]/g, '')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 14);
+    .slice(0, most);
   return cleaned.length > 0 ? cleaned : 'Player';
 }
 
@@ -318,6 +319,68 @@ async function getCachedOrBuildSnapshot(db: D1Database): Promise<{
   };
 }
 
+/** The first two are made on the spot, so nothing has to be prepared in the database. */
+const NEAR_TABLES = [
+  'CREATE TABLE IF NOT EXISTS near (id TEXT PRIMARY KEY, net TEXT NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL, seen INTEGER NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS mail (n INTEGER PRIMARY KEY AUTOINCREMENT, dst TEXT NOT NULL, src TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS idx_mail ON mail (dst, n)',
+];
+let nearReady = false;
+/** One home has one IPv4 address, or one /64 of IPv6 */
+function homeOf(ip: string): string {
+  if (!ip.includes(':')) return ip;
+  const g = ip.split('::')[0].split(':');
+  return [0, 1, 2, 3].map((i) => parseInt(g[i] || '0', 16).toString(16)).join(':');
+}
+
+/** Nothing of this is kept: names and notes are gone after a minute, and the address is stored as a hash only. */
+async function near(request: Request, env: Env): Promise<Response> {
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  if (tooMany(`near ${ip}`, 900)) return jsonResponse({ ok: false, error: 'slow_down' }, 429);
+  let b: { key?: string; to?: string; body?: string; show?: string; code?: string; got?: number; has?: string; off?: boolean };
+  try {
+    const text = await request.text();
+    if (text.length > 120_000) return jsonResponse({ ok: false, error: 'too_big' }, 413);
+    b = JSON.parse(text);
+    if (!/^[0-9a-f]{24}$/.test(b.key || '')) throw new Error();
+  } catch {
+    return jsonResponse({ ok: false, error: 'invalid' }, 400);
+  }
+  const db = env.DB, now = Math.floor(Date.now() / 1000);
+  if (!nearReady) await db.batch(NEAR_TABLES.map((q) => db.prepare(q)));
+  nearReady = true;
+  // The address of a mailbox is public, the key to it stays with its owner
+  const id = (await sha256Hex(b.key!)).slice(0, 12), code = String(1000 + (parseInt(id.slice(0, 8), 16) % 9000));
+  if (b.off) {
+    await db.prepare('DELETE FROM near WHERE id = ?').bind(id).run();
+    return jsonResponse({ ok: true });
+  }
+  if (typeof b.to === 'string' && typeof b.body === 'string') {
+    let to: string | undefined = b.to;
+    if (/^\d{4}$/.test(to)) to = (await db.prepare('SELECT id FROM near WHERE code = ? AND seen > ? ORDER BY seen DESC').bind(to, now - 40).first<{ id: string }>())?.id;
+    if (!to || !/^[0-9a-f]{12}$/.test(to)) return jsonResponse({ ok: false, missing: true });
+    await db.prepare('INSERT INTO mail (dst, src, body, at) VALUES (?, ?, ?, ?)').bind(to, id, b.body, now).run();
+    return jsonResponse({ ok: true });
+  }
+  const got = Math.max(0, Math.floor(Number(b.got) || 0)), home = (await sha256Hex(`near ${homeOf(ip)}`)).slice(0, 16), first: D1PreparedStatement[] = [];
+  if (got) first.push(db.prepare('DELETE FROM mail WHERE dst = ? AND n <= ?').bind(id, got));
+  if (typeof b.show === 'string') first.push(db.prepare('INSERT OR REPLACE INTO near (id, net, code, name, seen) VALUES (?, ?, ?, ?, ?)').bind(id, home, code, sanitizeName(b.show, 18), now));
+  if (Math.random() < 0.05) first.push(db.prepare('DELETE FROM near WHERE seen < ?').bind(now - 60), db.prepare('DELETE FROM mail WHERE at < ?').bind(now - 60));
+  if (first.length) await db.batch(first);
+  // Waits up to 12 seconds for something new, so a device asks five times a minute instead of every second
+  for (let i = 0; i < 20; i++) {
+    const [mail, list] = await db.batch([
+      db.prepare('SELECT n, src, body FROM mail WHERE dst = ? AND n > ? ORDER BY n LIMIT 30').bind(id, got),
+      ...(typeof b.show === 'string' ? [db.prepare('SELECT id, name FROM near WHERE net = ? AND id <> ? AND seen > ? ORDER BY id LIMIT 12').bind(home, id, now - 40)] : []),
+    ]);
+    const others = (list?.results || []) as Array<{ id: string; name: string }>;
+    const changed = Boolean(list) && others.map((x) => x.id + x.name).join() !== (b.has || '');
+    if (mail.results.length || changed || b.code !== code || i === 19) return jsonResponse({ ok: true, code, mail: mail.results, near: changed ? others : undefined });
+    await new Promise((r) => setTimeout(r, 600));
+  }
+  return jsonResponse({ ok: true, code });
+}
+
 interface SyncPayload {
   pid?: string;
   secret?: string;
@@ -381,6 +444,8 @@ export default {
       ctx.waitUntil(cache.put(cacheKey, response.clone()));
       return response;
     }
+
+    if (request.method === 'POST' && path === '/near') return near(request, env);
 
     // 3. Offline-First Sync Endpoint (1 round trip: upsert scores + return fresh snapshot)
     if (request.method === 'POST' && path === '/sync') {

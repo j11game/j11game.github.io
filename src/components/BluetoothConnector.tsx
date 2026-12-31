@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { btManager, P2PStatus } from '../utils/bluetooth';
 import { soundLink, SoundProtocolMode } from '../utils/soundLink';
 import { soundFx } from '../utils/audio';
+import { Nearby } from './Nearby';
 import { buildFlightFile, shareFlightFile } from '../utils/flightFile';
 import {
   Wifi,
@@ -33,7 +34,7 @@ interface BluetoothConnectorProps {
   onConsumeInitialCode?: () => void;
 }
 
-type LinkModeTab = 'qr' | 'code' | 'sound' | 'pc_lan';
+type LinkModeTab = 'near' | 'qr' | 'code' | 'sound' | 'pc_lan';
 type SoundPhase = 'idle' | 'creating' | 'sending_offer' | 'waiting_reply' | 'listening_offer' | 'sending_reply' | 'connecting';
 
 const QrCanvas: React.FC<{ value: string; size?: number }> = ({ value, size = 220 }) => {
@@ -73,7 +74,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
   initialCode,
   onConsumeInitialCode,
 }) => {
-  const [tab, setTab] = useState<LinkModeTab>('qr');
+  const [tab, setTab] = useState<LinkModeTab>(navigator.onLine && !initialCode ? 'near' : 'qr');
   const [more, setMore] = useState(false);
   const [flightFile, setFlightFile] = useState<File | null>(null);
   const [soundMode, setSoundMode] = useState<SoundProtocolMode>('audible');
@@ -564,10 +565,10 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-base font-extrabold leading-tight truncate">
-                {ar ? 'العبوا سوا بدون إنترنت' : 'Play together, no internet'}
+                {ar ? 'العبوا سوا' : 'Play together'}
               </h2>
               <p className="text-[11px] arcade-muted truncate">
-                {ar ? 'الجوالين على نفس الواي فاي أو نقطة الاتصال' : 'Both phones on one Wi-Fi or hotspot'}
+                {ar ? 'نفس الواي فاي، لحد أربعة' : 'Same Wi-Fi, up to four'}
               </p>
             </div>
           </div>
@@ -585,8 +586,13 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
           </button>
         </div>
 
+        {tab === 'near' && <Nearby ar={ar} onDown={() => setTab('qr')} />}
+        {tab === 'near' && !status.connected && (
+          <button type="button" onClick={() => setTab('qr')} className="w-full py-1 text-xs font-bold arcade-muted underline cursor-pointer">{ar ? 'ما في نت؟ من هون' : 'No internet? This way'}</button>
+        )}
+
         {/* Live Status Strip */}
-        <div className="arcade-well rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs">
+        <div className={tab === 'near' && !status.connected ? 'hidden' : "arcade-well rounded-2xl px-3.5 py-2 flex items-center justify-between gap-2 text-xs"}>
           <div className="flex items-center gap-2 min-w-0">
             <span
               className="w-2.5 h-2.5 rounded-full shrink-0"
@@ -620,12 +626,12 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
         </div>
 
         {/* Everyone starts with the camera. The other ways stay one tap away. */}
-        {!status.connected && !scanning && !offerCode && !answerCode && !more && (
+        {!status.connected && !scanning && !offerCode && !answerCode && !more && tab !== 'near' && (
           <button type="button" onClick={() => setMore(true)} className="w-full py-2 text-xs font-bold arcade-muted underline cursor-pointer">
             {ar ? 'طرق ثانية (بدون كاميرا)' : 'Other ways (no camera)'}
           </button>
         )}
-        {!status.connected && !scanning && more && (
+        {!status.connected && !scanning && more && tab !== 'near' && (
           <div className="grid grid-cols-4 gap-1 arcade-well p-1 rounded-2xl text-[11px] font-bold">
             <button
               type="button"
@@ -1098,7 +1104,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
         )}
 
         {/* Quick same-device 2-tab link */}
-        {more && !status.connected && <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between gap-2 text-xs">
+        {more && tab !== 'near' && !status.connected && <div className="arcade-panel rounded-2xl p-3 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 font-bold">
             <Layers className="w-4 h-4 arcade-accent shrink-0" />
             <span>{ar ? 'نفس الجهاز (تبويبان)' : 'Same device (2 tabs)'}</span>
@@ -1115,7 +1121,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
 
         {status.connected && (
           <button type="button" onClick={onClose} className="arcade-btn-primary w-full py-3.5 rounded-2xl text-sm font-black cursor-pointer">
-            {ar ? 'اختاروا لعبة: بتنفتح عند الاثنين' : 'Pick a game: it opens on both phones'}
+            {ar ? 'يلا نلعب' : 'Let’s play'}
           </button>
         )}
 
