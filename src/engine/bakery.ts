@@ -4,14 +4,14 @@ import { seeded } from './seeded';
  * The rules of the cake shop, without any drawing: guests, ovens, cooks and money. One device runs `step`;
  * a linked friend only gets the state and keeps it moving with `glide` until the next one comes.
  */
-export const DAYS = 365, ENTER = 1.1;
+export const DAYS = 365, ENTER = 1.5;
 /** Cakes by number. The last two are baked treats that take no cream. */
 export const ROUND = 0, SQUARE = 1, HEART = 2, FLOWER = 3, KUNAFA = 4, MAAMOUL = 5;
 export const CHERRY = 0, CANDLE = 1, DAISY = 2, STAR = 3, MOON = 4, COUPLE = 5, NUTS = 6;
 export const bare = (shape: number) => shape >= KUNAFA;
 
 /** Places in the shop: the kind times ten, plus the number */
-export const GUEST = 0, OVEN = 1, CREAM = 2, TOP = 3, SHELF = 4, TEA = 5, BIN = 6, CAT = 7;
+export const GUEST = 0, OVEN = 1, CREAM = 2, TOP = 3, SHELF = 4, TEA = 5, BIN = 6, CAT = 7, FLAME = 8;
 export const kindOf = (spot: number) => Math.floor(spot / 10);
 
 export interface Tier { s: number; c: number }
@@ -98,7 +98,7 @@ export const GOODS = [
 ];
 export const priceOf = (i: number, have: number) => Math.round((GOODS[i].cost * 3.2 ** have) / 10) * 10;
 /** Seconds in the oven. The first days bake fast, so that nobody waits while learning. */
-export const bakeTime = (up: number[], day: number) => [6.5, 5.2, 4.2, 3.4, 2.7][up[OVENS]] * Math.min(1, 0.5 + day * 0.07) * (eventOf(day) === DARK ? 1.2 : 1);
+export const bakeTime = (up: number[], day: number) => [6.5, 5.2, 4.2, 3.4, 2.7][up[OVENS]] * Math.min(1, 0.5 + day * 0.07);
 const pace = (up: number[]) => 1 + up[SHOES] * 0.18;
 
 /** Something nice for the shop: one of three to choose after every day won. Even ones calm the guests, odd ones bring tips. */
@@ -175,7 +175,7 @@ export function goalsOf(day: number, duo: boolean): number[] {
   return [0.85, 1.2, 1.6].map((x) => Math.round((all * x * k) / 5) * 5);
 }
 
-export interface Guest { id: number; who: number; order: Cake; other: number; seat: number; t: number; mood: number; out: number; got: Cake | null; gold?: boolean }
+export interface Guest { id: number; who: number; order: Cake; other: number; seat: number; t: number; mood: number; out: number; got: Cake | null; gold?: boolean; /** A cake fell on this one: any cake for free makes it good again */ mad?: boolean; /** Which cook gets the blow when this one leaves angry */ hit?: number }
 export interface Cook { at: number; to: number; k: number; busy: number; hand: Cake | null; cup: boolean; todo: number[] }
 /** Something to hear and see: `k` what, `at` where, `v` how much */
 export interface Note { n: number; k: string; at: number; v: number; who: number }
@@ -199,10 +199,26 @@ export interface Shop {
   looks: number[];
   /** When the cat was petted, how often, and how much went into the bin */
   pet: number; pets: number; bins: number;
+  /** No electricity for so many seconds, which candles burn (bits), when it fails next and how often it did */
+  dark: number; lit: number; fuse: number; fuses: number;
+  /** Somebody in the street got a cake on the head and is on the way in */
+  victim: { at: number; who: number } | null;
+  /** Until then the street is empty */
+  hush: number;
+  /** The last trick of the cat */
+  paw: number;
 }
+/** Chance that is the same for everybody who plays this day */
+const luck = (s: Shop, k: number) => {
+  const v = Math.sin(s.day * 12.9898 + k * 78.233) * 43758.5453;
+  return v - Math.floor(v);
+};
+/** Without electricity the ovens rest until all three candles burn */
+export const blind = (s: Shop) => s.dark > 0 && s.lit < 7;
 export const newShop = (p: Prog, duo = false, phase: Shop['phase'] = 'ready'): Shop => ({
   phase, p, day: p.day, duo, t: 0, money: 0, next: 0, guests: [], ovens: menuOf(p.day).shapes.map(() => Array(1 + p.up[TRAYS]).fill(-1)), shelf: Array(2 + p.up[SHELVES]).fill(null), tea: 1,
   cooks: duo ? [newCook(1), newCook(2)] : [newCook(1)], served: 0, lost: 0, tips: 0, chain: 0, most: 0, got: 0, news: [], count: 0, looks: [0, 1], pet: -99, pets: 0, bins: 0, robot: 0,
+  dark: 0, lit: 0, fuse: p.day < 4 ? 1e9 : eventOf(p.day) === DARK ? 6 : 18 + ((p.day * 7) % 15), fuses: 0, victim: null, hush: 0, paw: -9,
 });
 export const COOKS = 5;
 
@@ -221,11 +237,14 @@ export function glide(s: Shop, dt: number) {
   if (s.phase !== 'play') return;
   const { up } = s.p, calm = (43 - 17 * (1 - Math.exp(-s.day / 60))) * (1 + up[TV] * 0.12 + sum(s.p.decor, 0) * 0.01) * (eventOf(s.day) ? 1.15 : 1);
   s.t += dt;
-  for (const o of s.ovens) for (let i = 0; i < o.length; i++) if (o[i] >= 0) o[i] = Math.min(1, o[i] + dt / bakeTime(up, s.day));
+  const off = blind(s);
+  if (s.dark > 0 && (s.dark -= dt) <= 0) s.dark = s.lit = 0;
+  if (!off) for (const o of s.ovens) for (let i = 0; i < o.length; i++) if (o[i] >= 0) o[i] = Math.min(1, o[i] + dt / bakeTime(up, s.day));
   s.tea = Math.min(1, s.tea + dt / [99, 18, 13, 9, 6][up[KETTLE]]);
   for (const g of s.guests) {
     g.t += dt;
-    if (!g.out && g.t > ENTER) g.mood = Math.max(0, g.mood - dt / (calm * PEOPLE[g.who].calm * (0.72 + 0.28 * g.order.tiers.length)));
+    // After a minute and a half nothing helps any more, or a day could last for ever
+    if (!g.out && g.t > ENTER) g.mood = Math.max(0, g.mood - (dt * (off ? 0.3 : g.mad ? 0.6 : 1) * (1 + Math.max(0, g.t - 90) / 10)) / (calm * PEOPLE[g.who].calm * (0.72 + 0.28 * g.order.tiers.length)));
     // Nobody leaves before the very first cake was served
     if (s.day === 1 && !s.served && !g.out) g.mood = Math.max(0.5, g.mood);
   }
@@ -259,6 +278,13 @@ function act(s: Shop, c: Cook, me: number, spot: number) {
       return note(s, 'tea', spot, 0, me);
     }
     if (!h) return none();
+    if (g.mad) {
+      if (!done(h)) return no(PART);
+      Object.assign(g, { out: 1, t: 0, got: h });
+      c.hand = null;
+      for (const x of s.guests) if (!x.out) x.mood = Math.min(1, x.mood + 0.08);
+      return note(s, 'free', spot, 0, me);
+    }
     if (!same(h, g.order)) {
       if (fits(h, g.order)) return no(PART);
       g.mood = Math.max(0.02, g.mood - 0.07);
@@ -316,17 +342,34 @@ function act(s: Shop, c: Cook, me: number, spot: number) {
     return note(s, 'cup', spot, 0, me);
   }
   if (!h && !c.cup) return no();
-  if (h) s.bins++;
+  let v = -1;
+  if (h) {
+    // The bin kicks the cake out into the street. Often somebody is in its way: 100 a walker, 200 a car
+    const r = luck(s, ++s.bins + 40), who = ANYONE.map((_, i) => ANYONE[(i + s.bins * 5 + s.day) % ANYONE.length]).find((w) => !s.guests.some((g) => g.who === w))!;
+    // Not too many of them, and none after the last guest: the day has to end
+    v = s.day < 2 || r < 0.25 || s.victim || s.t < s.hush || !planOf(s.day, s.duo, s.p.up[SIZE])[s.next] || s.guests.some((g) => g.mad) ? 0 : (r < 0.62 ? 100 : 200) + who;
+    if (v) {
+      s.victim = { at: s.t + 2.8, who };
+      s.hush = s.t + 25;
+    }
+  }
   c.hand = null;
   c.cup = false;
-  note(s, 'bin', spot, 0, me);
+  note(s, 'bin', spot, v, me);
 }
 
 /** One moment of the day. */
 export function step(s: Shop, dt: number) {
   if (s.phase !== 'play') return;
-  const was = s.ovens.map((o) => o.filter((x) => x >= 1).length), plan = planOf(s.day, s.duo, s.p.up[SIZE]);
+  const was = s.ovens.map((o) => o.filter((x) => x >= 1).length), night = s.dark > 0, plan = planOf(s.day, s.duo, s.p.up[SIZE]);
   glide(s, dt);
+  if (night && !s.dark) note(s, 'on', FLAME * 10);
+  if (s.t > s.fuse) {
+    s.dark = 15;
+    s.lit = 0;
+    s.fuse = s.t + (eventOf(s.day) === DARK ? 27 : 50 + luck(s, ++s.fuses) * 25);
+    note(s, 'off', FLAME * 10);
+  }
   s.ovens.forEach((o, i) => o.filter((x) => x >= 1).length > was[i] && note(s, 'ding', OVEN * 10 + i));
   s.cooks.forEach((c, me) => {
     if (c.busy > 0 || c.at !== c.to || !c.todo.length) return;
@@ -358,25 +401,35 @@ export function step(s: Shop, dt: number) {
       note(s, 'flip', g.seat);
     }
     if (g.mood <= 0) {
-      Object.assign(g, { out: 2, t: 0 });
-      s.lost++;
-      s.chain = 0;
-      note(s, 'gone', g.seat);
+      // Nobody leaves without a word: a blow with whatever is at hand
+      const hit = s.lost % s.cooks.length;
+      Object.assign(g, { out: 2, t: 0, hit });
+      s.cooks[hit].busy = Math.max(s.cooks[hit].busy, 1.3);
+      if (!g.mad) {
+        s.lost++;
+        s.chain = 0;
+      }
+      note(s, 'gone', g.seat, g.who);
     }
   }
-  s.guests = s.guests.filter((g) => !g.out || g.t < 2.2);
+  s.guests = s.guests.filter((g) => !g.out || g.t < 3.3);
   // The next one comes in when it is time and a place at the counter is free
-  const p = plan[s.next];
-  if (p && s.t >= p.at) {
-    const n = seatsOf(s), free = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.abs(a - (n - 1.1) / 2) - Math.abs(b - (n - 1.1) / 2)).find((x) => !s.guests.some((g) => g.seat === x && (!g.out || g.t < 0.5)));
-    if (free !== undefined) {
+  const p = plan[s.next], n = seatsOf(s), hurt = s.victim && s.t >= s.victim.at ? s.victim : null;
+  if (hurt || (p && s.t >= p.at)) {
+    const free = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.abs(a - (n - 1.1) / 2) - Math.abs(b - (n - 1.1) / 2)).find((x) => !s.guests.some((g) => g.seat === x && (!g.out || g.t < 0.5)));
+    if (free !== undefined && hurt) {
+      const m = menuOf(s.day);
+      s.guests.push({ id: 500 + s.bins, who: hurt.who, order: { tiers: [{ s: m.shapes.find((x) => !bare(x))!, c: m.creams[0] }], top: -1 }, other: -1, seat: free, t: 0, mood: 1, out: 0, got: null, mad: true });
+      s.victim = null;
+      note(s, 'in', free);
+    } else if (free !== undefined) {
       // Every second one takes what waits finished on a tray, so nothing was made for nothing
-      const old = s.next % 2 && p.who !== BRIDE ? s.shelf.find((x) => x && (last(x).c >= 0 || bare(last(x).s)) && !s.guests.some((g) => !g.out && fits(x, g.order))) : null;
+      const old = s.next % 2 && p.who !== BRIDE ? s.shelf.find((x) => x && done(x) && !s.guests.some((g) => !g.out && fits(x, g.order))) : null;
       s.guests.push({ id: s.next++, who: p.who, gold: p.gold, order: old ? (JSON.parse(JSON.stringify(old)) as Cake) : p.order, other: old ? -1 : p.other, seat: free, t: 0, mood: 1, out: 0, got: null });
       note(s, 'in', free);
     }
   }
-  if (!p && !s.guests.length) close(s);
+  if (!p && !s.guests.length && !s.victim) close(s);
 }
 
 /** The shop closes: stars, coins, and the next day opens. */
@@ -396,26 +449,38 @@ function close(s: Shop) {
   note(s, 'end', 0, s.got);
 }
 
-/** Petting the cat makes everybody a little happier, but not all the time. */
+/** What the cat does when touched: love, a jump on somebody's head (tens: the seat), a run round the block, scratching the cook, a dance */
+export const LOVE = 0, LEAP = 1, RUN = 2, CLAW = 3, DANCE = 4;
+/** Playing with the cat makes everybody a little happier, but not all the time. */
 export function pet(s: Shop, me: number) {
-  if (s.phase !== 'play') return;
-  const glad = s.t - s.pet > 14;
-  if (glad) {
+  if (s.phase !== 'play' || s.t - s.paw < 2.5) return;
+  s.paw = s.t;
+  const here = s.guests.filter((g) => !g.out && g.t > ENTER), k = (s.pets++ * 2 + s.day) % 5, trick = k === LEAP && !here.length ? DANCE : k;
+  if (s.t - s.pet > 14) {
     s.pet = s.t;
-    s.pets++;
-    for (const g of s.guests) if (!g.out) g.mood = Math.min(1, g.mood + 0.1);
+    for (const g of here) g.mood = Math.min(1, g.mood + 0.1);
   }
-  note(s, 'cat', CAT * 10, glad ? 1 : 0, me);
+  if (trick === CLAW) s.cooks[me].busy = Math.max(s.cooks[me].busy, 0.9);
+  note(s, 'cat', CAT * 10, trick + (trick === LEAP ? here[s.pets % here.length].seat * 10 : 0), me);
 }
 
 /** A touch on something: the cook will go there after what was asked before. */
 export function ask(s: Shop, me: number, spot: number) {
   const c = s.cooks[me];
   if (!c || s.phase !== 'play') return;
-  if (spot < 0) c.todo.length = 0;
+  if (kindOf(spot) === FLAME) {
+    // Candles need no walking: one touch and they burn
+    const bit = 1 << spot % 10;
+    if (!s.dark || s.lit & bit) return;
+    s.lit |= bit;
+    note(s, 'light', spot, s.lit, me);
+    if (s.lit === 7) for (const g of s.guests) if (!g.out) g.mood = Math.min(1, g.mood + 0.1);
+  } else if (spot < 0) c.todo.length = 0;
   else if (c.todo.length < 6) c.todo.push(spot);
 }
 
+/** Can it be eaten as it is? */
+const done = (c: Cake) => last(c).c >= 0 || bare(last(c).s);
 /** Is `c` on its way to become `o`? */
 const fits = (c: Cake, o: Cake) => (c.top < 0 || same(c, o)) && c.tiers.length <= o.tiers.length && c.tiers.every((x, i) => x.s === o.tiers[i].s && (x.c < 0 ? i === c.tiers.length - 1 : x.c === o.tiers[i].c));
 
@@ -430,16 +495,17 @@ function missing(s: Shop, list: Guest[]): number {
   return -1;
 }
 
-/** The cook holds a cake that nobody asked for, and there is a free tray for it: which one? */
+/** The cook holds a cake that nobody asked for: who takes it for free, or which tray has room? */
 export function stray(s: Shop, me = 0): number {
-  const h = s.cooks[me].hand, room = s.shelf.indexOf(null);
-  return h && room >= 0 && !s.guests.some((g) => !g.out && fits(h, g.order)) ? SHELF * 10 + room : -1;
+  const h = s.cooks[me].hand, room = s.shelf.indexOf(null), sad = h && done(h) && s.guests.find((g) => g.mad && !g.out && g.t > ENTER);
+  return !h || s.guests.some((g) => !g.out && fits(h, g.order)) ? -1 : sad ? sad.seat : room >= 0 ? SHELF * 10 + room : -1;
 }
 
 /** The next sensible thing to do: the hand of the demo, the arrow of the first days, and the player of the tests. */
 export function advise(s: Shop, me = 0): number {
   const c = s.cooks[me], m = menuOf(s.day), h = c.hand, up = s.p.up, wait = s.guests.filter((g) => !g.out && g.t > ENTER * 0.5).sort((a, b) => a.mood * PEOPLE[a.who].calm - b.mood * PEOPLE[b.who].calm);
   const busy = s.cooks.filter((x) => x !== c), oven = (shape: number) => OVEN * 10 + m.shapes.indexOf(shape), ready = (shape: number) => s.ovens[m.shapes.indexOf(shape)]?.some((x) => x >= 1);
+  if (blind(s)) return FLAME * 10 + [0, 1, 2].find((i) => !((s.lit >> i) & 1))!;
   const free = (shape: number) => s.ovens[m.shapes.indexOf(shape)]?.some((x) => x < 0);
   /** What a cake still needs for this guest; -1: it has to wait for the oven */
   const then = (cake: Cake, g: Guest): number => {
@@ -457,6 +523,7 @@ export function advise(s: Shop, me = 0): number {
   if (h) {
     const g = mine.find((x) => fits(h, x.order)) || wait.find((x) => fits(h, x.order)), room = s.shelf.indexOf(null);
     if (g) return then(h, g);
+    if (stray(s, me) >= 0 && stray(s, me) < 10) return stray(s, me);
     return room >= 0 && (h.top < 0 || s.shelf.filter((x) => !x).length > 1) ? SHELF * 10 + room : BIN * 10;
   }
   if (up[KETTLE] && s.tea >= 1 && wait[0]?.mood < 0.35) return TEA * 10;
