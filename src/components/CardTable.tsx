@@ -3,7 +3,7 @@ import { CardFace, type RenderableCard } from './CardRenderer';
 import { useCards, type Deck } from './decks';
 
 /** Where a card lies. One unit is the width of a card; its height is 1.36. */
-export interface Laid { card: RenderableCard; x: number; y: number; z: number; tilt?: number; delay?: number; can?: boolean; glow?: boolean; dim?: boolean; /** Travel time in ms */ slow?: number; /** The mark is still this many cards away: a thin frame around the whole row and a hollow mark */ near?: number; /** Smaller than the others; x and y stay its corner */ k?: number; /** A small note on the card, and a big one */ tag?: string; mark?: string }
+export interface Laid { card: RenderableCard; x: number; y: number; z: number; tilt?: number; delay?: number; can?: boolean; glow?: boolean; dim?: boolean; /** Travel time in ms */ slow?: number; /** The mark is still this many cards away: only a thin frame around the whole row, no number */ near?: number; /** Smaller than the others; x and y stay its corner */ k?: number; /** A small note on the card, and a big one */ tag?: string; mark?: string }
 /** A place for cards: an empty frame, and a target for a card that is dragged (`tall`: anywhere below it too). */
 export interface Spot { id: string; x: number; y: number; tall?: boolean; hidden?: boolean; label?: React.ReactNode }
 
@@ -56,7 +56,7 @@ const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, dim, sl
           <div className="card-back-pattern" />
         </div>
         {tag && <b className="pc-tag font-num">{tag}</b>}
-        {mark && <b className={`pc-tag pc-mark font-num ${near ? 'pc-soon' : ''}`} data-mark={mark}>{mark}</b>}
+        {mark && !near && <b className="pc-tag pc-mark font-num" data-mark={mark}>{mark}</b>}
         {near && <i className="pc-near" data-near={near} data-for={mark} style={{ '--near': near } as React.CSSProperties} />}
       </div>
     </div>
