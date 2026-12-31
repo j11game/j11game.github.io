@@ -50,8 +50,9 @@ function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c
     // Too many even when small: the rows move closer together
     const pitch = line ? Math.min(k * 1.42, (h - k * 1.36) / line) : 0;
     melds.forEach((m, i) => m.cards.forEach((c, n) => {
-      const last = n === m.cards.length - 1;
-      add(c, { x: x + at[i][0] + n * STEP * k, y: y + at[i][1] * pitch, z: 60 + at[i][1] * 20 + n, k, can: fit.includes(i), glow: fit.includes(i), tag: m.suit >= 0 && standsIn(m, n) ? PLACES[m.at + n] : undefined, mark: last && isMork(m) ? String(worth(m)) : undefined });
+      // Five or six cards that can still become a mork of 20 or 10 show it on the last card
+      const last = n === m.cards.length - 1, near = 7 - m.cards.length, soon = near === 1 || near === 2 ? [20, 10][standIns(m)] : 0;
+      add(c, { x: x + at[i][0] + n * STEP * k, y: y + at[i][1] * pitch, z: 60 + at[i][1] * 20 + n, k, can: fit.includes(i), glow: fit.includes(i), tag: m.suit >= 0 && standsIn(m, n) ? PLACES[m.at + n] : undefined, mark: last && (isMork(m) || soon) ? String(soon || worth(m)) : undefined, near: last && soon ? near : undefined });
     }));
     return;
   }
