@@ -115,7 +115,7 @@ export const GAME_MAX_SCORE: readonly number[] = [
   1000,    // tripeaks
   300,     // tarneeb
   300,     // trix
-  1500,    // cake_shop
+  3000,    // cake_shop
 ];
 
 export function gameIdToIndex(gameId: string): number {

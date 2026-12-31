@@ -5,6 +5,8 @@
  */
 export type Vec3 = [number, number, number];
 export const BOX = 0, BALL = 1, CONE = 2, TUBE = 3, /** a square tile with a round hole */ TILE = 4;
+/** A ball for small things, a third of the work */
+const BEAD = 5;
 
 export interface Look {
   /** Sky at the top, at the horizon (also the fog) and the light bounced from the ground. */
@@ -118,10 +120,10 @@ function solid(kind: number): Float32Array {
       quad(at(i, false, -1, []), at(i, false, 1, []), at(i + 1, false, 1, []), at(i + 1, false, -1, []));
     }
   } else {
-    const M = 24, rows = kind === BALL ? 12 : 1;
+    const round = kind === BALL || kind === BEAD, M = kind === BEAD ? 12 : 24, rows = round ? M / 2 : 1;
     const pt = (i: number, j: number) => {
       const a = (i / M) * Math.PI * 2, t = j / rows;
-      if (kind === BALL) {
+      if (round) {
         const y = -Math.cos(t * Math.PI), r = Math.sin(t * Math.PI);
         const n = [Math.cos(a) * r, y, Math.sin(a) * r];
         return [...n.map((x) => x / 2), ...n];
@@ -131,7 +133,7 @@ function solid(kind: number): Float32Array {
     };
     for (let i = 0; i < M; i++) {
       for (let j = 0; j < rows; j++) quad(pt(i, j), pt(i, j + 1), pt(i + 1, j + 1), pt(i + 1, j));
-      if (kind !== BALL) for (const s of kind === CONE ? [-1] : [-1, 1]) {
+      if (!round) for (const s of kind === CONE ? [-1] : [-1, 1]) {
         const rim = (k: number) => [...pt(k, s < 0 ? 0 : 1).slice(0, 3), 0, s, 0];
         const mid = [0, s / 2, 0, 0, s, 0];
         if (s < 0) v.push(...mid, ...rim(i), ...rim(i + 1));
@@ -166,7 +168,9 @@ export class Stage {
   private inst: WebGLBuffer;
   private landVao: WebGLVertexArrayObject;
   private glowVao: WebGLVertexArrayObject;
-  private lists: number[][] = [[], [], [], [], []];
+  private lists: number[][] = [[], [], [], [], [], []];
+  /** Balls smaller than this are made of fewer triangles */
+  fine = 0;
   private map: WebGLTexture;
   private mapFbo: WebGLFramebuffer;
   private late: { fbo: WebGLFramebuffer; out: WebGLFramebuffer; pic: WebGLTexture; parts: WebGLRenderbuffer[]; w: number; h: number } | null = null;
@@ -208,7 +212,7 @@ export class Stage {
     gl.drawBuffers([gl.NONE]);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.activeTexture(gl.TEXTURE0);
-    for (const k of [BOX, BALL, CONE, TUBE, TILE]) {
+    for (const k of [BOX, BALL, CONE, TUBE, TILE, BEAD]) {
       const data = solid(k), vao = gl.createVertexArray()!;
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
@@ -386,6 +390,7 @@ export class Stage {
       const p = [0, 1, 2].map((r) => b[r * 3] * x + b[r * 3 + 1] * y + b[r * 3 + 2] * z + b[9 + r]);
       [x, y, z] = p;
     }
+    if (mesh === BALL && Math.max(sx, sy, sz) < this.fine) mesh = BEAD;
     this.lists[mesh].push(m[0] * sx, m[1] * sy, m[2] * sz, x, m[3] * sx, m[4] * sy, m[5] * sz, y, m[6] * sx, m[7] * sy, m[8] * sz, z, c[0], c[1], c[2], glow);
   }
 

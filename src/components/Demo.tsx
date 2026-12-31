@@ -230,6 +230,7 @@ const SCRIPTS: Record<ArcadeGameId, Script> = {
         if (lines[i]) await h.say(lines[i][0], lines[i][1]);
         await h.tap(SCENE, 0, at[0], at[1]);
         await h.wait(350);
+        if (!i) await h.say('استنى الدائرة تصير خضرا ⏳', 'Wait until the ring turns green ⏳');
       }
       await h.wait(900);
     },
