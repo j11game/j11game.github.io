@@ -4,7 +4,7 @@ import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { loadGameState, recordMatch, saveGameState, sandbox, type MatchLevel } from '../utils/storage';
 import { useResult } from '../hooks/useResult';
-import { useTable } from '../hooks/useTable';
+import { chair, useTable } from '../hooks/useTable';
 import { cardNo, cleanRules, face, type Play, type Rule, type Rules } from '../games/tricks';
 import { CardTable, type Laid } from './CardTable';
 import { DeckPicker } from './DeckPicker';
@@ -40,14 +40,14 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   const fresh = () => g.fresh(mineRules());
   const [state, setState] = useState<S>(() => load() || fresh());
   const [sheet, setSheet] = useState<'new' | 'rules' | null>(() => (load() ? null : 'new'));
-  const { linked, host, seat, ask } = useTable<S>(g.id, state, setState, fresh, () => load() || fresh(), (type, payload, from) => {
+  const { linked, host, seat, here, names, ask } = useTable<S>(g.id, state, setState, fresh, () => load() || fresh(), (type, payload, from) => {
     if (type === 'NEW') setState(g.fresh(payload || state.rules));
     else if (type === 'RULES') setState((s) => ({ ...s, rules: cleanRules(g.all, g.base, { ...s.rules, level: payload?.level }) }));
     else if (type === 'NEXT') setState((s) => (g.waiting(s).length ? s : g.auto(s)?.[1](s) || s));
-    else setState((s) => g.act(s, from * s.rules.seats, type, payload));
+    else setState((s) => g.act(s, chair(from, s.rules.seats), type, payload));
   });
-  const { rules } = state, mine = seat * rules.seats, over = g.winners(state);
-  const human = (i: number) => i === 0 || (linked && i === rules.seats);
+  const { rules } = state, mine = chair(seat, rules.seats), over = g.winners(state);
+  const person = (i: number) => here.find((p) => chair(p, rules.seats) === i) ?? -1, human = (i: number) => person(i) >= 0;
   const friends = g.partners(rules), together = friends && rules.seats === 2;
 
   // The host's phone keeps the time and plays for whoever is not a person
@@ -62,7 +62,7 @@ export function useFour<S extends Table>(g: FourGame<S>) {
       setState(g.think(state, who!, Math.max(rules.level, mate ? 1 : 0)));
     }, auto ? auto[0] : 600);
     return () => window.clearTimeout(t);
-  }, [state, host, linked, sheet]);
+  }, [state, host, linked, sheet, here]);
   useEffect(() => {
     if (!linked) saveGameState(g.id, state);
   }, [state, linked]);
@@ -99,14 +99,14 @@ export function useFour<S extends Table>(g: FourGame<S>) {
     setSheet(null);
     ask(again ? 'NEW' : 'RULES', r);
   };
-  return { g, state, ask, linked, mine, human, over, won, sheet, setSheet, start, dealt: spread === deal.current, gone: gone.current.to, partners: friends };
+  return { g, state, ask, linked, mine, human, called: (i: number) => names[person(i)], over, won, sheet, setSheet, start, dealt: spread === deal.current, gone: gone.current.to, partners: friends };
 }
 export type Four<S extends Table> = ReturnType<typeof useFour<S>>;
 
 const BOTS = [['إنت', 'أبو خليل', 'أم سمير', 'أبو العبد'], ['You', 'Abu Khalil', 'Um Samir', 'Abu Abed']];
 /** Everyone sees themselves at the bottom; the next player sits at the right. */
 export const placeOf = (i: number, mine: number) => (i - mine + 4) % 4;
-export const nameOf = (f: Four<any>, i: number, ar: boolean) => (f.human(i) && i !== f.mine ? (ar ? 'صاحبك' : 'Friend') : BOTS[ar ? 0 : 1][placeOf(i, f.mine)]);
+export const nameOf = (f: Four<any>, i: number, ar: boolean) => (f.human(i) && i !== f.mine ? f.called(i) || (ar ? 'صاحبك' : 'Friend') : BOTS[ar ? 0 : 1][placeOf(i, f.mine)]);
 const SPOTS: React.CSSProperties[] = [
   { left: 'max(6px, calc(50% - var(--u) * 5.7))', bottom: 'calc(var(--u) * 2.2 + 10px)' },
   { right: 4, top: '22%' },
