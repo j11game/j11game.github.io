@@ -20,6 +20,8 @@ export interface FourGame<S> {
   /** What happens by itself after a while */
   auto: (s: S) => [ms: number, then: (s: S) => S] | null;
   think: (s: S, seat: number, level: number) => S;
+  /** How much longer than usual the table can be looked at before this step of the computer */
+  pause?: (s: S, next: S) => number;
   act: (s: S, seat: number, type: string, payload: any) => S;
   winners: (s: S) => number[] | null;
   partners: (r: Rules) => boolean;
@@ -57,11 +59,13 @@ export function useFour<S extends Table>(g: FourGame<S>) {
     if (!host || over || (sheet && !linked)) return;
     const auto = g.auto(state), who = g.waiting(state).find((i) => !human(i));
     if (!auto && who === undefined) return;
-    const t = window.setTimeout(() => {
+    let t = window.setTimeout(() => {
       if (auto) return setState(auto[1]);
       // Your own partner is never the weakest player at the table
       const mate = friends && human((who! + 2) % 4);
-      setState(g.think(state, who!, Math.max(rules.level, mate ? 1 : 0)));
+      const next = g.think(state, who!, Math.max(rules.level, mate ? 1 : 0));
+      if (!g.pause) return setState(next);
+      t = window.setTimeout(() => setState(next), g.pause(state, next));
     }, auto ? auto[0] : 600);
     return () => window.clearTimeout(t);
   }, [state, host, linked, sheet, here]);

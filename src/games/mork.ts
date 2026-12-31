@@ -33,7 +33,7 @@ export interface Mork extends Play {
 }
 export const MORK_RULES: Rule[] = [
   LEVEL, SEATS,
-  yesNo('swap', 'الجوكر أو الـ 2 النازل بيتبدّل بورقته؟', 'The real card may replace a stand-in?'),
+  yesNo('swap', 'الجوكر أو الـ 2 النازل بيتبدّل وبيتحرك؟', 'A stand-in may be replaced and moved?'),
   { key: 'first', ar: 'الفتوح على', en: 'Open with a mork of', pick: [[10, '10 أو 20', '10 or 20'], [20, '20 بس', 'Only 20']] },
 ];
 export const MORK_BASE: Rules = { level: 0, seats: 2, swap: 1, first: 10 };
@@ -121,8 +121,20 @@ function join(m: Meld, c: number, swap: boolean): Meld[] {
   });
   return out.filter(legal);
 }
-/** Every way to add all these cards to a meld, in whatever order it works. */
+/** The run with the stand-in of one end put at the other. Never onto the ace, where it would be stuck. */
+export function moved(m: Meld): Meld[] {
+  const last = m.cards.length - 1, out: Meld[] = [];
+  if (m.suit < 0) return out;
+  if (standsIn(m, 0)) out.push({ ...m, at: m.at + 1, cards: [...m.cards.slice(1), m.cards[0]] });
+  if (standsIn(m, last) && m.at + last < 13) out.push({ ...m, at: m.at - 1, cards: [m.cards[last], ...m.cards.slice(0, last)] });
+  return out.filter((x) => legal(x) && !aceLost(x));
+}
+/** Every way to add all these cards to a meld, in whatever order it works. A stand-in moves to the other end when that is needed or better. */
 export function adds(m: Meld, cards: number[], swap = true): Meld[] {
+  const here = joined(m, cards, swap), there = swap ? moved(m).flatMap((x) => joined(x, cards, swap)) : [];
+  return there.length && (!here.length || Math.min(...there.map(standIns)) < standIns(here[0])) ? ranked(there) : here;
+}
+function joined(m: Meld, cards: number[], swap: boolean): Meld[] {
   if (m.suit < 0) {
     const all = together([...m.cards, ...cards]);
     return cards.length && all && all.at === m.at ? [all] : [];
@@ -187,6 +199,11 @@ export function add(s: Mork, seat: number, i: number, cards: unknown, pick = 0):
   if (!mine(s, seat) || !old || !held(s, seat, cards)) return s;
   const m = adds(old, cards, swaps(s))[pick];
   return m ? place(s, seat, cards, s.melds[seat % 2].map((x, k) => (k === i ? m : x))) : s;
+}
+/** The stand-in at one end of a run goes to the other end */
+export function shift(s: Mork, seat: number, i: number): Mork {
+  const t = seat % 2, to = mine(s, seat) && swaps(s) && s.melds[t][i] && moved(s.melds[t][i])[0];
+  return to ? { ...s, melds: s.melds.map((m, k) => (k === t ? m.map((x, n) => (n === i ? to : x)) : m)) } : s;
 }
 export function toss(s: Mork, seat: number, c: number): Mork {
   if (!mine(s, seat) || !s.hands[seat].includes(c) || c === s.ban) return s;
