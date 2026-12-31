@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] } });
 const M = await vite.ssrLoadModule('/src/games/mork.ts');
-const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think } = M;
+const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think, hopeful, redeal } = M;
 
 // 'S5' five of spades, "S5'" the one of the second pack, J and J' the jokers
 const id = (n) => (n[0] === 'J' && n.length < 3 && !/\d|K|Q|A/.test(n.slice(1)) ? 104 + (n[1] ? 1 : 0) : 'SHCD'.indexOf(n[0]) * 13 + ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].indexOf(n.slice(1).replace("'", '')) + (n.endsWith("'") ? 52 : 0));
@@ -55,22 +55,54 @@ s = take(base({ phase: 'draw', hands: hand('C5 C6'), floor: c('H4') }), 0);
 assert.equal(toss(s, 0, id('H4')), s);
 assert.notEqual(toss(s, 0, id('C5')), s);
 
+// The house rules
+const taken = base({ melds: [[run(4, 'S5 J S7')], []], hands: [c('S6 H4 D9'), [1], [2], [3]] });
+assert.notEqual(add(taken, 0, 0, c('S6')), taken);
+const fixed = { ...taken, rules: { ...taken.rules, swap: 0 } };
+assert.equal(add(fixed, 0, 0, c('S6')), fixed, 'the joker stays where it lies');
+for (const [first, meld, may] of [[10, dirty, true], [20, dirty, false], [20, clean, true]]) assert.equal(mayOpen(base({ rules: { ...M.MORK_BASE, first }, melds: [[meld], []] }), 0), may);
+
 // Counting
 const set = layouts(c('HA SA DA'))[0];
 s = count(base({ open: [1, 1], hands: [c('S3'), c('DK'), [], c('J')], melds: [[clean, set], [dirty]] }), 0);
 assert.deepEqual(s.parts, [[20, 1.5 + 4 + 4.5, -0.5, 0], [10, 1.5 + 3 + 1.5, -2.5, 0]]);
 assert.deepEqual(s.gain, [30, 14], 'halves go up');
 assert.deepEqual(count(base({ open: [1, 0], melds: [[clean, clean], [clean]] }), 0).gain, [80, 0], 'the slam');
-assert.equal(count(base({ open: [0, 0], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);
+assert.equal(count(base({ round: 2, open: [0, 0], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);
+const none = count(base({ round: 1, dealer: 2, open: [0, 0], melds: [[clean], []] }), -1);
+assert.deepEqual([none.scores, redeal(none), nextMork(none).round, nextMork(none).dealer], [none.scores.map(() => 0), true, 1, 2], 'nobody opened in the first deal: dealt again');
+assert.equal(nextMork({ ...none, open: [1, 0] }).round, 2);
 assert.equal(count(base({ scores: [201, 201], open: [1, 1], hands: [[], [], [], []] }), -1).winner, null, 'a draw goes on');
 assert.equal(count(base({ scores: [195, 203], open: [1, 1], hands: [[], [], [], []], melds: [[clean], []] }), -1).winner, 0, 'the higher one wins');
+
+// How the computer thinks
+const six = run(4, 'S5 S6 S7 S8 S9 S10'), early = { turn: 0, open: [0, 0], stock: Array(24).fill(0), floor: [], ban: -1 };
+const wait = base({ ...early, melds: [[six], []], hands: [c('J HA H9 D9 C9 H3 DK CJ C5 D7'), [1], [2], [3]] });
+assert(hopeful(wait, six), 'the four and the jack may still come');
+for (const level of [0, 1, 2]) for (let i = 0; i < 30; i++) {
+  const next = think(wait, 0, level);
+  assert.equal(next.phase, 'draw', 'no joker on a clean run, and no three nines at the start');
+  assert(!M.wild(next.floor[0]));
+}
+const gone = [layouts(c("S2 S3 S4"))[0], layouts(c("S3' S4' S5'"))[0], layouts(c("SJ SQ SK"))[0], layouts(c("SJ' SQ' SK'"))[0]];
+const lost = { ...wait, melds: [[six], gone] };
+assert(!hopeful(lost, six), 'both fours and both jacks lie there');
+assert.equal(worth(think(lost, 0, 2).melds[0][0]), 10, 'then ten is better than nothing');
+assert.equal(think({ ...wait, hands: [c('HK DK CK H7 D5 C9 S3 H9 D7 C4'), [1], [2], [3]] }, 0, 2).melds[0].length, 2, 'three kings may lie down');
+const two = think({ ...lost, melds: [[six], gone], hands: [c('J D2 S2 H9 C5 DK'), [1], [2], [3]] }, 0, 2);
+assert(two.melds[0][0].cards.includes(id('S2')), 'of all stand-ins the two of the same suit');
+const front = adds(run(3, 'S4 S5 S6 S7 S8 S9'), c('S2'))[0];
+assert.deepEqual([front.at, worth(front), worth(adds(front, c('S3'))[0])], [2, 10, 20], 'in front, where it goes home when the three comes');
+const pick = { ...wait, phase: 'draw', floor: c('SJ H4 D8 CQ') };
+assert.equal(think(pick, 0, 0).floor.length, 0, 'it picks up what the team needs');
+assert.equal(think({ ...pick, open: [0, 1], hands: [pick.hands[0], [1], [2], [3]] }, 0, 0).floor.length, 4, 'but not when the others are about to end');
 
 // Whole games of the computer: nothing gets lost, nobody gets stuck
 const N = Number(process.argv[2] || 60), sum = { deals: 0, turns: 0, out: 0, slam: 0, open: 0, gain: 0, take: 0, morks: 0 }, wins = [0, 0], times = [];
 const levels = (process.argv[3] || '1,0').split(',').map(Number);
 const all = (g) => [...g.stock, ...g.packs.flat(), ...g.floor, ...g.hands.flat(), ...g.melds.flat().flatMap((x) => x.cards)];
 for (let i = 0; i < N; i++) {
-  let g = newMork();
+  let g = newMork({ ...M.MORK_BASE, swap: i % 2, first: i % 4 < 2 ? 10 : 20 });
   for (let k = 0; g.winner === null; k++) {
     assert(k < 60000, 'a game must end');
     if (g.phase === 'sum') { g = nextMork(g); continue; }

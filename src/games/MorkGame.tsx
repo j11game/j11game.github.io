@@ -7,7 +7,7 @@ import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { add, adds, draw, GOAL, isDealt, isMork, JOKER, lay, layouts, MORK_BASE, MORK_RULES, newMork, nextMork, spot, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { add, adds, draw, GOAL, isDealt, isMork, JOKER, lay, layouts, MORK_BASE, MORK_RULES, newMork, nextMork, redeal, spot, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
 import { NAMES, SIGN } from './tricks';
 
 const GAME: FourGame<Mork> = {
@@ -66,7 +66,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const [picked, setPicked] = useState<number[]>([]), [byRank, setByRank] = useState(false), [ways, setWays] = useState<{ list: Meld[]; i?: number } | null>(null);
   const [note, setNote] = useState('');
   const sel = picked.filter((c) => hand.includes(c)), my = s.turn === mine && dealt, drawing = my && s.phase === 'draw', playing = my && s.phase === 'play';
-  const fit = playing && sel.length ? s.melds[us].flatMap((m, i) => (adds(m, sel).length ? [i] : [])) : [], can = playing ? layouts(sel) : [];
+  const adding = (i: number) => adds(s.melds[us][i], sel, s.rules.swap !== 0), fit = playing && sel.length ? s.melds[us].flatMap((_, i) => (adding(i).length ? [i] : [])) : [], can = playing ? layouts(sel) : [];
   const tell = (a: string, e: string) => setNote(ar ? a : e);
 
   useEffect(() => {
@@ -97,6 +97,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       soundFx.playBeep(180, 0.09, 'triangle');
       if (type === 'TOSS' && payload === s.ban) tell('هي نفسها اللي لمّيتها، زت غيرها', 'You just took this one. Throw another');
       else if (s.open[us]) tell('لتخلّصوا ورقكم لازم مروك بـ 40، ووحدة منهن نضيفة (20)', 'To finish you need morks for 40, one of them clean (20)');
+      else if (s.rules.first === 20) tell('حسب الشروط، الفتوح لازم مرك نضيف بـ 20', 'By your rules you open with a clean mork of 20');
       else tell('لتفضّي إيدك لازم مرك بـ 10 أو 20', 'To empty your hand you need a mork of 10 or 20');
       return false;
     }
@@ -115,7 +116,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     if (!playing) return;
     if (s.floor.includes(c)) return sel.length === 1 ? go('TOSS', sel[0]) : false;
     const i = s.melds[us].findIndex((m) => m.cards.includes(c));
-    if (i >= 0) return fit.includes(i) ? put(adds(s.melds[us][i], sel), i) : false;
+    if (i >= 0) return fit.includes(i) ? put(adding(i), i) : false;
   };
   const tip = () => {
     const next = think(s, mine, 2);
@@ -179,7 +180,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           {drawing && <button type="button" data-draw onClick={() => ask('DRAW')} className={`arcade-btn-primary ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>}
           {drawing && <button type="button" data-take onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}><Layers className="w-4 h-4" />{ar ? 'لمّ الأرض' : 'Take all'} {s.floor.length}</button>}
           {playing && can.length > 0 && <button type="button" data-lay onClick={() => put(can)} className={`arcade-btn-primary ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>}
-          {playing && fit.length > 0 && <button type="button" data-add onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adds(s.melds[us][fit[0]], sel), fit[0]))} className={`arcade-btn-primary ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>}
+          {playing && fit.length > 0 && <button type="button" data-add onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`arcade-btn-primary ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>}
           {/* Throwing a card is what ends a turn, so this button is always there and always answers */}
           {playing && <button type="button" data-toss onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${sel.length === 1 && !fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}><ArrowDownToLine className="w-4 h-4" />{sel.length === 1 ? (ar ? 'زتها وخلّص دورك' : 'Throw, end turn') : sel.length ? (ar ? 'زت' : 'Throw') : ar ? 'زت ورقة لتخلّص' : 'Throw one to end'}</button>}
           {my && <button type="button" data-tip aria-label={ar ? 'دلّني' : 'Hint'} onClick={tip} className={`arcade-btn ${btn} !px-2`}><Lightbulb className="w-4 h-4 text-amber-400" /></button>}
@@ -194,8 +195,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         {s.phase === 'sum' && s.winner === null && (
           <Board f={f} ar={ar} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
             <>
-              <div className="mb-1.5">{s.slam ? (ar ? '💥 خبطة! 80 مقابل 0' : '💥 Slam! 80 to 0') : s.stock.length ? (ar ? 'خلصوا الورق!' : 'Out of cards!') : ar ? 'خلص ورق السحب' : 'The stock is empty'}</div>
-              {!s.slam && names.map((n, k) => (
+              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح بأول دور، بينخلط الورق من جديد 🔀' : 'Nobody opened in the first deal: the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 مقابل 0' : '💥 Slam! 80 to 0') : s.stock.length ? (ar ? 'خلصوا الورق!' : 'Out of cards!') : ar ? 'خلص ورق السحب' : 'The stock is empty'}</div>
+              {!s.slam && !redeal(s) && names.map((n, k) => (
                 <div key={n} className="grid grid-cols-3 text-xs font-num" dir={ar ? 'rtl' : 'ltr'}><span className="text-start opacity-75">{n}</span>{[us, 1 - us].map((t, i) => <span key={t} dir="ltr" style={{ color: TEAM[i] }}>{s.parts[t][k]}</span>)}</div>
               ))}
             </>
