@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowDownToLine, Layers, Lightbulb, SortAsc } from 'lucide-react';
+import { Lightbulb, SortAsc } from 'lucide-react';
 import type { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { Board, FourTable, Middle, nameOf, placeOf, TEAM, useFour, type FourGame } from '../components/Four';
@@ -205,7 +205,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     </div>
   );
   const names = ar ? ['المروك', 'ورق منزّل', 'باقي بالإيد', 'ما أخد مركه'] : ['Morks', 'Cards laid', 'Cards held', 'No pack taken'];
-  const btn = 'px-3 h-9 rounded-xl font-extrabold text-sm flex items-center gap-1.5 disabled:opacity-40 shadow-lg', end = `${teams[0]} ${s.scores[us]} : ${s.scores[1 - us]} ${teams[1]}`;
+  const btn = 'min-w-0 px-0 h-10 rounded-xl font-extrabold text-[13px] sm:text-base whitespace-nowrap flex items-center justify-center disabled:opacity-40 shadow-lg', end = `${teams[0]} ${s.scores[us]} : ${s.scores[1 - us]} ${teams[1]}`;
   return (
     <>
       <FourTable
@@ -218,15 +218,16 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
             {teams[1 - i]} · {ar ? 'مروك' : 'Morks'} <span className="font-num">{total[t]}</span> · {s.open[t] ? (ar ? (i ? 'فتحنا ✓' : 'فتحوا ✓') : 'Opened ✓') : '📦'}
           </div>
         ))}
-        <div className="absolute inset-x-1 z-[700] flex items-center justify-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
-          {!(drawing && ready) && <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn} !px-2`}><SortAsc className="w-4 h-4" />{byRank ? '7 7' : '♠'}</button>}
-          {drawing && <button type="button" data-draw onClick={() => ask('DRAW')} className={`${ready ? 'arcade-btn' : 'arcade-btn-primary'} ${btn}`}>{s.stock.length ? (ar ? 'اسحب' : 'Draw') : ar ? 'مرّر' : 'Pass'}</button>}
-          {drawing && <button type="button" data-take aria-label={ar ? 'لمّ الأرض' : 'Take all'} onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}><Layers className="w-4 h-4" />{ready ? '' : ar ? 'لمّ الأرض' : 'Take all'} {s.floor.length}</button>}
-          {my && can.length > 0 && <button type="button" data-lay onClick={() => put(can)} className={`arcade-btn-primary ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>}
-          {my && fit.length > 0 && <button type="button" data-add onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`arcade-btn-primary ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>}
-          {/* Throwing a card is what ends a turn, so this button is always there and always answers */}
-          {playing && <button type="button" data-toss onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${sel.length === 1 && !fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}><ArrowDownToLine className="w-4 h-4" />{sel.length === 1 ? (ar ? 'زتها وخلّص دورك' : 'Throw, end turn') : sel.length ? (ar ? 'زت' : 'Throw') : ar ? 'زت ورقة لتخلّص' : 'Throw one to end'}</button>}
-          {my && <button type="button" data-tip aria-label={ar ? 'دلّني' : 'Hint'} onClick={tip} className={`arcade-btn ${btn} !px-2`}><Lightbulb className="w-4 h-4 text-amber-400" /></button>}
+        {/* Every button keeps its place and goes dark while it cannot be used: a hand learns where it is. The lamp stands between adding and throwing. */}
+        <div data-bar className="absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid grid-cols-[.6fr_repeat(4,1fr)_.6fr_1fr] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
+          <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn}`}>{byRank ? '7 7' : <SortAsc className="w-4 h-4" />}</button>
+          <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${drawing && !ready ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{s.stock.length ? (ar ? 'اسحب' : 'Draw') : ar ? 'مرّر' : 'Pass'}</button>
+          <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
+          <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`${can.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>
+          <button type="button" data-add disabled={!fit.length} onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`${fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>
+          <button type="button" data-tip disabled={!my} aria-label={ar ? 'دلّني' : 'Hint'} onClick={tip} className={`arcade-btn ${btn}`}><Lightbulb className="w-4 h-4 text-amber-400" /></button>
+          {/* Throwing a card is what ends a turn, so this one always answers */}
+          <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${playing && sel.length === 1 && !fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
         </div>
         {note && s.phase !== 'sum' && <div data-note className="absolute left-1/2 top-[38%] -translate-x-1/2 z-[1150] w-max max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm sm:text-base font-extrabold text-white pointer-events-none shadow-2xl" style={{ background: '#10141fee', border: '1.5px solid #ffd76a', animation: 'victory-pop 260ms both' }}>{note}</div>}
         {grab && (
