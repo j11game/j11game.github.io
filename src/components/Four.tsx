@@ -109,7 +109,7 @@ export function useFour<S extends Table>(g: FourGame<S>) {
 }
 export type Four<S extends Table> = ReturnType<typeof useFour<S>>;
 
-const BOTS = [['إنت', 'أبو خليل', 'أم سمير', 'أبو العبد'], ['You', 'Abu Khalil', 'Um Samir', 'Abu Abed']];
+const BOTS = [['إنت', 'أبو خليل', 'أبو عرب', 'أبو العبد'], ['You', 'Abu Khalil', 'Abu Arab', 'Abu Abed']];
 /** Everyone sees themselves at the bottom; the next player sits at the right. */
 export const placeOf = (i: number, mine: number) => (i - mine + 4) % 4;
 export const nameOf = (f: Four<any>, i: number, ar: boolean) => (f.human(i) && i !== f.mine ? f.called(i) || (ar ? 'صاحبك' : 'Friend') : BOTS[ar ? 0 : 1][placeOf(i, f.mine)]);
