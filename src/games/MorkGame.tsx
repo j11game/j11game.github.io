@@ -1,0 +1,207 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowDownToLine, Layers, Lightbulb, SortAsc } from 'lucide-react';
+import type { Language } from '../types/arcade';
+import { soundFx } from '../utils/audio';
+import { Board, FourTable, Middle, placeOf, TEAM, useFour, type FourGame } from '../components/Four';
+import type { Laid } from '../components/CardTable';
+import { Defeat } from '../components/Defeat';
+import { useWide } from '../components/Theater';
+import { VictoryOverlay } from '../components/VictoryOverlay';
+import { add, adds, draw, GOAL, isDealt, isMork, JOKER, lay, layouts, MORK_BASE, MORK_RULES, newMork, nextMork, spot, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { NAMES, SIGN } from './tricks';
+
+const GAME: FourGame<Mork> = {
+  id: 'mork', all: MORK_RULES, base: MORK_BASE,
+  fresh: (r) => newMork(r),
+  waiting: (s) => (s.turn >= 0 ? [s.turn] : []),
+  auto: (s) => (s.phase === 'sum' ? [20000, nextMork] : null),
+  think,
+  act: (s, seat, type, p) => (type === 'DRAW' ? draw(s, seat) : type === 'TAKE' ? take(s, seat) : type === 'LAY' ? lay(s, seat, p?.c, p?.k) : type === 'ADD' ? add(s, seat, p?.i, p?.c, p?.k) : type === 'TOSS' ? toss(s, seat, p) : s),
+  winners: (s) => (s.winner === null ? null : [s.winner, s.winner + 2]),
+  partners: () => true,
+  dealt: isDealt,
+};
+const PLACES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+const face = (c: number, faceUp: boolean): Laid['card'] =>
+  c >= JOKER ? { id: `J${c}`, suit: c > JOKER ? 'S' : 'H', value: 0, faceUp } : { id: `${NAMES[suit(c)]}${(spot(c) % 13) + 1}${c > 51 ? 'b' : ''}`, suit: NAMES[suit(c)] as 'S', value: (spot(c) % 13) + 1, faceUp };
+const NO = new Map(Array.from({ length: 106 }, (_, c) => [face(c, true).id, c]));
+
+/**
+ * The table, in widths of a card. Upright: names, their melds, stock and floor, our melds, buttons, hand.
+ * Lying: names, stock and floor, both teams side by side, buttons, hand. The frames below use the same numbers.
+ */
+const PLAN = { tall: { need: [6.2, 8.6] as [number, number], top: 0.95, low: 2.86, mid: 0.62 }, wide: { need: [10.5, 6.25] as [number, number], top: 0.85, low: 2.16, mid: 1.2 } };
+const STEP = 0.36, HEAD = 0.3;
+
+/** Melds in rows, as big as the frame allows */
+function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c: number, at: Omit<Laid, 'card'>) => void, fit: number[]) {
+  for (let k = 0.88; ; k -= 0.04) {
+    const at: [number, number][] = [];
+    let left = 0, line = 0;
+    for (const m of melds) {
+      const wide = k * (1 + (m.cards.length - 1) * STEP);
+      if (left && left + wide > w) [left, line] = [0, line + 1];
+      at.push([left, line]);
+      left += wide + 0.2 * k + 0.05;
+    }
+    if (k > 0.34 && line * k + k * 1.36 > h) continue;
+    // Too many even when small: the rows move closer together
+    const pitch = line ? Math.min(k * 1.42, (h - k * 1.36) / line) : 0;
+    melds.forEach((m, i) => m.cards.forEach((c, n) => {
+      const last = n === m.cards.length - 1;
+      add(c, { x: x + at[i][0] + n * STEP * k, y: y + at[i][1] * pitch, z: 60 + at[i][1] * 20 + n, k, can: fit.includes(i), glow: fit.includes(i), tag: m.suit >= 0 && standsIn(m, n) ? PLACES[m.at + n] : undefined, mark: last && isMork(m) ? String(worth(m)) : undefined });
+    }));
+    return;
+  }
+}
+const inOrder = (hand: number[], byRank: boolean) => {
+  const key = (c: number) => (wild(c) ? 900 + c : byRank ? spot(c) * 4 + suit(c) : suit(c) * 20 + spot(c));
+  return [...hand].sort((a, b) => key(a) - key(b));
+};
+const says = (m: Meld) => m.cards.map((c, i) => (c >= JOKER ? '★' : PLACES[spot(c)] + SIGN[suit(c)]) + (standsIn(m, i) && m.suit >= 0 ? `=${PLACES[m.at + i]}` : '')).join('  ');
+
+export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
+  const ar = lang === 'ar', f = useFour(GAME), { state: s, mine, ask, dealt } = f, us = mine % 2, hand = s.hands[mine];
+  const wide = useWide('(min-aspect-ratio: 1/1)'), plan = wide ? PLAN.wide : PLAN.tall;
+  const [picked, setPicked] = useState<number[]>([]), [byRank, setByRank] = useState(false), [ways, setWays] = useState<{ list: Meld[]; i?: number } | null>(null);
+  const [note, setNote] = useState('');
+  const sel = picked.filter((c) => hand.includes(c)), my = s.turn === mine && dealt, drawing = my && s.phase === 'draw', playing = my && s.phase === 'play';
+  const fit = playing && sel.length ? s.melds[us].flatMap((m, i) => (adds(m, sel).length ? [i] : [])) : [], can = playing ? layouts(sel) : [];
+  const tell = (a: string, e: string) => setNote(ar ? a : e);
+
+  useEffect(() => {
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(''), 3200);
+    return () => window.clearTimeout(t);
+  }, [note]);
+  useEffect(() => setWays(null), [s]);
+  // What is worth hearing: a pack is taken, a mork is made
+  const total = [0, 1].map((t) => s.melds[t].reduce((n, m) => n + worth(m), 0)), before = useRef({ open: s.open, total });
+  useEffect(() => {
+    const old = before.current;
+    [0, 1].forEach((t) => {
+      if (s.open[t] > old.open[t]) {
+        tell(t === us ? 'فتحنا وأخدنا المرك! 📦' : 'فتحوا وأخدوا مركهم 📦', t === us ? 'We opened and took our pack! 📦' : 'They opened and took their pack 📦');
+        soundFx.tune(t === us ? [523, 659, 784, 1047] : [392, 330], 0.1, 'pluck', 0.2);
+      } else if (total[t] > old.total[t]) soundFx.tune(t === us ? [587, 784, 988] : [440, 392], 0.08, 'marimba', 0.18);
+    });
+    before.current = { open: s.open, total };
+  }, [s]);
+  useEffect(() => {
+    if (s.phase === 'play' && s.got.length) soundFx.playCardFlip();
+  }, [s.stock.length, s.phase]);
+
+  /** Sends it, or says why it cannot be. The rules are the same on every device. */
+  const go = (type: 'LAY' | 'ADD' | 'TOSS', payload: any) => {
+    if (GAME.act(s, mine, type, payload) === s) {
+      soundFx.playBeep(180, 0.09, 'triangle');
+      if (type === 'TOSS' && payload === s.ban) tell('هي نفسها اللي لمّيتها، زت غيرها', 'You just took this one. Throw another');
+      else if (s.open[us]) tell('لتخلّصوا ورقكم لازم مروك بـ 40، ووحدة منهن نضيفة (20)', 'To finish you need morks for 40, one of them clean (20)');
+      else tell('لتفضّي إيدك لازم مرك بـ 10 أو 20', 'To empty your hand you need a mork of 10 or 20');
+      return false;
+    }
+    setPicked([]);
+    ask(type, payload);
+  };
+  const put = (list: Meld[], i?: number) => (list.length > 1 ? setWays({ list, i }) : go(i === undefined ? 'LAY' : 'ADD', { c: sel, k: 0, i }));
+  const onTap = (id: string) => {
+    const c = NO.get(id)!;
+    if (hand.includes(c)) {
+      soundFx.playBeep(sel.includes(c) ? 420 : 560, 0.03, 'triangle');
+      return setPicked(sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]);
+    }
+    if (drawing) return s.stock.includes(c) ? ask('DRAW') : s.floor.includes(c) ? ask('TAKE') : undefined;
+    if (!playing) return;
+    if (s.floor.includes(c)) return sel.length === 1 ? go('TOSS', sel[0]) : false;
+    const i = s.melds[us].findIndex((m) => m.cards.includes(c));
+    if (i >= 0) return fit.includes(i) ? put(adds(s.melds[us][i], sel), i) : false;
+  };
+  const tip = () => {
+    const next = think(s, mine, 2);
+    if (s.phase !== 'draw') return setPicked(hand.filter((c) => !next.hands[mine].includes(c)));
+    next.floor.length ? tell('اسحب ورقة', 'Draw a card') : tell('لمّ الأرض', 'Take the floor');
+  };
+
+  const table = (w: number, h: number): Laid[] => {
+    const out: Laid[] = [], put = (c: number, up: boolean, at: Omit<Laid, 'card'>) => void out.push({ card: face(c, up), ...at });
+    if (!dealt) return Array.from({ length: 106 }, (_, c) => ({ card: face(c, false), x: w / 2 - 0.5 + (c % 13) * 0.004, y: h * 0.36 - c * 0.004, z: c }));
+    const start = isDealt(s), { top, low, mid } = plan, middle = h - top - low, half = middle / 2 - mid, deck = 0.82, left = wide ? 1.7 : 0, floorAt = wide ? top - 0.05 : top + middle / 2 - mid + 0.07;
+    // Stock, the two packs under it, and the floor: all of it can be seen, because all of it is taken
+    s.packs.forEach((p, k) => p.forEach((c, i) => put(c, false, { x: left + 0.12 + k * 0.05, y: floorAt + 0.05 + i * 0.003, z: k * 11 + i, k: deck, tilt: k ? 5 : -5 })));
+    s.stock.forEach((c, i) => put(c, false, { x: left + 0.05, y: floorAt - i * 0.003, z: 30 + s.stock.length - i, k: deck, can: drawing, glow: drawing && !i, tag: i ? undefined : String(s.stock.length) }));
+    const room = w - left * 2 - 1.2 - deck, gap = Math.min(0.5, room / Math.max(1, s.floor.length - 1));
+    s.floor.forEach((c, i) => put(c, true, { x: left + 1.2 + i * gap, y: floorAt, z: 60 + i, k: deck, tilt: (c % 5) - 2, can: my, glow: drawing }));
+    const side = w / 2 - 0.12;
+    rows(s.melds[1 - us], 0.1, top + (wide ? mid : 0) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, { ...at, can: false, glow: false }), []);
+    rows(s.melds[us], (wide ? w / 2 + 0.12 : 0) + 0.1, top + (wide ? mid : middle / 2 + mid) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, at), fit);
+    s.hands.forEach((cards, i) => {
+      const at = placeOf(i, mine), n = cards.length;
+      if (at) return cards.forEach((c, k) => put(c, false, { x: [0, w - 1.25, w / 2 - 0.5, 0.35][at] + k * Math.min(0.04, 0.6 / n), y: 0.33, z: 2 + k, k: 0.42, delay: start ? 60 * at + k * 40 : 0 }));
+      const lines = wide ? 1 : n > 24 ? 3 : n > 8 ? 2 : 1, per = Math.ceil(n / lines), rise = lines > 2 ? 0.42 : 0.74;
+      inOrder(cards, byRank).forEach((c, k) => {
+        const line = Math.floor(k / per), many = Math.min(per, n - line * per), step = Math.min(0.78, (w - 1) / Math.max(1, many - 1)), j = (k % per) - (many - 1) / 2, on = sel.includes(c);
+        put(c, true, { x: w / 2 - 0.5 + j * step, y: h - 1.36 - (lines - 1 - line) * rise - (on ? 0.14 : 0), z: 300 + k, delay: start ? k * 40 : 0, can: true, glow: on, tilt: j * 0.3, tag: my && s.got.length < 9 && s.got.includes(c) ? '●' : undefined });
+      });
+    });
+    return out;
+  };
+
+  const px = (n: number) => `calc(var(--pad) + var(--u) * ${n})`, shift = (plan.top - plan.low) / 2;
+  const frame = (ours: boolean): React.CSSProperties => (wide
+    ? { top: px(plan.top + plan.mid), bottom: px(plan.low), left: ours ? 'calc(50% + var(--u) * 0.1)' : 'var(--pad)', right: ours ? 'var(--pad)' : 'calc(50% + var(--u) * 0.1)' }
+    : { left: 'var(--pad)', right: 'var(--pad)', ...(ours ? { top: `calc(50% + var(--u) * ${shift + plan.mid})`, bottom: px(plan.low) } : { top: px(plan.top), bottom: `calc(50% - var(--u) * ${shift - plan.mid})` }) });
+  const teams = ar ? ['نحنا', 'هنّن'] : ['Us', 'Them'];
+  const bar = (
+    <div className="ms-auto flex items-center gap-1.5 text-sm font-extrabold font-num">
+      {[us, 1 - us].map((t, i) => (
+        <span key={t} className="rounded-lg px-2 py-1 text-xs" style={{ background: `${TEAM[i]}33`, border: `1.5px solid ${TEAM[i]}` }}>{teams[i]} <b className="text-base leading-none" data-team={i} dir="ltr">{s.scores[t]}</b></span>
+      ))}
+      <span className="text-xs opacity-70">{ar ? `للـ ${GOAL}` : `to ${GOAL}`}</span>
+    </div>
+  );
+  const names = ar ? ['المروك', 'ورق منزّل', 'باقي بالإيد', 'ما أخد مركه'] : ['Morks', 'Cards laid', 'Cards held', 'No pack taken'];
+  const btn = 'px-3 h-9 rounded-xl font-extrabold text-sm flex items-center gap-1.5 disabled:opacity-40 shadow-lg', end = `${teams[0]} ${s.scores[us]} : ${s.scores[1 - us]} ${teams[1]}`;
+  return (
+    <>
+      <FourTable
+        f={f} ar={ar} lay={table} need={plan.need} bar={bar} turn={s.turn >= 0 ? [s.turn] : []} onTap={onTap}
+        spots={[{ display: 'none' }, { right: 4, top: 3 }, { left: '50%', top: 3, translate: '-50% 0' }, { left: 4, top: 3 }]}
+        chip={(i) => <div className="font-num" data-held={s.hands[i].length}>🂠 {s.hands[i].length}</div>}
+      >
+        {dealt && [1 - us, us].map((t, i) => (
+          <div key={t} data-frame={i} className="absolute rounded-xl pointer-events-none px-2 text-[11px] font-extrabold leading-tight" style={{ ...frame(t === us), border: `1.5px dashed ${TEAM[1 - i]}77`, background: `${TEAM[1 - i]}12`, color: TEAM[1 - i], fontSize: 'max(10px, calc(var(--u) * 0.17))' }}>
+            {teams[1 - i]} · {ar ? 'مروك' : 'Morks'} <span className="font-num">{total[t]}</span> · {s.open[t] ? (ar ? (i ? 'فتحنا ✓' : 'فتحوا ✓') : 'Opened ✓') : '📦'}
+          </div>
+        ))}
+        <div className="absolute inset-x-1 z-[700] flex items-center justify-center gap-1.5 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
+          <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn} !px-2`}><SortAsc className="w-4 h-4" />{byRank ? '7 7' : '♠'}</button>
+          {drawing && <button type="button" data-draw onClick={() => ask('DRAW')} className={`arcade-btn-primary ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>}
+          {drawing && <button type="button" data-take onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}><Layers className="w-4 h-4" />{ar ? 'لمّ الأرض' : 'Take all'} {s.floor.length}</button>}
+          {playing && (can.length > 0 || !fit.length) && <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`arcade-btn-primary ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>}
+          {playing && fit.length > 0 && <button type="button" data-add onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adds(s.melds[us][fit[0]], sel), fit[0]))} className={`arcade-btn-primary ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>}
+          {playing && <button type="button" data-toss disabled={sel.length !== 1} onClick={() => go('TOSS', sel[0])} className={`arcade-btn ${btn}`}><ArrowDownToLine className="w-4 h-4" />{ar ? 'زت' : 'Throw'}</button>}
+          {my && <button type="button" data-tip aria-label={ar ? 'دلّني' : 'Hint'} onClick={tip} className={`arcade-btn ${btn} !px-2`}><Lightbulb className="w-4 h-4 text-amber-400" /></button>}
+        </div>
+        {note && s.phase !== 'sum' && <div data-note className="absolute left-1/2 top-[38%] -translate-x-1/2 z-[1150] w-max max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm sm:text-base font-extrabold text-white pointer-events-none shadow-2xl" style={{ background: '#10141fee', border: '1.5px solid #ffd76a', animation: 'victory-pop 260ms both' }}>{note}</div>}
+        {ways && (
+          <Middle title={ar ? 'كيف بدك ياها؟' : 'Which way?'}>
+            {ways.list.slice(0, 5).map((m, k) => <button key={k} type="button" data-way={k} dir="ltr" onClick={() => go(ways.i === undefined ? 'LAY' : 'ADD', { c: sel, k, i: ways.i })} className="arcade-btn w-full py-2 rounded-xl font-num font-extrabold">{says(m)}</button>)}
+            <button type="button" onClick={() => setWays(null)} className="text-xs font-bold opacity-70">{ar ? 'رجوع' : 'Back'}</button>
+          </Middle>
+        )}
+        {s.phase === 'sum' && s.winner === null && (
+          <Board f={f} ar={ar} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
+            <>
+              <div className="mb-1.5">{s.slam ? (ar ? '💥 خبطة! 80 مقابل 0' : '💥 Slam! 80 to 0') : s.stock.length ? (ar ? 'خلصوا الورق!' : 'Out of cards!') : ar ? 'خلص ورق السحب' : 'The stock is empty'}</div>
+              {!s.slam && names.map((n, k) => (
+                <div key={n} className="grid grid-cols-3 text-xs font-num" dir={ar ? 'rtl' : 'ltr'}><span className="text-start opacity-75">{n}</span>{[us, 1 - us].map((t, i) => <span key={t} dir="ltr" style={{ color: TEAM[i] }}>{s.parts[t][k]}</span>)}</div>
+              ))}
+            </>
+          } />
+        )}
+      </FourTable>
+      {f.over && f.won && <VictoryOverlay gameId="mork" headline={ar ? 'فزتوا بالمورك!' : 'Your team wins!'} score={s.scores[us]} subline={end} onReplay={() => ask('NEW')} replayLabel={ar ? 'لعبة جديدة' : 'New game'} />}
+      {f.over && !f.won && <Defeat gameId="mork" headline={ar ? 'راحت عليكم هالمرة' : 'Not this time'} subline={end} onReplay={() => ask('NEW')} />}
+    </>
+  );
+};
