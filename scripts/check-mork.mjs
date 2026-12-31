@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] } });
 const M = await vite.ssrLoadModule('/src/games/mork.ts');
-const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think, hopeful, redeal, moved, shift } = M;
+const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think, hopeful, redeal, moved, shift, awaits } = M;
 
 // 'S5' five of spades, "S5'" the one of the second pack, J and J' the jokers
 const id = (n) => (n[0] === 'J' && n.length < 3 && !/\d|K|Q|A/.test(n.slice(1)) ? 104 + (n[1] ? 1 : 0) : 'SHCD'.indexOf(n[0]) * 13 + ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].indexOf(n.slice(1).replace("'", '')) + (n.endsWith("'") ? 52 : 0));
@@ -58,6 +58,18 @@ assert.notEqual(toss(s, 0, id('C5')), s);
 // The house rules
 const taken = base({ melds: [[run(4, 'S5 J S7')], []], hands: [c('S6 H4 D9'), [1], [2], [3]] });
 assert.notEqual(add(taken, 0, 0, c('S6')), taken);
+// Laying before drawing, never throwing
+const first = base({ phase: 'draw', open: [0, 0], floor: c('C9'), melds: [[run(4, 'H5 H6 H7')], []], hands: [c('S5 S6 S7 H8 D9'), [1], [2], [3]] });
+let turn = lay(first, 0, c('S5 S6 S7'));
+assert.deepEqual([turn.phase, turn.turn, turn.melds[0].length, turn.hands[0].length], ['draw', 0, 2, 2]);
+assert.equal(toss(turn, 0, id('D9')), turn, 'no throw before a card is drawn');
+assert.equal(lay(first, 1, [1]), first);
+turn = add(turn, 0, 0, c('H8'));
+assert.equal(turn.hands[0].length, 1, 'one card may stay, another one comes');
+for (const next of [draw(turn, 0), take(turn, 0)]) assert.equal(toss(next, 0, id('D9')).turn, 1);
+assert.equal(add({ ...first, hands: [c('H8'), [1], [2], [3]] }, 0, 0, c('H8')).hands[0].length, 1, 'no mork, so the hand cannot be emptied');
+const opens = add({ ...first, melds: [[clean], []], hands: [c('SQ'), [1], [2], [3]] }, 0, 0, c('SQ'));
+assert.deepEqual([opens.open[0], opens.hands[0].length, opens.phase], [1, 11, 'draw'], 'the pack is taken, and a card is still to be drawn');
 // A stand-in goes from one end of a run to the other, and back
 const wing = base({ melds: [[run(4, 'S5 S6 S2')], []], hands: [c('H9 S3 S8'), [1], [2], [3]] }), over = shift(wing, 0, 0);
 assert.deepEqual([over.melds[0][0].at, over.melds[0][0].cards], [3, c('S2 S5 S6')]);
@@ -103,6 +115,17 @@ const two = think({ ...lost, melds: [[six], gone], hands: [c('J D2 S2 H9 C5 DK')
 assert(two.melds[0][0].cards.includes(id('S2')), 'of all stand-ins the two of the same suit');
 const front = adds(run(3, 'S4 S5 S6 S7 S8 S9'), c('S2'))[0];
 assert.deepEqual([front.at, worth(front), worth(adds(front, c('S3'))[0])], [2, 10, 20], 'in front, where it goes home when the three comes');
+// 7-8-9 lies there and 3-4-5 is in the hand: it waits for the six
+const split = { ...wait, melds: [[run(6, 'D7 D8 D9')], []], hands: [c('D3 D4 D5 S9 H10 CQ C2 HK S4 H7'), [1], [2], [3]] };
+for (let i = 0; i < 30; i++) for (const level of [0, 1, 2]) {
+  const next = think(split, 0, level);
+  assert(next.melds[0].length === 1 && c('D3 D4 D5').every((x) => next.hands[0].includes(x)), 'two short runs never become one');
+}
+let six20 = { ...split, hands: [[...split.hands[0], id('D6')], [1], [2], [3]] };
+for (let i = 0; i < 4; i++) six20 = think(six20, 0, 2);
+assert.equal(worth(six20.melds[0][0]), 20, 'and then they all go down');
+assert(!awaits({ ...split, melds: [split.melds[0], [layouts(c('S6 H6 D6'))[0], layouts(c("C6 H6' D6'"))[0]]] }, 0, c('D3 D4 D5')), 'both sixes are gone: no reason to wait');
+assert.equal(think({ ...split, stock: Array(5).fill(0) }, 0, 2).melds[0].length, 2, 'nor when the deal is about to end');
 const pick = { ...wait, phase: 'draw', floor: c('SJ H4 D8 CQ') };
 assert.equal(think(pick, 0, 0).floor.length, 0, 'it picks up what the team needs');
 assert.equal(think({ ...pick, open: [0, 1], hands: [pick.hands[0], [1], [2], [3]] }, 0, 0).floor.length, 4, 'but not when the others are about to end');
