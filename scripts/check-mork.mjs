@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] } });
 const M = await vite.ssrLoadModule('/src/games/mork.ts');
-const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think, hopeful, redeal, moved, shift, awaits } = M;
+const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think, hopeful, redeal, moved, shift, awaits, closes, JOKER } = M;
 
 // 'S5' five of spades, "S5'" the one of the second pack, J and J' the jokers
 const id = (n) => (n[0] === 'J' && n.length < 3 && !/\d|K|Q|A/.test(n.slice(1)) ? 104 + (n[1] ? 1 : 0) : 'SHCD'.indexOf(n[0]) * 13 + ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].indexOf(n.slice(1).replace("'", '')) + (n.endsWith("'") ? 52 : 0));
@@ -115,6 +115,12 @@ const two = think({ ...lost, melds: [[six], gone], hands: [c('J D2 S2 H9 C5 DK')
 assert(two.melds[0][0].cards.includes(id('S2')), 'of all stand-ins the two of the same suit');
 const front = adds(run(3, 'S4 S5 S6 S7 S8 S9'), c('S2'))[0];
 assert.deepEqual([front.at, worth(front), worth(adds(front, c('S3'))[0])], [2, 10, 20], 'in front, where it goes home when the three comes');
+// Jokers and twos are not thrown while there is another card
+const joker = base({ hands: [[JOKER, ...c('C2 S9')], [1], [2], [3]] });
+for (const x of [JOKER, id('C2')]) assert.equal(toss(joker, 0, x), joker);
+assert.equal(toss(joker, 0, id('S9')).turn, 1);
+assert.equal(toss({ ...joker, hands: [[JOKER, id('C2')], [1], [2], [3]] }, 0, JOKER).turn, 1, 'nothing but jokers: one may go');
+assert.equal(toss({ ...joker, ban: id('S9') }, 0, JOKER).turn, 1, 'the only other card may not go back');
 // The stock is gone: whoever just took the pack still plays it, and everybody gets a turn
 let last = { ...base({ phase: 'play', turn: 2, open: [0, 1], floor: c('C9'), stock: [], packs: [c('S5 S6 S7 S8 H3 H4 DQ CQ CK D9 C4')], melds: [[run(4, 'H5 H6 H7 H8 H9 H10 HJ')], []], hands: [c('D3 D5'), c('S3 SK'), c('SQ'), c("S9' HK")] }) };
 last = toss(last, 2, id('SQ'));
@@ -126,6 +132,12 @@ last = draw(lay(last, 2, c('S5 S6 S7 S8')), 2);
 for (const seat of [3, 0, 1]) { assert.equal(last.phase, 'draw'); last = draw(last, seat); }
 assert.equal(last.phase, 'draw');
 assert.equal(draw(last, 2).phase, 'sum', 'a whole round without laying ends it');
+// 10 J Q lies there with a two at its end: the ace would close it in, so it waits, but not when time is short
+const free = { ...wait, rules: { ...wait.rules, swap: 1 }, open: [0, 0], floor: [], melds: [[run(9, 'S10 SJ SQ C2')], []], hands: [c('SA D3 H6 C8 D10 H9 CQ C4 HK H3'), [1], [2], [3]] };
+assert(closes(free.melds[0][0], adds(free.melds[0][0], c('SA'))[0]));
+for (let i = 0; i < 30; i++) assert(think(free, 0, i % 3).hands[0].includes(id('SA')), 'the ace waits');
+assert(!think({ ...free, rules: { ...free.rules, swap: 0 } }, 0, 2).hands[0].includes(id('SA')), 'a stand-in that never moves cannot be closed in');
+assert(!think({ ...free, stock: Array(5).fill(0) }, 0, 2).hands[0].includes(id('SA')), 'late, everything goes down');
 // 7-8-9 lies there and 3-4-5 is in the hand: it waits for the six
 const split = { ...wait, melds: [[run(6, 'D7 D8 D9')], []], hands: [c('D3 D4 D5 S9 H10 CQ C2 HK S4 H7'), [1], [2], [3]] };
 for (let i = 0; i < 30; i++) for (const level of [0, 1, 2]) {
