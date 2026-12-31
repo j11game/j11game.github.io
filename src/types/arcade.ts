@@ -265,8 +265,8 @@ export const ARCADE_GAMES: GameMetadata[] = [
     isNew: true,
     descriptionAr: 'إنت وشريكك ضد التنين بشدتين وجوكرين. نزّلوا متسلسل أو متماثل، وكبّروا التنزيلة لـ 7 ورقات لتصير مرك. فضّي إيدك وخود مركك، وأول فريق بيوصل 201 بيربح!',
     descriptionEn: 'You and your partner against the other two, with two packs and two jokers. Lay runs or equal cards and grow a meld to seven cards: a mork. Empty your hand to take your pack. First team to 201 wins!',
-    controlsInfoAr: 'اسحب ورقة أو لمّ كل الأرض. اكبس الورق اللي بدك ياه وبعدها «نزّل» أو «ركّب»، وآخر شي «زت» ورقة. الـ 2 والجوكر بيحلّوا محل أي ورقة. مرك بلا بديل بـ 20، وببديل واحد بـ 10، وأكتر محروق. اللمبة بتدلّك.',
-    controlsInfoEn: 'Draw a card or take the whole floor. Tap the cards you want, then “Lay” or “Add”, and end with “Throw”. Twos and jokers stand in for any card. A mork without them gives 20, with one 10, with more nothing. The lamp gives a hint.',
+    controlsInfoAr: 'اسحب ورقة أو لمّ كل الأرض. اكبس الورق اللي بدك ياه وبعدها «نزّل» أو «ركّب»، ولتعطي الدور للي بعدك اكبس ورقة وحدة و«زتها». الـ 2 والجوكر بيحلّوا محل أي ورقة. مرك بلا بديل بـ 20، وببديل واحد بـ 10، وأكتر محروق. اللمبة بتدلّك.',
+    controlsInfoEn: 'Draw a card or take the whole floor. Tap the cards you want, then “Lay” or “Add”, and end your turn by throwing one card. Twos and jokers stand in for any card. A mork without them gives 20, with one 10, with more nothing. The lamp gives a hint.',
   },
   {
     id: 'tarneeb',
