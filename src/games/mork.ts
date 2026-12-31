@@ -215,8 +215,10 @@ export function shift(s: Mork, seat: number, i: number): Mork {
   const t = seat % 2, to = mine(s, seat) && swaps(s) && s.melds[t][i] && moved(s.melds[t][i])[0];
   return to ? { ...s, melds: s.melds.map((m, k) => (k === t ? m.map((x, n) => (n === i ? to : x)) : m)) } : s;
 }
+/** A joker or a two is not thrown while there is another card to throw */
+export const kept = (s: Mork, seat: number, c: number) => wild(c) && s.hands[seat].some((o) => !wild(o) && o !== s.ban);
 export function toss(s: Mork, seat: number, c: number): Mork {
-  if (s.phase !== 'play' || !mine(s, seat) || !s.hands[seat].includes(c) || c === s.ban) return s;
+  if (s.phase !== 'play' || !mine(s, seat) || !s.hands[seat].includes(c) || c === s.ban || kept(s, seat, c)) return s;
   let next: Mork | null = { ...s, hands: s.hands.map((h, i) => (i === seat ? h.filter((x) => x !== c) : h)), floor: [...s.floor, c] };
   if (!next.hands[seat].length) next = emptied(next, seat);
   if (!next) return s;
@@ -283,6 +285,8 @@ export function awaits(s: Mork, t: number, cards: number[]): boolean {
     return true;
   });
 }
+/** Does this step close in a stand-in that could still move from its end? Then it cannot go home, and a 20 stays a 10. */
+export const closes = (m: Meld, to: Meld) => m.suit >= 0 && standIns(to) > 0 && [m, to].map((x) => standsIn(x, 0) || standsIn(x, x.cards.length - 1)).join() === 'true,false';
 /** Can this clean run still become a clean mork? Not when both cards of a place it needs lie on the table already, or time is short. */
 export function hopeful(s: Mork, m: Meld): boolean {
   const n = m.cards.length;
@@ -341,6 +345,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
     for (const c of hand) {
       const [to] = adds(m, [c], swaps(s));
       if (!to || blind() || worth(to) < worth(m)) continue;
+      if (!late && swaps(s) && closes(m, to) && (mayOpen(s, t) || worth(to) <= worth(m))) continue;
       const n = to.cards.length, gain = worth(to) > worth(m), next = add(s, seat, i, [c]);
       if (standIns(to) <= standIns(m)) {
         tryIt(20 + n * 2 - standIns(to) * 6 - (m.suit < 0 ? 15 : 0) + (gain ? 40 : 0), next);

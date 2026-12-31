@@ -7,7 +7,7 @@ import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { add, adds, draw, GOAL, isDealt, isMork, JOKER, lay, layouts, MORK_BASE, MORK_RULES, moved, newMork, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { add, adds, draw, GOAL, isDealt, isMork, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, moved, newMork, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
 import { NAMES, SIGN } from './tricks';
 
 const GAME: FourGame<Mork> = {
@@ -112,6 +112,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     if (GAME.act(s, mine, type, payload) === s) {
       soundFx.playBeep(180, 0.09, 'triangle');
       if (type === 'TOSS' && payload === s.ban) tell('هي نفسها اللي لمّيتها، زت غيرها', 'You just took this one. Throw another');
+      else if (type === 'TOSS' && kept(s, mine, payload)) tell('الجوكر والـ 2 ما بينزتّوا إلا إذا ما ضل بإيدك غيرهن', 'Jokers and twos are only thrown when you hold nothing else');
       else if (s.open[us]) tell('لتخلّصوا ورقكم لازم مروك بـ 40، ووحدة منهن نضيفة (20)', 'To finish you need morks for 40, one of them clean (20)');
       else if (s.rules.first === 20) tell('حسب الشروط، الفتوح لازم مرك نضيف بـ 20', 'By your rules you open with a clean mork of 20');
       else tell('لتفضّي إيدك لازم مرك بـ 10 أو 20', 'To empty your hand you need a mork of 10 or 20');
