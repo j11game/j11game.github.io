@@ -331,6 +331,40 @@ const SCRIPTS: Record<ArcadeGameId, Script> = {
       await h.wait(2600);
     },
   },
+  mork: {
+    start: () => {
+      // Spades 5 to 8 and three nines in the hand; the partner's run of hearts waits for its seventh card
+      const mine = [3, 4, 5, 6, 20, 33, 46, 21, 104, 48], run = [15, 16, 17, 18, 19], floor = [36, 27], rest = Array.from({ length: 106 }, (_, i) => i).filter((c) => ![...mine, ...run, ...floor].includes(c));
+      return {
+        rules: { level: 1, seats: 2 }, phase: 'draw', dealer: 3, turn: 0, hands: [mine, ...[0, 1, 2].map((p) => rest.slice(p * 13, p * 13 + 13))], packs: [rest.slice(39, 50), rest.slice(50, 61)], stock: rest.slice(61),
+        open: [0, 0], floor, melds: [[{ suit: 1, at: 3, cards: run }], []], got: [], ban: -1, parts: [], slam: false, scores: [0, 0], gain: [], round: 1, winner: null, trick: [], lead: 0, voids: [],
+      };
+    },
+    run: async (h) => {
+      const c = (id: string) => `[data-card="${id}"] .pc-turn`, pick = async (...ids: string[]) => { for (const id of ids) await h.tap(c(id)); };
+      await h.wait(900);
+      await h.say('أول شي اسحب ورقة، أو لمّ كل الأرض', 'First draw a card, or take the whole floor');
+      await h.tap('[data-draw]');
+      await h.say('متسلسل من نفس النوع: 3 ورقات أو أكتر، ونزّل', 'A run of one suit, three cards or more: lay it');
+      await pick('S5', 'S6', 'S7', 'S8');
+      await h.tap('[data-lay]');
+      await h.wait(700);
+      await h.say('وفيك تنزّل متماثل: 9 و 9 و 9', 'Equal cards work too: 9, 9 and 9');
+      await pick('H9', 'C9', 'D9');
+      await h.tap('[data-lay]');
+      await h.wait(700);
+      await h.say('ركّب على تنزيلات فريقك. 7 ورقات = مرك!', "Add to your team's melds. Seven cards make a mork!");
+      await pick('H10', 'J104');
+      await h.tap('[data-add]');
+      await h.wait(400);
+      if (h.$('[data-way]')) await h.tap('[data-way]');
+      await h.say('بلا بديل بـ 20، ومع جوكر أو 2 بـ 10', 'Without a stand-in 20, with one joker or two 10');
+      await h.wait(900);
+      await h.tap('.pc.can .pc-turn', 0);
+      await h.say('وآخر شي زت ورقة. اللي بيفضّي إيده بياخد مركه!', 'Then throw one card. Empty your hand and take your pack!');
+      await h.wait(1200);
+    },
+  },
   trix: {
     start: () => ({
       rules: { team: 0, mix: 0, kings: 4, dbl: 1, lock: 1, must: 0, level: 1, seats: 2 }, phase: 'pick', king: 0, over: 0, left: [0, 1, 2, 3, 4], game: -1, turn: 0, open: [], asked: 0, took: zero, bad: [[], [], [], []], pts: zero, scores: zero,

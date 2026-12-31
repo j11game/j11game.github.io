@@ -469,15 +469,17 @@ function renderArtwork(id: ArcadeGameId): React.ReactNode {
     }
 
     case 'tarneeb':
+    case 'mork':
     case 'trix': {
       const fan = (list: [string, string, number, number, number][]) => list.map(([v, s, x, y, r]) => (
             <g key={v + s} transform={`translate(${x} ${y}) rotate(${r})`}><rect y="2" width="38" height="52" rx="5" fill="rgba(0,0,0,0.35)" /><rect width="38" height="52" rx="5" fill="var(--card-face)" stroke="#cbd5e1" /><text x="19" y="18" textAnchor="middle" fontSize="15" fontWeight="900" fill={`var(--card-${'♥♦'.includes(s) ? 'red' : 'black'})`}>{v}</text><text x="19" y="43" textAnchor="middle" fontSize="22" fill={`var(--card-${'♥♦'.includes(s) ? 'red' : 'black'})`}>{s}</text></g>
           ));
       return (
         <g>
-          {id === 'tarneeb' ? fan([['Q', '♥', 3, 60, -24], ['K', '♣', 24, 49, -9], ['A', '♠', 50, 47, 8], ['J', '♦', 75, 54, 23]]) : fan([['K', '♥', 10, 50, -14], ['J', '♣', 41, 44, 0], ['Q', '♦', 72, 40, 14]])}
+          {id === 'tarneeb' ? fan([['Q', '♥', 3, 60, -24], ['K', '♣', 24, 49, -9], ['A', '♠', 50, 47, 8], ['J', '♦', 75, 54, 23]]) : id === 'mork' ? fan([['5', '♥', 6, 46, -12], ['6', '♥', 24, 42, -6], ['7', '♥', 42, 40, 0], ['★', '', 60, 42, 6], ['9', '♥', 78, 46, 12]]) : fan([['K', '♥', 10, 50, -14], ['J', '♣', 41, 44, 0], ['Q', '♦', 72, 40, 14]])}
           {id === 'tarneeb'
             ? <path d="M60 6c11 10 19 15 19 23a9 9 0 0 1-16 5c0 5 2 8 5 10H52c3-2 5-5 5-10a9 9 0 0 1-16-5c0-8 8-13 19-23z" fill="#ffd34d" stroke="#8a5a00" strokeWidth="1.5" />
+            : id === 'mork' ? <g><rect x="33" y="6" width="54" height="27" rx="13" fill="#ffd34d" stroke="#8a5a00" strokeWidth="1.5" /><text x="60" y="26" textAnchor="middle" fontSize="20" fontWeight="900" fill="#4a2f00">20</text></g>
             : <path d="M36 36l-5-24 15 11 14-18 14 18 15-11-5 24z" fill="#ffd34d" stroke="#8a5a00" strokeWidth="1.5" strokeLinejoin="round" />}
         </g>
       );

@@ -56,6 +56,7 @@ const OracleRunesGame = lazy(() => import('./games/OracleRunesGame').then((m) =>
 const BasraGame = lazy(() => import('./games/BasraGame').then((m) => ({ default: m.BasraGame })));
 const TarneebGame = lazy(() => import('./games/TarneebGame').then((m) => ({ default: m.TarneebGame })));
 const TrixGame = lazy(() => import('./games/TrixGame').then((m) => ({ default: m.TrixGame })));
+const MorkGame = lazy(() => import('./games/MorkGame').then((m) => ({ default: m.MorkGame })));
 const TriPeaksGame = lazy(() => import('./games/TriPeaksGame').then((m) => ({ default: m.TriPeaksGame })));
 const CakeShopGame = lazy(() => import('./games/CakeShopGame').then((m) => ({ default: m.CakeShopGame })));
 const BattleshipGame = lazy(() => import('./games/BattleshipGame').then((m) => ({ default: m.BattleshipGame })));
@@ -76,10 +77,10 @@ function migrateLegacyTheme(val: string | null): RetroTheme {
 }
 
 /** These draw themselves at any size. All other games are enlarged until they fit. */
-const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush', 'solitaire', 'basra', 'tripeaks', 'tarneeb', 'trix', 'cake_shop']);
+const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush', 'solitaire', 'basra', 'tripeaks', 'tarneeb', 'trix', 'mork', 'cake_shop']);
 
 /** More than two linked devices can sit down here */
-const FOR_FOUR = new Set<ArcadeGameId>(['uno', 'tarneeb', 'trix', 'hearts']);
+const FOR_FOUR = new Set<ArcadeGameId>(['uno', 'tarneeb', 'trix', 'hearts', 'mork']);
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
@@ -249,7 +250,7 @@ export default function App() {
   };
 
   const handleSelectGame = (gameId: ArcadeGameId) => {
-    if (btManager.status.here.length > 2 && !FOR_FOUR.has(gameId)) return showToast(ar ? 'هاي لاثنين بس. لأربعة: أونو، طرنيب، تركس، هارتس' : 'Only for two. For four: UNO, Tarneeb, Trix, Hearts');
+    if (btManager.status.here.length > 2 && !FOR_FOUR.has(gameId)) return showToast(ar ? 'هاي لاثنين بس. لأربعة: أونو، طرنيب، تركس، مورك، كوبة' : 'Only for two. For four: UNO, Tarneeb, Trix, Mork, Hearts');
     setDemo(false);
     localStorage.setItem('retro_arcade_last_active_game', gameId);
     if (isReplaced()) {
@@ -334,6 +335,7 @@ export default function App() {
         {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
         {activeGame === 'basra' && <BasraGame lang={lang} />}
         {activeGame === 'tarneeb' && <TarneebGame lang={lang} />}
+        {activeGame === 'mork' && <MorkGame lang={lang} />}
                     {activeGame === 'trix' && <TrixGame lang={lang} />}
                     {activeGame === 'tripeaks' && <TriPeaksGame lang={lang} />}
         {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
@@ -544,6 +546,7 @@ export default function App() {
           hearts: ['👆 ♥', '4P'],
           basra: ['👆', '3+4 = 7', 'J ★'],
           tarneeb: ['👆', '♠♥♦♣', '4P'],
+          mork: ['👆', '7 = 20', '4P'],
           trix: ['👆 👑', 'J ⇅', '4P'],
           tripeaks: ['👆', '7 → 6 / 8'],
           tetris: ['◄ ►', '↑ ↻', 'Space ↓'],

@@ -23,6 +23,7 @@ export type ArcadeGameId =
   | 'tripeaks'
   | 'tarneeb'
   | 'trix'
+  | 'mork'
   | 'cake_shop';
 
 export type RetroTheme = 'botanical' | 'alabaster' | 'obsidian' | 'terracotta';
@@ -252,6 +253,20 @@ export const ARCADE_GAMES: GameMetadata[] = [
     descriptionEn: 'Take the card on the table that matches yours, or a few that add up to it. Clear the whole table and it is a basra: 10 points! Jacks and the 7 of diamonds take everything. First to 50 wins.',
     controlsInfoAr: 'اكبس ورقة من إيدك، واللعبة بتاخد أحسن شي لحالها. بالمستوى السهل الورقة اللي بتاخد بتضوي.',
     controlsInfoEn: 'Tap a card in your hand and it takes the best catch by itself. On easy, cards that can catch are lit.',
+  },
+  {
+    id: 'mork',
+    titleAr: 'المورك',
+    titleEn: 'Mork',
+    category: 'cards',
+    categoryAr: 'ألعاب الورق',
+    categoryEn: 'Cards',
+    iconGlyph: '★',
+    isNew: true,
+    descriptionAr: 'إنت وشريكك ضد التنين بشدتين وجوكرين. نزّلوا متسلسل أو متماثل، وكبّروا التنزيلة لـ 7 ورقات لتصير مرك. فضّي إيدك وخود مركك، وأول فريق بيوصل 201 بيربح!',
+    descriptionEn: 'You and your partner against the other two, with two packs and two jokers. Lay runs or equal cards and grow a meld to seven cards: a mork. Empty your hand to take your pack. First team to 201 wins!',
+    controlsInfoAr: 'اسحب ورقة أو لمّ كل الأرض. اكبس الورق اللي بدك ياه وبعدها «نزّل» أو «ركّب»، وآخر شي «زت» ورقة. الـ 2 والجوكر بيحلّوا محل أي ورقة. مرك بلا بديل بـ 20، وببديل واحد بـ 10، وأكتر محروق. اللمبة بتدلّك.',
+    controlsInfoEn: 'Draw a card or take the whole floor. Tap the cards you want, then “Lay” or “Add”, and end with “Throw”. Twos and jokers stand in for any card. A mork without them gives 20, with one 10, with more nothing. The lamp gives a hint.',
   },
   {
     id: 'tarneeb',

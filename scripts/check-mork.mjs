@@ -1,0 +1,94 @@
+// The rules of Mork, checked without a screen: node scripts/check-mork.mjs [deals]
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true, include: [] } });
+const M = await vite.ssrLoadModule('/src/games/mork.ts');
+const { adds, layouts, legal, worth, standIns, newMork, mayOpen, draw, take, lay, add, toss, count, nextMork, think } = M;
+
+// 'S5' five of spades, "S5'" the one of the second pack, J and J' the jokers
+const id = (n) => (n[0] === 'J' && n.length < 3 && !/\d|K|Q|A/.test(n.slice(1)) ? 104 + (n[1] ? 1 : 0) : 'SHCD'.indexOf(n[0]) * 13 + ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'].indexOf(n.slice(1).replace("'", '')) + (n.endsWith("'") ? 52 : 0));
+const c = (s) => s.split(' ').filter(Boolean).map(id), ok = (s) => layouts(c(s)).length > 0;
+const run = (at, s) => ({ suit: M.suit(c(s).find((x) => !M.wild(x))), at, cards: c(s) });
+
+// What may be laid
+for (const s of ['S5 S6 S7', 'S7 S5 S6', 'SA S2 S3', 'SQ SK SA', 'H9 S9 D9', "H9 H9' D9", 'S5 J S7', 'S5 D2 S7', 'J S5 H2', 'S5 J S7 D2 S9', 'H9 J S9 D2 C9', 'S2 S3 J S5', 'SA S2 S3 S4 S5 S6 S7 S8 S9 S10 SJ SQ SK SA\'']) assert(ok(s), `${s} is allowed`);
+for (const s of ['S5 S6', 'S5 S6 H7', 'S5 S6 S8', 'S5 S6 J D2 S9', 'SK SA S3', 'S2 D2 H2', 'J J\' S2', "S5 S5' S6", 'H9 J D2 J\' C2']) assert(!ok(s), `${s} is not allowed`);
+assert(!legal(run(2, 'S3 S4 J J\'')), 'two stand-ins side by side');
+assert(!legal(run(1, 'S2 J S4')) && !legal(run(1, 'S2 J S4 S5')), 'no stand-in as the three above the two');
+assert(legal(run(3, 'J S5 S6')), 'a stand-in as the four is fine');
+assert(!legal(run(0, 'J S2 S3')), 'no stand-in below the two');
+// 2-3-4-5-6-7-joker: the joker is the eight
+const seven = layouts(c('S2 S3 S4 S5 S6 S7 J'))[0];
+assert.deepEqual([seven.at, seven.cards.at(-1), worth(seven)], [1, 104, 10]);
+assert.equal(layouts(c('S5 S6 S7 J')).length, 2, 'the player chooses the end');
+
+// Worth of a mork
+assert.equal(worth(layouts(c('S5 S6 S7 S8 S9 S10'))[0]), 0, 'six are no mork');
+assert.equal(worth(layouts(c('S5 S6 S7 S8 S9 S10 SJ'))[0]), 20);
+assert.equal(worth(layouts(c('S2 S3 S4 S5 S6 S7 S8'))[0]), 20, 'a two at home is no stand-in');
+assert.equal(worth(layouts(c("H9 H9' S9 S9' D9 D9' J"))[0]), 10);
+assert.equal(worth(layouts(c("H9 H9' S9 S9' D9 D2 J"))[0]), 0, 'burnt');
+// The real card moves the stand-in to an end; the two goes home and the value comes back
+let m = adds(run(3, 'S4 S5 J S7'), c('S6'))[0];
+assert.deepEqual([m.at, m.cards], [3, c('S4 S5 S6 S7 J')]);
+m = adds(run(2, 'S2 S4 S5 S6 S7 S8 D2'), c('S3'))[0];
+assert.deepEqual([m.at, m.cards, worth(m)], [1, c('S2 S3 S4 S5 S6 S7 S8 D2'), 10]);
+// Behind the king it sits on the ace, and no ace comes there any more
+m = adds(run(9, 'S10 J SQ SK'), c('SJ'));
+assert(m.some((x) => x.at === 9 && x.cards.at(-1) === 104) && adds({ suit: 0, at: 9, cards: c('S10 SJ SQ SK J') }, c('SA')).length === 0);
+assert.equal(adds(run(4, 'S5 S6 S7'), c('S9 S8')).length, 1, 'several at once, in any order');
+assert.equal(adds(run(4, 'S5 S6 S7'), c('S9')).length, 0);
+
+// Emptying a hand
+const base = (o) => ({ ...newMork(), turn: 0, phase: 'play', ...o }), clean = run(4, 'S5 S6 S7 S8 S9 S10 SJ'), dirty = run(4, 'H5 H6 H7 H8 H9 H10 J');
+const hand = (s) => [c(s), c('D3 D4'), c('C3 C4'), c('D8 D9')];
+let s = base({ hands: hand('C5'), melds: [[], []] });
+assert.equal(toss(s, 0, id('C5')), s, 'no mork: the last card stays');
+assert.equal(lay(base({ hands: hand('C5 C6 C7 C8') }), 0, c('C5 C6 C7')).hands[0].length, 4, 'one card alone would be stuck');
+s = toss(base({ hands: hand('C5'), melds: [[dirty], []] }), 0, id('C5'));
+assert.deepEqual([s.open, s.hands[0].length, s.turn, s.phase], [[1, 0], 11, 1, 'draw'], 'the pack is for the next turn');
+s = lay(base({ hands: hand('C5 C6 C7'), melds: [[dirty], []] }), 0, c('C5 C6 C7'));
+assert.deepEqual([s.open[0], s.hands[0].length, s.turn, s.phase], [1, 11, 0, 'play'], 'laid: the turn goes on');
+for (const [melds, may] of [[[clean, clean], true], [[clean, dirty, dirty], true], [[clean, dirty], false], [[dirty, dirty, dirty, dirty], false]]) assert.equal(mayOpen({ open: [1, 0], melds: [melds, []] }, 0), may);
+// Taking one single card and throwing the same one back
+s = take(base({ phase: 'draw', hands: hand('C5 C6'), floor: c('H4') }), 0);
+assert.equal(toss(s, 0, id('H4')), s);
+assert.notEqual(toss(s, 0, id('C5')), s);
+
+// Counting
+const set = layouts(c('HA SA DA'))[0];
+s = count(base({ open: [1, 1], hands: [c('S3'), c('DK'), [], c('J')], melds: [[clean, set], [dirty]] }), 0);
+assert.deepEqual(s.parts, [[20, 1.5 + 4 + 4.5, -0.5, 0], [10, 1.5 + 3 + 1.5, -2.5, 0]]);
+assert.deepEqual(s.gain, [30, 14], 'halves go up');
+assert.deepEqual(count(base({ open: [1, 0], melds: [[clean, clean], [clean]] }), 0).gain, [80, 0], 'the slam');
+assert.equal(count(base({ open: [0, 0], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);
+assert.equal(count(base({ scores: [201, 201], open: [1, 1], hands: [[], [], [], []] }), -1).winner, null, 'a draw goes on');
+assert.equal(count(base({ scores: [195, 203], open: [1, 1], hands: [[], [], [], []], melds: [[clean], []] }), -1).winner, 0, 'the higher one wins');
+
+// Whole games of the computer: nothing gets lost, nobody gets stuck
+const N = Number(process.argv[2] || 60), sum = { deals: 0, turns: 0, out: 0, slam: 0, open: 0, gain: 0, take: 0, morks: 0 }, wins = [0, 0], times = [];
+const levels = (process.argv[3] || '1,0').split(',').map(Number);
+const all = (g) => [...g.stock, ...g.packs.flat(), ...g.floor, ...g.hands.flat(), ...g.melds.flat().flatMap((x) => x.cards)];
+for (let i = 0; i < N; i++) {
+  let g = newMork();
+  for (let k = 0; g.winner === null; k++) {
+    assert(k < 60000, 'a game must end');
+    if (g.phase === 'sum') { g = nextMork(g); continue; }
+    const t0 = performance.now(), next = think(g, g.turn, levels[(g.turn + i) % 2]);
+    times.push(performance.now() - t0);
+    assert.notEqual(next, g, `stuck: ${JSON.stringify(g)}`);
+    if (g.phase === 'draw' && !next.floor.length) sum.take++;
+    if (g.phase === 'draw') sum.turns++;
+    assert.equal(new Set(all(next)).size, 106);
+    assert(next.melds.flat().every(legal));
+    assert(next.phase === 'sum' || next.hands.every((h) => h.length > 0));
+    if (next.phase === 'sum') { sum.deals++; sum.out += Number(next.stock.length > 0); sum.slam += Number(next.slam); sum.open += next.open[0] + next.open[1]; sum.gain += next.gain[0] + next.gain[1]; sum.morks += next.melds.flat().filter(M.isMork).length; }
+    g = next;
+  }
+  wins[(g.winner + i) % 2]++;
+}
+times.sort((a, b) => a - b);
+const per = (n) => (n / sum.deals).toFixed(2);
+console.log(`PASS ${N} games, ${(sum.deals / N).toFixed(1)} deals each | in a deal: turns ${per(sum.turns)}, floor taken ${per(sum.take)}, emptied out ${per(sum.out)}, slam ${per(sum.slam)}, packs ${per(sum.open)}, morks ${per(sum.morks)}, points ${per(sum.gain / 2)} | levels ${levels} won ${wins} | slowest step ${times.at(-1).toFixed(1)} ms, state ${JSON.stringify(newMork()).length} bytes`);
+await vite.close();
+process.exit(0);

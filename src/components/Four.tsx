@@ -23,6 +23,8 @@ export interface FourGame<S> {
   act: (s: S, seat: number, type: string, payload: any) => S;
   winners: (s: S) => number[] | null;
   partners: (r: Rules) => boolean;
+  /** The cards were just dealt. Usual: all 52 are in the hands */
+  dealt?: (s: S) => boolean;
 }
 type Table = Play & { rules: Rules };
 const key = (id: string) => `pocketplay_rules_${id}`;
@@ -71,13 +73,13 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   }, [linked]);
 
   // A new deal starts as one pack in the middle and flies to the four players
-  const held = state.hands.reduce((n, h) => n + h.length, 0), deal = useRef('');
-  if (held === 52) deal.current = state.hands[0].join();
+  const held = state.hands.reduce((n, h) => n + h.length, 0), deal = useRef(''), full = g.dealt ? g.dealt(state) : held === 52;
+  if (full) deal.current = state.hands[0].join();
   const [spread, setSpread] = useState('');
   useEffect(() => {
     const t = window.setTimeout(() => {
       setSpread(deal.current);
-      if (held === 52) for (let i = 0; i < 6; i++) window.setTimeout(() => soundFx.playCardFlip(), i * 90);
+      if (full) for (let i = 0; i < 6; i++) window.setTimeout(() => soundFx.playCardFlip(), i * 90);
     }, 380);
     return () => window.clearTimeout(t);
   }, [deal.current]);
@@ -88,7 +90,7 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   }, [held]);
   // Cards that were won leave towards their winner
   const gone = useRef<{ trick: number[]; to: Record<number, number> }>({ trick: [], to: {} });
-  if (held === 52) gone.current.to = {};
+  if (full) gone.current.to = {};
   if (gone.current.trick.length === 4 && !state.trick.length) gone.current.trick.forEach((c) => (gone.current.to[c] = state.lead));
   gone.current.trick = state.trick;
 
@@ -152,7 +154,7 @@ export function layFour(f: Four<any>, w: number, h: number, o: { can: number[]; 
 const held = (s: Table) => s.hands.reduce((n, h) => n + h.length, 0);
 
 /** The table itself: bar on top, four people around, cards in between, and the window with the rules. */
-export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard, children }: {
+export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard, need = [5.75, 5.7], spots = SPOTS, onTap, children }: {
   f: Four<S>;
   ar: boolean;
   lay: (w: number, h: number) => Laid[];
@@ -160,7 +162,11 @@ export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard
   chip: (i: number) => React.ReactNode;
   bar: React.ReactNode;
   turn: number[];
-  onCard: (c: number) => boolean | void;
+  onCard?: (c: number) => boolean | void;
+  need?: [number, number];
+  /** Where the names are, and what a tap on any card does, when it is not the usual table */
+  spots?: React.CSSProperties[];
+  onTap?: (id: string) => boolean | void;
   children?: React.ReactNode;
 }) {
   const { mine, state } = f;
@@ -172,11 +178,11 @@ export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard
         <DeckPicker ar={ar} />
         {bar}
       </div>
-      <CardTable need={[5.75, 5.7]} lay={lay} onTap={(id) => (state.hands[mine].includes(cardNo(id)) ? onCard(cardNo(id)) : undefined)}>
+      <CardTable need={need} lay={lay} onTap={onTap || ((id) => (state.hands[mine].includes(cardNo(id)) ? onCard?.(cardNo(id)) : undefined))}>
         {[0, 1, 2, 3].map((i) => {
           const at = placeOf(i, mine), on = turn.includes(i), c = f.partners ? TEAM[(i - mine + 4) % 2] : ALONE[at];
           return (
-            <div key={i} data-seat={at} className="absolute z-[500] pointer-events-none rounded-xl px-2 py-0.5 text-center text-[11px] sm:text-sm font-bold text-white leading-tight whitespace-nowrap transition-shadow" style={{ ...SPOTS[at], background: '#10141fd9', border: `1.5px solid ${c}`, boxShadow: on ? `0 0 0 2px ${c}, 0 0 16px ${c}` : undefined }}>
+            <div key={i} data-seat={at} className="absolute z-[500] pointer-events-none rounded-xl px-2 py-0.5 text-center text-[11px] sm:text-sm font-bold text-white leading-tight whitespace-nowrap transition-shadow" style={{ ...spots[at], background: '#10141fd9', border: `1.5px solid ${c}`, boxShadow: on ? `0 0 0 2px ${c}, 0 0 16px ${c}` : undefined }}>
               <div style={{ color: c }}>{nameOf(f, i, ar)}</div>
               {chip(i)}
             </div>
