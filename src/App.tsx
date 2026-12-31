@@ -78,6 +78,9 @@ function migrateLegacyTheme(val: string | null): RetroTheme {
 /** These draw themselves at any size. All other games are enlarged until they fit. */
 const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush', 'solitaire', 'basra', 'tripeaks', 'tarneeb', 'trix', 'cake_shop']);
 
+/** More than two linked devices can sit down here */
+const FOR_FOUR = new Set<ArcadeGameId>(['uno', 'tarneeb', 'trix', 'hearts']);
+
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
     const saved = localStorage.getItem('retro_arcade_last_active_game');
@@ -176,11 +179,14 @@ export default function App() {
   }, []);
 
   // A link made from inside a game opens that game on the other phone too, and no old half-played board is mixed in.
-  const activeRef = useRef(activeGame), linkedAt = useRef(0);
+  const activeRef = useRef(activeGame), linkedAt = useRef(0), openFor = useRef<(id: ArcadeGameId) => void>(() => {});
   activeRef.current = activeGame;
   useEffect(() => {
-    let was = btManager.status.connected;
+    let was = btManager.status.connected, many = 0;
     return btManager.onStatus((s) => {
+      // One more sat down: show them the game, or one that has a chair for them
+      if (s.connected && was && s.role === 'host' && s.here.length > many && s.here.length > 2) openFor.current(FOR_FOUR.has(activeRef.current!) ? activeRef.current! : 'uno');
+      many = s.here.length;
       if (s.connected && !was) {
         linkedAt.current = Date.now();
         const here = ARCADE_GAMES.find((g) => g.id === activeRef.current);
@@ -202,6 +208,8 @@ export default function App() {
         const g = ARCADE_GAMES.find((x) => x.id === msg.payload);
         // Linked while each was in another game: the host's game wins
         if (!g || (Date.now() - linkedAt.current < 1500 && btManager.status.role === 'host' && activeRef.current)) return;
+        // The host passes on what one guest picked
+        if (btManager.status.role === 'host' && btManager.status.here.length > 2) btManager.send({ game: 'system', type: 'OPEN', payload: g.id });
         setShowP2PModal(false);
         setPreviewGameId(null);
         setActiveGame(g.id);
@@ -241,6 +249,7 @@ export default function App() {
   };
 
   const handleSelectGame = (gameId: ArcadeGameId) => {
+    if (btManager.status.here.length > 2 && !FOR_FOUR.has(gameId)) return showToast(ar ? 'هاي لاثنين بس. لأربعة: أونو، طرنيب، تركس، هارتس' : 'Only for two. For four: UNO, Tarneeb, Trix, Hearts');
     setDemo(false);
     localStorage.setItem('retro_arcade_last_active_game', gameId);
     if (isReplaced()) {
@@ -253,7 +262,8 @@ export default function App() {
     }
   };
 
-  if (import.meta.env.VITE_TEST) (window as any).__open = handleSelectGame;
+  openFor.current = handleSelectGame;
+  if (import.meta.env.VITE_TEST) Object.assign(window, { __open: handleSelectGame, __link: btManager });
 
   const handleBackToLobby = () => {
     setDemo(false);
@@ -334,7 +344,7 @@ export default function App() {
 
   return (
     <div
-      className={`${theater ? 'theater h-dvh overflow-hidden' : 'min-h-screen'} flex flex-col relative transition-colors duration-200`}
+      className={`${theater ? 'theater h-dvh overflow-hidden' : 'min-h-dvh'} flex flex-col relative transition-colors duration-200`}
       style={{ color: 'var(--arcade-text)' }}
       dir={ar ? 'rtl' : 'ltr'}
     >
