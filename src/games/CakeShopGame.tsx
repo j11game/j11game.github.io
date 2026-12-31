@@ -1,0 +1,441 @@
+import React, { useEffect, useReducer, useRef } from 'react';
+import { ChevronsRight, Coins, Home, Pause, Play, RotateCcw, Star, Users } from 'lucide-react';
+import { Language } from '../types/arcade';
+import { soundFx } from '../utils/audio';
+import { btManager } from '../utils/bluetooth';
+import { useLink } from '../hooks/useLink';
+import { loadGameState, saveGameState, recordGameStats, sandbox } from '../utils/storage';
+import { BALL, BOX, CONE, Sparks, hex, type Look, type Vec3 } from '../engine/stage';
+import { LevelPicker, StageBanner, useStage } from '../engine/useStage';
+import {
+  BIN, CREAM, DAYS, ENTER, GOODS, GUEST, KETTLE, OVEN, SHELF, TEA, TOP, TV, advise, ask, glide, goalsOf, kindOf, menuOf, newProg, newShop, placeOf, planOf, priceOf, step, type Prog, type Shop,
+} from '../engine/bakery';
+import { CREAMS, PLACES, drawBar, drawBin, drawCake, drawCup, drawJar, drawKettle, drawOven, drawPerson, drawPot, drawRoom, drawShelf } from '../engine/bakeryArt';
+
+const ID = 'cake_shop', GOLD = hex('#ffc22e'), RED = hex('#ff3b30'), GREEN = hex('#3ee07a'), PINK = hex('#ff6fa8'), BLUE = hex('#43b5ff');
+/** Keys of a computer, in the order the things stand there */
+const KEYS: Record<number, string> = { [OVEN]: '1234', [CREAM]: 'QWER', [TOP]: 'ASDF', [GUEST]: 'ZXCV', [SHELF]: 'BNM', [TEA]: 'T', [BIN]: 'G' };
+
+interface Save { v: 1; solo: Prog; duo: Prog }
+interface Word { text: string; x: number; y: number; z: number; t: number; color: string; size: number }
+const PIH = Math.PI / 2, smooth = (k: number) => k * k * (3 - 2 * k);
+
+/** Where a thing stands, and where the cook stands to use it. Tall screens have rows, wide ones a line. */
+function spotAt(s: Shop, spot: number, tall: boolean): { x: number; z: number; cx: number; cz: number } {
+  const kind = kindOf(spot), i = spot % 10, m = menuOf(s.day);
+  if (kind === GUEST) {
+    const x = (i - 1.5) * (tall ? 2.36 : 2.75);
+    return { x, z: -3.8, cx: x, cz: -1.55 };
+  }
+  const shelves = s.shelf.length, tea = s.p.up[KETTLE] ? 1 : 0;
+  if (kind >= SHELF) {
+    if (!tall) {
+      const x = kind === SHELF ? -6.35 - i * 1.3 : kind === TEA ? 6.4 : 6.4 + tea * 1.5;
+      return { x, z: -2.6, cx: x, cz: -1.45 };
+    }
+    const n = shelves + tea + 1, at = kind === SHELF ? i : kind === TEA ? shelves : n - 1, x = (at - (n - 1) / 2) * 1.8;
+    return { x, z: 8.3, cx: x, cz: 7.2 };
+  }
+  const list = [m.shapes, m.creams, m.tops], row = kind - OVEN;
+  if (tall) {
+    const n = list[row].length, x = (i - (n - 1) / 2) * Math.min(2.9, 8.8 / n), z = 0.8 + row * 2.5;
+    return { x, z, cx: x, cz: z - 1.15 };
+  }
+  const all = list.reduce((a, l) => a + l.length, 0), gap = 0.3, wide = Math.min(2, 18.1 / all), before = list.slice(0, row).reduce((a, l) => a + l.length, 0) + i;
+  const x = (before - (all - 1) / 2) * wide + (row - (m.tops.length ? 1 : 0.5)) * gap;
+  return { x, z: 2.7, cx: x, cz: 1.5 };
+}
+const allSpots = (s: Shop) => {
+  const m = menuOf(s.day), of = (kind: number, n: number) => Array.from({ length: n }, (_, i) => kind * 10 + i);
+  return [...of(OVEN, m.shapes.length), ...of(CREAM, m.creams.length), ...of(TOP, m.tops.length), ...of(SHELF, s.shelf.length), ...of(TEA, s.p.up[KETTLE] ? 1 : 0), ...of(BIN, 1)];
+};
+
+export const CakeShopGame: React.FC<{ lang: Language }> = ({ lang }) => {
+  const ar = lang === 'ar', link = useLink(), linked = link.connected && !sandbox.play, host = !linked || link.me === 1, me = host ? 0 : 1;
+  const [, draw] = useReducer((x: number) => x + 1, 0);
+  const save = useRef<Save>(null as unknown as Save);
+  if (!save.current) {
+    const s = loadGameState<Partial<Save>>(ID);
+    save.current = { v: 1, solo: { ...newProg(), ...s?.solo }, duo: { ...newProg(), ...s?.duo } };
+  }
+  const shop = useRef<Shop>(null as unknown as Shop);
+  if (!shop.current) shop.current = newShop(save.current.solo);
+  const heard = useRef(-1), shown = useRef(''), sent = useRef({ t: 0, count: -1, phase: '' }), banner = useRef(0), total = useRef(0);
+  const sparks = useRef(new Sparks()), words = useRef<Word[]>([]), marks = useRef<[number, number, number, number][]>([]), over = useRef(-1);
+  const role = useRef({ linked, host, me });
+  role.current = { linked, host, me };
+
+  const share = () => {
+    if (!role.current.linked || !role.current.host) return;
+    sent.current = { t: 0, count: shop.current.count, phase: shop.current.phase };
+    btManager.send({ game: ID, type: 'SHOP', payload: shop.current });
+  };
+  const keep = () => role.current.host && saveGameState(ID, save.current);
+
+  /** All that can be asked for. It happens on the host's device, whoever asks. */
+  const run = (type: string, v: number, who: number) => {
+    const s = shop.current, { p } = s, open = (phase: Shop['phase']) => {
+      shop.current = newShop(p, s.duo, phase);
+      shop.current.count = s.count;
+      if (phase === 'play') banner.current++;
+    };
+    if (type === 'ask') ask(s, who, v);
+    else if (type === 'pause') s.phase = s.phase === 'play' ? 'pause' : s.phase === 'pause' ? 'play' : s.phase;
+    else if (type === 'buy') {
+      const cost = priceOf(v, p.up[v]);
+      if (s.phase === 'play' || s.phase === 'pause' || p.coins < cost || p.up[v] >= GOODS[v].most) return;
+      p.coins -= cost;
+      p.up[v]++;
+      soundFx.tune([784, 1047, 1319, 1568], 0.06, 'bell', 0.2);
+      if (s.phase === 'ready') open('ready');
+    } else {
+      if (type === 'pick') p.day = Math.max(1, Math.min(p.reached, v));
+      if (type === 'next') p.day = Math.min(p.reached, s.day + 1);
+      open(type === 'go' || type === 'next' ? 'play' : 'ready');
+      if (type === 'go' || type === 'next') soundFx.playMatch();
+    }
+    if (type !== 'ask') {
+      keep();
+      share();
+    }
+    draw();
+  };
+  const doing = useRef(run);
+  doing.current = run;
+  const please = (type: string, v = 0) => {
+    if (role.current.host) return run(type, v, 0);
+    btManager.send({ game: ID, type, payload: v });
+    // Seen at once here too; the host's answer comes a moment later
+    if (type === 'ask') ask(shop.current, 1, v);
+  };
+
+  // Two linked devices share one shop: the host's phone runs it
+  useEffect(() => {
+    if (!linked) {
+      if (shop.current.duo) {
+        shop.current = newShop(save.current.solo);
+        heard.current = 0;
+        draw();
+      }
+      return;
+    }
+    shop.current = newShop(save.current.duo, true);
+    heard.current = host ? 0 : -1;
+    draw();
+    const off = btManager.listen(ID, ({ type, payload }) => {
+      if (type === 'SHOP') {
+        if (role.current.host) return;
+        const was = shop.current, now = payload as Shop;
+        if (was.phase !== 'play' && now.phase === 'play' && was.phase !== 'pause') banner.current++;
+        if (heard.current < 0 || now.count < heard.current) heard.current = now.count;
+        shop.current = now;
+      } else if (type === 'HELLO') share();
+      else if (role.current.host) doing.current(type, Number(payload) || 0, 1);
+    });
+    if (host) share();
+    else btManager.send({ game: ID, type: 'HELLO' });
+    return off;
+  }, [linked, host]);
+
+  const s = shop.current;
+  useEffect(() => {
+    soundFx.music(s.phase === 'play' ? placeOf(s.day) + 21 : 0);
+    if (s.phase !== 'end') return;
+    keep();
+    if (sandbox.play) {
+      // Against a friend or in a demo the next day opens by itself
+      const id = window.setTimeout(() => {
+        total.current += shop.current.money;
+        shop.current.p.reached = Math.max(shop.current.p.reached, Math.min(DAYS, shop.current.day + 1));
+        run('next', 0, 0);
+      }, 2200);
+      return () => window.clearTimeout(id);
+    }
+    recordGameStats(ID, s.duo ? 0 : s.money, s.got > 0);
+    if (s.got) {
+      soundFx.playGameFanfare(ID);
+      for (let i = 0; i < s.got; i++) soundFx.tune([1047 * (1 + i * 0.25), 1568 * (1 + i * 0.25)], 0.06, 'bell', 0.22, 0.5 + i * 0.35);
+    } else soundFx.playGameOver();
+  }, [s.phase, s.day, s.duo]);
+  useEffect(() => () => soundFx.music(), []);
+
+  /** What just happened, to hear and to see */
+  const tell = (k: string, at: { x: number; z: number }, v: number, who: number, spot: number) => {
+    const y = spot < 10 ? 2.6 : 1.7, burst = (n: number, c: Vec3, speed = 5) => sparks.current.burst(at.x, y, at.z, n, speed, 0.26, c, 0.7);
+    const word = (text: string, color: string, size = 0.7) => words.current.push({ text, x: at.x, y: y + 0.6, z: at.z, t: 0, color, size });
+    const mine = who === me;
+    if (k === 'in') soundFx.tune([1319, 1047], 0.09, 'bell', 0.08);
+    if (k === 'bake') soundFx.playDrop();
+    if (k === 'ding') soundFx.tune([1568, 2093], 0.08, 'bell', 0.16);
+    if (k === 'take' || k === 'put') soundFx.playMove();
+    if (k === 'cream') {
+      burst(14, CREAMS[v]);
+      soundFx.tune([[523, 659, 784], [392, 494, 587], [587, 740, 880], [440, 554, 659], [494, 622, 740]][v] || [523], 0.06, 'pluck', 0.18);
+    }
+    if (k === 'top') {
+      burst(12, GOLD);
+      soundFx.tune([1047, 1319, 1568], 0.045, 'marimba', 0.2);
+    }
+    if (k === 'pay') {
+      burst(34, GOLD, 8);
+      word(`+${v}`, '#ffe27a', 1);
+      soundFx.tune([1047, 1319, 1568, 2093], 0.05, 'bell', 0.2);
+    }
+    if (k === 'tea') {
+      burst(10, GREEN);
+      word('❤', '#ff8fb0');
+      soundFx.tune([659, 784, 988], 0.07, 'marimba', 0.18);
+    }
+    if (k === 'cup') soundFx.playSplash();
+    if (k === 'bin') soundFx.playDrop();
+    if (k === 'no' && mine) soundFx.playBeep(170, 0.07, 'square');
+    if (k === 'wrong') {
+      word(ar ? 'مو طلبي!' : 'Not mine!', '#ff9d95');
+      soundFx.tune([247, 208], 0.12, 'brass', 0.16);
+    }
+    if (k === 'flip') {
+      word(ar ? 'غيّرت رأيي!' : 'I changed my mind!', '#9be8ff', 0.75);
+      soundFx.tune([659, 988, 659], 0.08, 'pluck', 0.2);
+    }
+    if (k === 'gone') {
+      burst(16, RED);
+      word('💢', '#ff6a60', 1);
+      soundFx.tune([330, 277, 220], 0.13, 'brass', 0.16);
+    }
+  };
+
+  const { ref, pen, ok } = useStage((g, dt) => {
+    const s = shop.current, r = role.current, tall = g.aspect < 1.15, W = tall ? 4.75 : 9.35, m = menuOf(s.day), n = placeOf(s.day), P = PLACES[n], { up } = s.p;
+    if (r.host) step(s, dt);
+    else glide(s, dt);
+    if (r.linked && r.host && s.phase === 'play' && ((sent.current.t += dt) > 0.2 || sent.current.count !== s.count)) share();
+    if (r.linked && r.host && sent.current.phase !== s.phase) share();
+
+    for (const x of s.news) if (x.n > heard.current) {
+      heard.current = x.n;
+      tell(x.k, spotAt(s, x.at, tall), x.v, x.who, x.at);
+    }
+
+    const front = tall ? 9.1 : 3.4, back = -6, top = 5.55;
+    const edge: Vec3[] = [-W, W].flatMap((x) => [[x, top, -4], [x, 0, front], [x, 1.9, front - 0.7]] as Vec3[]);
+    const dir: Vec3 = tall ? [0, 1.25, 1] : [0, 0.95, 1], lean = Math.atan2(dir[1], 1), [eye, at] = g.frame(edge, dir, 0.42, tall ? [0.004, 0.075, 0.012] : [0.01, 0.075, 0.015]);
+    const look: Look = { top: P.dark ? hex('#5a6aa8') : hex('#a9cdf0'), fog: P.wall, ground: hex('#8a6f5c'), sun: [-0.45, 0.9, 0.6], light: P.dark ? [0.95, 0.88, 0.95] : [1.1, 1.02, 0.92], far: 400, shadow: [0, 0, (back + front) / 2, tall ? 10 : 12] };
+    g.begin(eye, at, 0.42, look);
+
+    // Things to work with. What is asked for glows and carries its number.
+    const list = allSpots(s), todo = s.cooks[r.me]?.todo || [], tip = s.phase === 'play' && !r.linked && (s.day < 3 || sandbox.play?.demo) && s.cooks[0].at === s.cooks[0].to && !todo.length ? advise(s) : -1;
+    marks.current.length = 0;
+    const mark = (spot: number, x: number, y: number, z: number, size: number) => {
+      const [u, v, k] = g.project(x, y, z);
+      marks.current.push([spot, u, v, k * size]);
+    };
+    for (const spot of list) {
+      const { x, z } = spotAt(s, spot, tall), i = spot % 10, kind = kindOf(spot);
+      if (kind === OVEN) drawOven(g, m.shapes[i], s.ovens[i] || [], x, z);
+      else if (kind === CREAM) drawPot(g, m.creams[i], x, z, P.trim);
+      else if (kind === TOP) drawJar(g, m.tops[i], x, z, P.trim);
+      else if (kind === SHELF) drawShelf(g, s.shelf[i], x, z, P.trim);
+      else if (kind === TEA) drawKettle(g, s.tea, x, z, P.trim);
+      else drawBin(g, x, z);
+      mark(spot, x, 1.1, z, tall ? 1.1 : 1.05);
+      const q = todo.indexOf(spot), mine = r.me ? BLUE : PINK;
+      if (q >= 0 || over.current === spot) g.add(BOX, x, 0.03, z, 1.75, 0.08, 1.6, q >= 0 ? mine : GOLD, 0.9);
+      if (q >= 0) g.say(String(q + 1), x + 0.55, 1.75, z + 0.4, 0.5, '#fff');
+    }
+
+    // Guests with what they want over their heads
+    for (const b of s.guests) {
+      const { x: sx, z: sz } = spotAt(s, b.seat, tall), come = Math.min(1, b.t / ENTER), go = b.out ? Math.max(0, Math.min(1, (b.t - (b.out === 1 ? 0.45 : 0.15)) / 1.7)) : 0;
+      const x = b.out ? sx + (W + 3 - sx) * go * go : -W - 2.5 + (sx + W + 2.5) * smooth(come), moving = (!b.out && come < 1) || go > 0, angry = b.out === 2 ? 1 : b.out ? 0 : Math.max(0, 1 - b.mood * 2.6);
+      const z = sz - (moving ? 0.9 * (b.out ? Math.min(1, go * 6) : 1 - come * come) : 0), jump = b.out === 1 && b.t < 0.5 ? Math.abs(Math.sin(b.t * 12)) * 0.4 : b.who === 3 && !moving ? 0.55 : 0;
+      if (b.who === 3 && !moving && !b.out) g.add(BOX, x, 0.27, z, 0.9, 0.54, 0.8, P.trim);
+      drawPerson(g, b.who, b.id, x + (angry > 0.55 && !b.out ? Math.sin(g.time * 34) * 0.03 : 0), jump, z, moving ? PIH : Math.sin(g.time * 0.8 + b.id) * 0.12, moving ? g.time * 11 : 0, b.got ? 1 : 0, angry);
+      if (b.got) drawCake(g, b.got, x + (moving ? 0.75 : 0), 1.12 + jump, z + (moving ? 0 : 0.8), 0.8);
+      if (b.out || come < 1) continue;
+      const y = 4.2, pop = Math.min(1, (b.t - ENTER) * 5), layers = b.order.tiers.length, zz = z - 0.35;
+      g.body(x, y, zz, -lean * 0.75, 0, 0, 1, () => {
+        g.add(BALL, 0, 0.05, 0, (tall ? 2.12 : 2.35) * pop, 2.35 * pop, 0.16, hex('#e4effa'), 0.12);
+        g.add(CONE, 0, -1.18, 0, 0.5, 0.4, 0.12, hex('#e4effa'), 0.12, Math.PI);
+      });
+      drawCake(g, b.order, x, y - (layers > 1 ? 0.78 : 0.55), zz + 0.62, (layers > 2 ? 0.95 : layers > 1 ? 1.08 : 1.3) * pop, Math.sin(g.time * 0.7 + b.id) * 0.25);
+      drawBar(g, x, y - 1.02, zz + 0.95, 1.5, b.mood, b.mood > 0.6 ? GREEN : b.mood > 0.3 ? GOLD : RED, 0.17);
+      mark(b.seat, x, 4.1, z, tall ? 1.25 : 1.45);
+      mark(b.seat, x, 1.7, z, tall ? 1.15 : 1.4);
+      const q = todo.indexOf(b.seat);
+      if (q >= 0 || over.current === b.seat) g.add(BOX, x, 1.12, -2.6, 2, 0.06, 1.2, q >= 0 ? (r.me ? BLUE : PINK) : GOLD, 0.9);
+      if (q >= 0) g.say(String(q + 1), x + 0.95, y + 1.05, zz + 0.4, 0.55, '#fff');
+    }
+
+    s.cooks.forEach((c, i) => {
+      const a = spotAt(s, c.at, tall), b = spotAt(s, c.to, tall), k = smooth(Math.min(1, c.k)), side = s.duo ? (i - 0.5) * 0.7 : 0, moving = c.at !== c.to;
+      const x = a.cx + (b.cx - a.cx) * k + side, z = a.cz + (b.cz - a.cz) * k, far = Math.abs(b.cz - a.cz) > 1.3, y = moving && tall && far ? Math.sin(Math.PI * k) * 0.9 : 0;
+      const turn = moving ? Math.atan2(b.cx - a.cx, b.cz - a.cz) : kindOf(c.at) === GUEST || (!tall && kindOf(c.at) >= SHELF) ? Math.PI : 0, load = c.hand || c.cup;
+      drawPerson(g, -1 - i, i, x, y, z, turn, moving ? g.time * 15 : 0, load ? 1 : c.busy > 0 ? 0.6 + 0.3 * Math.sin(g.time * 30) : 0);
+      // What is carried is always held where it can be seen
+      if (c.hand) drawCake(g, c.hand, x + Math.sin(turn) * 0.72, y + 1.18, z + (turn === Math.PI ? 0.1 : Math.cos(turn) * 0.72), 0.95);
+      if (c.hand && turn === Math.PI) drawCake(g, c.hand, x, y + 2.75, z, 0.95);
+      if (c.cup) drawCup(g, x + Math.sin(turn) * 0.72, y + 1.2, z + Math.cos(turn) * 0.72, 1.1);
+      if (s.duo) g.say(i === r.me ? (ar ? 'إنت' : 'You') : ar ? 'صاحبك' : 'Friend', x, y + 3.1, z, 0.42, i ? '#9fd6ff' : '#ffc0d9');
+    });
+    if (tip >= 0) {
+      const { x, z } = spotAt(s, tip, tall), y = (tip < 10 ? 5.9 : 2.9) + Math.abs(Math.sin(g.time * 4)) * 0.35;
+      g.add(CONE, x, y, z + 0.2, 0.7, 0.9, 0.7, GOLD, 0.45, Math.PI);
+      g.glow(x, y, z + 0.4, 1.1, GOLD, 0.2);
+    }
+    // The room comes last, so what stands in front of it is not painted twice
+    drawRoom(g, n, W, back, front, -2.6, tall ? W : 5.6, up[TV]);
+    sparks.current.draw(g, dt, 9);
+    g.end(0.09);
+
+    words.current = words.current.filter((x) => (x.t += dt) < 1.4);
+    for (const x of words.current) g.say(x.text, x.x, x.y + x.t * 0.9, x.z + 0.4, x.size * Math.min(1, 0.4 + x.t * 6), x.color, 2.6 - x.t * 1.8);
+    if (sandbox.play) {
+      const next = tip >= 0 ? marks.current.find((x) => x[0] === tip) : null;
+      sandbox.play.eye = next ? [next[1], next[2]] : undefined;
+    }
+    const key = `${s.phase}${s.money}|${s.day}|${s.p.coins}|${s.p.up}|${s.served}|${s.lost}|${s.next}|${s.p.reached}`;
+    if (key !== shown.current) {
+      shown.current = key;
+      draw();
+    }
+  });
+  if (import.meta.env.VITE_TEST) (window as any).__cake = { shop, please, advise, marks, save, sandbox };
+
+  /** Which thing is under the finger */
+  const under = (e: React.PointerEvent) => {
+    const box = e.currentTarget.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top;
+    let best = -1, near = 1;
+    for (const [spot, u, v, k] of marks.current) {
+      const d = Math.hypot(x - u * box.width, y - v * box.height) / (k * box.width);
+      if (d < near) [best, near] = [spot, d];
+    }
+    return best;
+  };
+
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT' || e.ctrlKey || e.metaKey || e.repeat) return;
+      const c = e.code.replace(/^(Key|Digit)/, ''), s = shop.current;
+      if (c === 'P') return please('pause');
+      if (s.phase !== 'play') return;
+      for (const kind in KEYS) {
+        const i = KEYS[kind].indexOf(c), spot = Number(kind) * 10 + i;
+        if (c.length === 1 && i >= 0 && (Number(kind) === GUEST || allSpots(s).includes(spot))) please('ask', spot);
+      }
+    };
+    const hide = () => document.hidden && shop.current.phase === 'play' && please('pause');
+    window.addEventListener('keydown', down);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      window.removeEventListener('keydown', down);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, []);
+
+  const goals = goalsOf(s.day, s.duo), world = PLACES[placeOf(s.day)], stars = [...s.p.stars].reduce((a, x) => a + Number(x), 0), playing = s.phase === 'play', people = planOf(s.day, s.duo).length;
+  const Stars = ({ n, big }: { n: number; big?: boolean }) => (
+    <div className={`flex justify-center ${big ? 'gap-2' : 'gap-1'}`} dir="ltr" data-stars={n}>
+      {[0, 1, 2].map((i) => <Star key={i} className={`${big ? 'w-12 h-12' : 'w-5 h-5'} ${i < n ? 'fill-amber-300 text-amber-400' : 'fill-white/10 text-white/35'}`} strokeWidth={1.5} style={big && i < n ? { animation: `victory-pop 420ms ${500 + i * 350}ms both`, filter: 'drop-shadow(0 0 12px #ffb300aa)' } : undefined} />)}
+    </div>
+  );
+  const market = (
+    <div className="w-full max-w-lg" data-market>
+      <div className="flex items-center justify-between text-sm font-bold mb-1.5"><span>{ar ? 'طوّر محلك' : 'Improve your shop'}</span><span className="font-num flex items-center gap-1 text-amber-300"><Coins className="w-4 h-4" />{s.p.coins}</span></div>
+      <div className="grid grid-cols-3 gap-1.5">
+        {GOODS.map((x, i) => {
+          const have = s.p.up[i], cost = priceOf(i, have), done = have >= x.most, can = !done && s.p.coins >= cost;
+          return (
+            <button key={x.en} type="button" data-buy={i} disabled={!can} onClick={() => please('buy', i)} className={`rounded-xl px-1 py-1.5 border text-center leading-tight ${can ? 'bg-emerald-600/80 border-emerald-300/60 cursor-pointer' : 'bg-white/10 border-white/15'} ${!can && !done ? 'opacity-65' : ''}`}>
+              <div className="text-xl leading-none">{x.icon}</div>
+              <div className="text-[11px] font-bold mt-1">{ar ? x.ar : x.en}</div>
+              <div className="flex justify-center gap-0.5 my-1" dir="ltr">{Array.from({ length: x.most }, (_, k) => <i key={k} className={`w-2 h-1 rounded-full ${k < have ? 'bg-amber-300' : 'bg-white/25'}`} />)}</div>
+              <div className="text-xs font-extrabold font-num">{done ? '✓' : cost}</div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+  const facts: [string, React.ReactNode][] = [[ar ? 'زباين مبسوطين' : 'Happy guests', `${s.served} / ${people}`], [ar ? 'بقشيش' : 'Tips', s.tips], [ar ? 'أطول سلسلة' : 'Best chain', `${s.most}×`]];
+  const more = 'arcade-btn px-4 py-2 rounded-xl text-sm font-bold flex items-center gap-2 cursor-pointer';
+
+  return (
+    <div className="pp-fill select-none" dir={ar ? 'rtl' : 'ltr'}>
+      <div
+        className="relative w-full h-full overflow-hidden touch-none bg-black"
+        onPointerDown={(e) => {
+          if (!playing) return;
+          const spot = under(e);
+          please('ask', spot);
+          if (spot >= 0) soundFx.playBeep(660, 0.03, 'triangle');
+        }}
+        onPointerMove={(e) => {
+          if (e.pointerType === 'touch') return;
+          over.current = playing ? under(e) : -1;
+          e.currentTarget.style.cursor = over.current >= 0 ? 'pointer' : '';
+        }}
+        onPointerLeave={() => { over.current = -1; }}
+      >
+        <canvas ref={ref} className="absolute inset-0 w-full h-full block" />
+        <canvas ref={pen} className="absolute inset-0 w-full h-full block pointer-events-none" />
+        {!ok && <p className="absolute inset-0 flex items-center justify-center p-8 text-center text-white">{ar ? 'هالمتصفح ما بيدعم الرسم الثلاثي الأبعاد. جرب Chrome.' : 'This browser cannot draw 3D. Try Chrome.'}</p>}
+
+        {s.phase !== 'ready' && (
+          <div className="absolute inset-x-0 top-0 p-2 flex items-center gap-2.5 text-white pointer-events-none" dir="ltr" style={{ textShadow: '0 1px 4px #000c' }}>
+            <button type="button" className="w-10 h-10 rounded-2xl flex items-center justify-center bg-black/45 border border-white/20 pointer-events-auto cursor-pointer shrink-0" aria-label={ar ? 'وقفة' : 'Pause'} onPointerDown={(e) => e.stopPropagation()} onClick={() => playing && please('pause')}><Pause className="w-5 h-5" /></button>
+            <div className="flex-1 max-w-md rounded-2xl bg-black/45 border border-white/15 px-3 py-1">
+              <div className="flex items-center gap-1.5 font-num font-extrabold text-xl leading-none"><Coins className="w-4 h-4 text-amber-300" /><span data-score>{total.current + s.money}</span>
+                <span className="ms-auto flex items-center gap-1 text-sm font-bold opacity-90"><Users className="w-4 h-4" />{people - s.served - s.lost}</span></div>
+              <div className="relative h-2 mt-1.5 rounded-full bg-white/20">
+                <div className="h-full rounded-full bg-amber-300 transition-[width] duration-300" style={{ width: `${Math.min(100, (s.money / goals[2]) * 100)}%` }} />
+                {goals.map((x) => <Star key={x} className={`absolute -top-1 w-4 h-4 -ml-3 ${s.money >= x ? 'fill-amber-300 text-amber-500' : 'fill-slate-500 text-slate-300'}`} style={{ left: `${(x / goals[2]) * 100}%` }} />)}
+              </div>
+            </div>
+            <span className="text-sm font-bold font-num whitespace-nowrap rounded-xl bg-black/45 px-2.5 py-1">{ar ? 'يوم' : 'Day'} {s.day}</span>
+          </div>
+        )}
+        <StageBanner n={banner.current} title={ar ? `اليوم ${s.day}` : `Day ${s.day}`} sub={`${ar ? world.ar : world.en} · ${ar ? 'الهدف' : 'Goal'} ${goals[0]}`} />
+
+        {!playing && ok && (
+          <div className="absolute inset-0 overflow-y-auto text-white text-center" style={{ background: s.phase === 'ready' ? 'linear-gradient(#0003, #000d 45%)' : 'radial-gradient(circle at 50% 35%, #2a1020d9, #000d)' }} onPointerDown={(e) => e.stopPropagation()}>
+            <div className={`min-h-full flex flex-col items-center gap-2.5 p-4 ${s.phase === 'ready' ? 'justify-end sm:pb-8' : 'justify-center'}`} data-end={s.phase === 'end' ? s.got : undefined}>
+              <h3 className="text-2xl sm:text-4xl font-extrabold">{s.phase === 'pause' ? (ar ? 'استراحة' : 'Break') : s.phase === 'end' ? (s.got ? (ar ? `سكّرنا اليوم ${s.day}!` : `Day ${s.day} is done!`) : ar ? 'ما وصلنا الهدف' : 'Goal missed') : ar ? 'حلويات الحارة' : 'Sweet Street'}</h3>
+              {s.phase === 'end' && (
+                <>
+                  <Stars n={s.got} big />
+                  <div className="font-num text-2xl font-extrabold flex items-center gap-2"><Coins className="w-6 h-6 text-amber-300" />{s.money}<span className="text-sm opacity-65"> / {goals.find((x) => x > s.money) ?? goals[2]}</span></div>
+                  {!s.got && <p className="text-sm opacity-85">{ar ? 'اشتري شي يساعدك وجرب مرة تانية، بتوصل!' : 'Buy something that helps and try again!'}</p>}
+                  <div className="grid grid-cols-3 gap-1.5 w-full max-w-lg" data-facts>
+                    {facts.map(([name, v]) => <div key={name} className="rounded-xl bg-white/10 border border-white/15 py-1.5"><div className="text-lg font-extrabold font-num leading-tight" dir="ltr">{v}</div><div className="text-[11px] opacity-75">{name}</div></div>)}
+                  </div>
+                </>
+              )}
+              {s.phase === 'ready' && (
+                <>
+                  {s.duo && <p className="text-sm font-bold text-sky-200">{ar ? 'المحل لإلكم إنتو التنين: قسّموا الشغل، والرف بينكم' : 'One shop for both of you: share the work, the shelf is for passing'}</p>}
+                  <div className="flex items-center gap-3"><Stars n={Number(s.p.stars[s.day - 1]) || 0} />{stars > 0 && <span className="font-num text-sm font-bold opacity-85" dir="ltr">⭐ {stars} / {s.p.reached * 3}</span>}</div>
+                  <LevelPicker level={s.day} reached={s.p.reached} last={DAYS} onPick={(x) => please('pick', x)} label={ar ? world.ar : world.en} />
+                </>
+              )}
+              {(s.phase === 'ready' ? stars > 0 || s.p.coins > 0 : s.phase === 'end') && market}
+              {s.phase === 'ready' && <p className="text-sm opacity-90 max-w-md">{ar ? 'اخبز الشكل، حط الكريما، وبعدها الزينة، وسلّم قبل ما يزعل الزبون. فيك تكبس كم شي ورا بعض!' : 'Bake the shape, add the cream, then the topping, and serve before the guest gets upset. You can tap several things in a row!'}</p>}
+              {s.phase === 'end' && s.got > 0 && s.day < DAYS ? (
+                <button type="button" data-next autoFocus className="arcade-btn-primary px-10 py-3 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => please('next')}>{ar ? 'اليوم التالي' : 'Next day'}<ChevronsRight className={`w-5 h-5 ${ar ? 'rotate-180' : ''}`} /></button>
+              ) : (
+                <button type="button" data-start className="arcade-btn-primary px-10 py-3 rounded-2xl text-base font-extrabold flex items-center gap-2 cursor-pointer" onClick={() => please(s.phase === 'pause' ? 'pause' : 'go')}>
+                  {s.phase === 'end' ? <RotateCcw className="w-5 h-5" /> : <Play className="w-5 h-5" />}{s.phase === 'pause' ? (ar ? 'كمّل' : 'Resume') : s.phase === 'end' ? (ar ? 'مرة ثانية' : 'Try again') : ar ? 'افتح المحل' : 'Open the shop'}
+                </button>
+              )}
+              {s.phase !== 'ready' && (
+                <div className="flex gap-2">
+                  {s.phase === 'end' && s.got > 0 && <button type="button" className={more} onClick={() => please('go')}><RotateCcw className="w-4 h-4" />{ar ? 'عيدها' : 'Replay'}</button>}
+                  <button type="button" data-home className={more} onClick={() => please('home')}><Home className="w-4 h-4" />{ar ? 'كل الأيام' : 'All days'}</button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
