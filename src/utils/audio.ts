@@ -741,6 +741,220 @@ class SoundSynthesizer {
     }, 90);
   }
 
+  // ---- the cake shop ----
+
+  private fire: { noise: AudioBufferSourceNode; hum: OscillatorNode; amp: GainNode } | null = null;
+  private heat = 0;
+  /** The fan of an oven that is on: air in a metal box and a low hum. 0 lets it fade away. */
+  public oven(n: number) {
+    if (!this.enabled) n = 0;
+    if (n === this.heat) return;
+    const ctx = n || this.fire ? this.initCtx() : null;
+    if (!ctx || !this.noiseBuffer) return;
+    this.heat = n;
+    if (!this.fire) {
+      const noise = ctx.createBufferSource(), low = ctx.createBiquadFilter(), box = ctx.createBiquadFilter(), hum = ctx.createOscillator(), soft = ctx.createGain(), amp = ctx.createGain();
+      noise.buffer = this.noiseBuffer;
+      noise.loop = true;
+      low.type = 'lowpass';
+      low.frequency.value = 520;
+      box.type = 'peaking';
+      box.frequency.value = 190;
+      box.Q.value = 3;
+      box.gain.value = 9;
+      hum.type = 'triangle';
+      hum.frequency.value = 100;
+      soft.gain.value = 0.1;
+      amp.gain.value = 0;
+      noise.connect(low);
+      low.connect(box);
+      box.connect(amp);
+      hum.connect(soft);
+      soft.connect(amp);
+      this.routeOut(ctx, amp, 0.05);
+      noise.start();
+      hum.start();
+      this.fire = { noise, hum, amp };
+    }
+    this.fire.amp.gain.setTargetAtTime(n ? 0.02 + 0.006 * n : 0, ctx.currentTime, 0.25);
+    if (!n) {
+      this.fire.noise.stop(ctx.currentTime + 1.5);
+      this.fire.hum.stop(ctx.currentTime + 1.5);
+      this.fire = null;
+    }
+  }
+
+  /** Metal that was hit: tones that do not fit together, each fading at its own speed. */
+  private metal(ctx: AudioContext, at: number, base: number, vol: number, dur: number, tones = [1, 2.76, 5.4, 8.93]) {
+    tones.forEach((k, i) => {
+      const osc = ctx.createOscillator(), amp = ctx.createGain(), d = dur / (1 + i * 0.9);
+      osc.frequency.value = base * k;
+      amp.gain.setValueAtTime(0.0001, at);
+      amp.gain.linearRampToValueAtTime(vol / (1 + i * 1.3), at + 0.002);
+      amp.gain.exponentialRampToValueAtTime(0.0001, at + d);
+      osc.connect(amp);
+      this.routeOut(ctx, amp, 0.18);
+      osc.start(at);
+      osc.stop(at + d + 0.02);
+    });
+  }
+  /** The oven door: a squeak of the hinge, the clack of the tray and the heavy door */
+  public door(shut: boolean) {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const at = ctx.currentTime + 0.005, clap = shut ? at + 0.13 : at;
+    this.grit(ctx, at + (shut ? 0 : 0.05), 0.11, 0.16, shut ? 2600 : 3300, 5, 0.1);
+    this.metal(ctx, shut ? at + 0.03 : at + 0.12, 640, 0.05, 0.16, [1, 1.52, 2.31, 3.9]);
+    this.playSubPunch(ctx, 135, 52, 0.12, 0.26, clap, 0.12);
+    this.grit(ctx, clap, 0.06, 0.4, 750, 1.2, 0.15);
+    this.metal(ctx, clap, 223, 0.06, 0.2, [1, 1.73, 2.9]);
+  }
+  /** The bell of a kitchen clock: a little hammer on a real bell, two of them a hair apart */
+  public ding() {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const at = ctx.currentTime + 0.005;
+    this.grit(ctx, at, 0.012, 0.25, 5200, 1, 0.1);
+    this.metal(ctx, at, 1976, 0.1, 1.5);
+    this.metal(ctx, at, 1984, 0.09, 1.3, [1, 2.76]);
+  }
+  public tick(soon: boolean) {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (ctx) this.grit(ctx, ctx.currentTime, 0.022, soon ? 0.9 : 0.55, soon ? 3600 : 2500, 7, 0.06);
+  }
+  /** Cream out of the bag: air and butter, in little pushes */
+  public whip() {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const push = Float32Array.from({ length: 40 }, (_, i) => Math.abs(Math.sin(i * 0.42)) * Math.sin((Math.PI * i) / 39));
+    this.grit(ctx, ctx.currentTime + 0.005, 0.4, 0.42, 1150, 1.6, 0.08, push);
+    this.grit(ctx, ctx.currentTime + 0.005, 0.4, 0.3, 420, 2.2, 0.05, push);
+  }
+  /** Cha-ching */
+  public cash() {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const at = ctx.currentTime + 0.005;
+    this.grit(ctx, at, 0.04, 0.35, 2900, 1.5, 0.1);
+    this.grit(ctx, at + 0.07, 0.05, 0.3, 1700, 1.5, 0.1);
+    [0.13, 0.21].forEach((t, i) => this.metal(ctx, at + t, 2349 + i * 440, 0.09, 0.7));
+    for (let i = 0; i < 4; i++) this.metal(ctx, at + 0.3 + i * 0.05 + Math.random() * 0.02, 3300 + Math.random() * 1500, 0.025, 0.14, [1, 1.6]);
+  }
+  /** Tea into a glass: the fuller it is, the higher it sings */
+  public pour() {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const at = ctx.currentTime + 0.005;
+    this.playNoiseBurst(ctx, { startTime: at, dur: 0.6, vol: 0.26, filterType: 'bandpass', startFreq: 700, endFreq: 2300, Q: 3, reverb: 0.08 });
+    for (let i = 0; i < 9; i++) {
+      const osc = ctx.createOscillator(), amp = ctx.createGain(), t = at + i * 0.06, f = 420 + i * 75 + Math.random() * 90;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.5, t + 0.04);
+      amp.gain.setValueAtTime(0.09, t);
+      amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+      osc.connect(amp);
+      this.routeOut(ctx, amp, 0.08);
+      osc.start(t);
+      osc.stop(t + 0.06);
+    }
+  }
+
+  /** A throat: a buzz through two hollows that move. All voices, also the cat's, are made of it. */
+  private throat(ctx: AudioContext, at: number, dur: number, vol: number, pitch: number[], one: number[], two: number[]) {
+    const osc = ctx.createOscillator(), amp = ctx.createGain(), slide = (p: AudioParam, l: number[]) => l.forEach((v, i) => (i ? p.linearRampToValueAtTime(v, at + (dur * i) / (l.length - 1)) : p.setValueAtTime(v, at)));
+    osc.type = 'sawtooth';
+    slide(osc.frequency, pitch);
+    [one, two].forEach((l, i) => {
+      const f = ctx.createBiquadFilter(), g = ctx.createGain();
+      f.type = 'bandpass';
+      f.Q.value = 6;
+      slide(f.frequency, l);
+      g.gain.value = i ? 0.6 : 1;
+      osc.connect(f);
+      f.connect(g);
+      g.connect(amp);
+    });
+    amp.gain.setValueAtTime(0.0001, at);
+    amp.gain.linearRampToValueAtTime(vol, at + dur * 0.25);
+    amp.gain.setValueAtTime(vol, at + dur * 0.6);
+    amp.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    this.routeOut(ctx, amp, 0.12);
+    osc.start(at);
+    osc.stop(at + dur + 0.02);
+  }
+  /** Somebody says something nobody understands. `mood`: 1 glad, 0 asking, -1 cross. */
+  public voice(pitch: number, mood: number, wait = 0) {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const VOWELS = [[750, 1250], [450, 1900], [330, 2300], [500, 900], [360, 800]], n = mood < 0 ? 3 : 2 + Math.floor(Math.random() * 3), size = 0.85 + pitch / 1300;
+    let at = ctx.currentTime + wait + 0.01;
+    for (let i = 0; i < n; i++) {
+      const [a, b] = VOWELS[Math.floor(Math.random() * 5)], [c, d] = VOWELS[Math.floor(Math.random() * 5)], k = i / (n - 1), p = pitch * (mood > 0 ? 1.05 + k * 0.35 : mood < 0 ? 1.15 - k * 0.35 : 1 + (k > 0.9 ? 0.25 : Math.random() * 0.12)), dur = 0.1 + Math.random() * 0.05 + (mood < 0 ? 0.04 : 0);
+      this.throat(ctx, at, dur, pitch < 150 ? 0.36 : 0.22, [p * 0.95, p, p * (mood < 0 ? 0.88 : 1.06)], [a * size, c * size], [b * size, d * size]);
+      at += dur * 0.92;
+    }
+  }
+  public meow() {
+    const ctx = this.enabled ? this.initCtx() : null;
+    if (!ctx) return;
+    const p = 520 + Math.random() * 160;
+    this.throat(ctx, ctx.currentTime + 0.005, 0.5, 0.24, [p * 0.8, p * 1.25, p * 1.15, p * 0.72], [500, 1100, 1000, 480], [2300, 2000, 1600, 1000]);
+  }
+
+  /**
+   * A little band for the cake shop. A tune is made of four-bar lines, A A B A, so that it can be hummed; which notes
+   * it has comes from numbers. Every place: key, seconds per eighth, eighths in a bar, chords, what plays the tune.
+   */
+  public cafe(n: number) {
+    window.clearInterval(this.band);
+    this.band = 0;
+    if (n < 0) return;
+    // Chords: steps above the key, then M (major 7), m (minor 7), D (dominant 7)
+    const [key, beat, bar, chords, lead] = ([
+      [53, 0.2, 8, '0M9m2m7D', 'piano'], [50, 0.17, 8, '0M9m5M7D', 'marimba'], [55, 0.15, 8, '0M5M0M7D', 'marimba'], [53, 0.21, 6, '0M4m5M7D', 'piano'],
+      [50, 0.18, 8, '0D1M0D10m', 'pluck'], [48, 0.2, 6, '0M9m5M7D', 'bell'], [55, 0.16, 6, '0M7D2m7D', 'bell'], [51, 0.24, 8, '2m7D0M9m', 'piano'],
+    ] as [number, number, number, string, InstrumentVoice][])[n % 8];
+    const list = [...chords.matchAll(/(\d+)(\w)/g)].map((m) => ({ root: +m[1], notes: m[2] === 'M' ? [0, 4, 7, 11] : m[2] === 'm' ? [0, 3, 7, 10] : [0, 4, 7, 10] }));
+    const east = n === 4, scale = east ? [0, 1, 4, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11], hz = (m: number) => 440 * 2 ** ((m - 69) / 12), luck = (a: number, b: number) => (((Math.sin(a * 127.1 + b * 311.7 + n * 74.7) * 43758.5) % 1) + 1) % 1;
+    const tone = (deg: number) => key + 12 + scale[((deg % 7) + 7) % 7] + 12 * Math.floor(deg / 7);
+    let step = 0, at = 0, deg = 4;
+    this.band = window.setInterval(() => {
+      const ctx = this.enabled && !document.hidden ? this.initCtx() : null;
+      if (!ctx || ctx.state !== 'running') return void (at = 0);
+      if (at < ctx.currentTime) at = ctx.currentTime + 0.08;
+      for (; at < ctx.currentTime + 0.35; step++, at += beat) {
+        const s = step % bar, b = Math.floor(step / bar), c = list[b % 4], line = Math.floor(b / 4) % 8, part = line % 4 === 2 ? 2 : 1, half = bar >> 1;
+        // Bass, and the chord softly between
+        const low = key - 12 + c.root + (s && bar === 8 ? c.notes[2] : 0);
+        if (s === 0 || s === half) this.playPluckVoice(ctx, hz(low < 41 ? low + 12 : low), beat * 2.4, s && bar === 6 ? 0 : 0.11, at, 0, 0.05);
+        if (bar === 6 ? s === 2 || s === 4 : s === 3 || s === 6) c.notes.slice(1).forEach((x, i) => this.playPianoVoice(ctx, hz(key + ((c.root + x) % 12)), beat * 1.7, 0.026, at, i * 0.3 - 0.3, 0.25));
+        // Drums: a soft brush, or the darbuka of the Eid nights
+        if (east) {
+          if (s === 0 || s === 4) this.playSubPunch(ctx, 150, 62, 0.16, 0.16, at, 0.1);
+          if (s === 1 || s === 3 || s === 6) this.grit(ctx, at, 0.045, 0.16, 1900, 3, 0.12);
+        } else {
+          if (s === 0) this.playSubPunch(ctx, 95, 45, 0.1, 0.08, at, 0.03);
+          this.grit(ctx, at, s % 2 ? 0.03 : 0.05, s % 2 ? 0.035 : 0.055, 6200, 0.8, 0.05);
+        }
+        // The tune: the same line comes back, the last two lines of eight rest
+        if (line > 5) continue;
+        const bb = b % 4, play = s === 0 || luck(part * 9 + (bb % 2), s) < (s % 2 ? 0.28 : 0.6);
+        if (bb === 3 && s > half) continue;
+        if (s === 0) {
+          // On the first beat always a note of the chord
+          const want = ((c.root + c.notes[Math.floor(luck(part, bb) * 3)]) % 12 + 12) % 12, near = scale.reduce((a, v, i) => (Math.abs(v - want) < Math.abs(scale[a] - want) ? i : a), 0);
+          deg = near + (part === 2 && near < 3 ? 7 : 0);
+        } else if (play) deg = Math.max(-1, Math.min(10, deg + [-2, -1, -1, 1, 1, 2][Math.floor(luck(part * 31 + bb, s + 40) * 6)]));
+        if (!play) continue;
+        const f = hz(tone(deg)), v = s ? 0.062 : 0.075, long = beat * (s === 0 || bb === 3 ? 3 : 1.8);
+        if (lead === 'piano') this.playPianoVoice(ctx, f, long, v, at, 0.15, 0.3);
+        else if (lead === 'bell') this.playBellVoice(ctx, f * 2, long * 1.3, v * 0.6, at, 0.15, 0.4);
+        else if (lead === 'pluck') this.playPluckVoice(ctx, f, long, v * 1.1, at, 0.15, 0.3);
+        else this.playMarimbaVoice(ctx, f, long, v * 1.1, at, 0.15, 0.25);
+      }
+    }, 90);
+  }
+
   /** Modern tactile UI/gameplay chime (replaces raw 8-bit square beeps!) */
   public playBeep(freq = 600, duration = 0.06, type: OscillatorType = 'triangle') {
     if (!this.enabled) return;
