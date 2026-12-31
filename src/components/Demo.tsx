@@ -360,8 +360,11 @@ const SCRIPTS: Record<ArcadeGameId, Script> = {
       if (h.$('[data-way]')) await h.tap('[data-way]');
       await h.say('بلا بديل بـ 20، ومع جوكر أو 2 بـ 10', 'Without a stand-in 20, with one joker or two 10');
       await h.wait(900);
-      await h.tap('.pc.can .pc-turn', 0);
-      await h.say('وآخر شي زت ورقة. اللي بيفضّي إيده بياخد مركه!', 'Then throw one card. Empty your hand and take your pack!');
+      await h.say('لتعطي الدور للي بعدك: اكبس ورقة وزتها', 'To end your turn: tap a card and throw it');
+      await pick('D11');
+      await h.tap('[data-toss]');
+      await h.wait(500);
+      await h.say('اللي بيفضّي إيده بياخد مركه!', 'Empty your hand and take your pack!');
       await h.wait(1200);
     },
   },

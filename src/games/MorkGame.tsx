@@ -108,6 +108,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const c = NO.get(id)!;
     if (hand.includes(c)) {
       soundFx.playBeep(sel.includes(c) ? 420 : 560, 0.03, 'triangle');
+      setNote('');
       return setPicked(sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]);
     }
     if (drawing) return s.stock.includes(c) ? ask('DRAW') : s.floor.includes(c) ? ask('TAKE') : undefined;
@@ -177,9 +178,10 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn} !px-2`}><SortAsc className="w-4 h-4" />{byRank ? '7 7' : '♠'}</button>
           {drawing && <button type="button" data-draw onClick={() => ask('DRAW')} className={`arcade-btn-primary ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>}
           {drawing && <button type="button" data-take onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}><Layers className="w-4 h-4" />{ar ? 'لمّ الأرض' : 'Take all'} {s.floor.length}</button>}
-          {playing && (can.length > 0 || !fit.length) && <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`arcade-btn-primary ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>}
+          {playing && can.length > 0 && <button type="button" data-lay onClick={() => put(can)} className={`arcade-btn-primary ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>}
           {playing && fit.length > 0 && <button type="button" data-add onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adds(s.melds[us][fit[0]], sel), fit[0]))} className={`arcade-btn-primary ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>}
-          {playing && <button type="button" data-toss disabled={sel.length !== 1} onClick={() => go('TOSS', sel[0])} className={`arcade-btn ${btn}`}><ArrowDownToLine className="w-4 h-4" />{ar ? 'زت' : 'Throw'}</button>}
+          {/* Throwing a card is what ends a turn, so this button is always there and always answers */}
+          {playing && <button type="button" data-toss onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${sel.length === 1 && !fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}><ArrowDownToLine className="w-4 h-4" />{sel.length === 1 ? (ar ? 'زتها وخلّص دورك' : 'Throw, end turn') : sel.length ? (ar ? 'زت' : 'Throw') : ar ? 'زت ورقة لتخلّص' : 'Throw one to end'}</button>}
           {my && <button type="button" data-tip aria-label={ar ? 'دلّني' : 'Hint'} onClick={tip} className={`arcade-btn ${btn} !px-2`}><Lightbulb className="w-4 h-4 text-amber-400" /></button>}
         </div>
         {note && s.phase !== 'sum' && <div data-note className="absolute left-1/2 top-[38%] -translate-x-1/2 z-[1150] w-max max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm sm:text-base font-extrabold text-white pointer-events-none shadow-2xl" style={{ background: '#10141fee', border: '1.5px solid #ffd76a', animation: 'victory-pop 260ms both' }}>{note}</div>}
