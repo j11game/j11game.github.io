@@ -8,7 +8,7 @@ import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade
 import { ArcadeHeader } from './components/ArcadeHeader';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
-import { Hand, ArrowLeft, ArrowRight, HelpCircle, Save, Play, X, Gamepad2, Wifi, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
+import { Hand, ArrowLeft, ArrowRight, HelpCircle, Save, Share2, Play, X, Gamepad2, Wifi, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
 import { Fit, useFullScreen, useWide } from './components/Theater';
 import { btManager } from './utils/bluetooth';
 import { DUELS, Duel } from './components/Duel';
@@ -82,10 +82,20 @@ const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'o
 /** More than two linked devices can sit down here */
 const FOR_FOUR = new Set<ArcadeGameId>(['uno', 'tarneeb', 'trix', 'hearts', 'mork']);
 
+/** The game named in the address: …/#mork */
+const linkedGame = () => ARCADE_GAMES.find((g) => g.id === window.location.hash.slice(1))?.id;
+
+/** The open game survives a reload, and its name stands in the address so that a copied address opens it */
+const remember = (id: ArcadeGameId | null) => {
+  if (id) localStorage.setItem('retro_arcade_last_active_game', id);
+  else localStorage.removeItem('retro_arcade_last_active_game');
+  if (window.location.protocol.startsWith('http')) window.history.replaceState(null, '', window.location.pathname + window.location.search + (id ? `#${id}` : ''));
+};
+
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
     const saved = localStorage.getItem('retro_arcade_last_active_game');
-    return ARCADE_GAMES.some((g) => g.id === saved) ? (saved as ArcadeGameId) : null;
+    return linkedGame() || ARCADE_GAMES.find((g) => g.id === saved)?.id || null;
   });
 
   const [theme, setTheme] = useState<RetroTheme>(() => migrateLegacyTheme(localStorage.getItem('retro_arcade_theme')));
@@ -145,8 +155,15 @@ export default function App() {
       } catch {
         // ignore malformed hash
       }
-      window.history.replaceState(null, '', window.location.pathname + window.location.search);
     }
+    remember(activeGame);
+    // A link tapped while the site is already open changes only the address
+    const onLink = () => {
+      const id = linkedGame();
+      if (id && id !== activeRef.current) openFor.current(id);
+    };
+    window.addEventListener('hashchange', onLink);
+    return () => window.removeEventListener('hashchange', onLink);
   }, []);
 
   useEffect(() => () => {
@@ -213,7 +230,7 @@ export default function App() {
         setShowP2PModal(false);
         setPreviewGameId(null);
         setActiveGame(g.id);
-        localStorage.setItem('retro_arcade_last_active_game', g.id);
+        remember(g.id);
       }),
     []
   );
@@ -251,7 +268,7 @@ export default function App() {
   const handleSelectGame = (gameId: ArcadeGameId) => {
     if (btManager.status.here.length > 2 && !FOR_FOUR.has(gameId)) return showToast(ar ? 'هاي لاثنين بس. لأربعة: أونو، طرنيب، تركس، مورك، كوبة' : 'Only for two. For four: UNO, Tarneeb, Trix, Mork, Hearts');
     setDemo(false);
-    localStorage.setItem('retro_arcade_last_active_game', gameId);
+    remember(gameId);
     if (isReplaced()) {
       window.location.reload();
       return;
@@ -262,13 +279,26 @@ export default function App() {
     }
   };
 
+  /** The phone's own share sheet; a computer copies the link */
+  const shareGame = async (id: ArcadeGameId) => {
+    const g = ARCADE_GAMES.find((x) => x.id === id)!, url = `https://j11game.github.io/#${id}`;
+    const text = ar ? `تعال العب «${g.titleAr}» 🎮 بتشتغل بلا إنترنت بعد أول مرة` : `Come play ${g.titleEn} 🎮 It works offline after the first visit`;
+    try {
+      if (typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: ar ? g.titleAr : g.titleEn, text, url });
+      await navigator.clipboard.writeText(`${text}\n${url}`);
+      showToast(ar ? `انتسخ رابط ${g.titleAr} ✓` : `${g.titleEn} link copied ✓`);
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') showToast(url);
+    }
+  };
+
   openFor.current = handleSelectGame;
   if (import.meta.env.VITE_TEST) Object.assign(window, { __open: handleSelectGame, __link: btManager });
 
   const handleBackToLobby = () => {
     setDemo(false);
     setActiveGame(null);
-    localStorage.removeItem('retro_arcade_last_active_game');
+    remember(null);
     showToast(ar ? 'تم حفظ التقدم تلقائياً' : 'Progress auto-saved');
   };
   backToLobbyRef.current = handleBackToLobby;
@@ -389,6 +419,7 @@ export default function App() {
         {activeGame === null ? (
           <ArcadeLobby
             onSelectGame={handleSelectGame}
+            onShareGame={shareGame}
             onPreviewGame={(id) => {
               setPreviewGameId(id);
             }}
@@ -445,6 +476,12 @@ export default function App() {
                   <HelpCircle className="w-3.5 h-3.5" style={{ color: 'var(--arcade-warn)' }} />
                   <span className="hidden sm:inline">{t.howToPlay}</span>
                 </button>
+                {wide && (
+                  <button type="button" onClick={() => shareGame(activeGame)} data-share className="arcade-btn flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold">
+                    <Share2 className="w-3.5 h-3.5" />
+                    <span>{ar ? 'شارك اللعبة' : 'Share game'}</span>
+                  </button>
+                )}
                 <button type="button" onClick={() => setShowP2PModal(true)} data-friend className={`${link.connected ? 'arcade-btn-primary' : 'arcade-btn'} flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold`}>
                   <Wifi className="w-3.5 h-3.5" />
                   <span>{ar ? 'أنا وياه' : 'Me & you'}</span>
@@ -623,13 +660,17 @@ export default function App() {
                 </div>
               </div>
 
+              <button type="button" data-share-guide onClick={() => shareGame(guideGame.id)} className="arcade-btn w-full py-3 rounded-2xl flex items-center justify-center gap-2 text-sm font-black cursor-pointer">
+                <Share2 className="w-5 h-5 arcade-accent" />
+                <span>{ar ? 'شارك هاللعبة' : 'Share this game'}</span>
+              </button>
               {!link.connected && (
                 <button
                   type="button"
                   data-show
                   onClick={() => {
                     closeGuide();
-                    localStorage.setItem('retro_arcade_last_active_game', guideGame.id);
+                    remember(guideGame.id);
                     setActiveGame(guideGame.id);
                     setDemo(true);
                   }}
