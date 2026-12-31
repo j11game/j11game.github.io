@@ -115,6 +115,17 @@ const two = think({ ...lost, melds: [[six], gone], hands: [c('J D2 S2 H9 C5 DK')
 assert(two.melds[0][0].cards.includes(id('S2')), 'of all stand-ins the two of the same suit');
 const front = adds(run(3, 'S4 S5 S6 S7 S8 S9'), c('S2'))[0];
 assert.deepEqual([front.at, worth(front), worth(adds(front, c('S3'))[0])], [2, 10, 20], 'in front, where it goes home when the three comes');
+// The stock is gone: whoever just took the pack still plays it, and everybody gets a turn
+let last = { ...base({ phase: 'play', turn: 2, open: [0, 1], floor: c('C9'), stock: [], packs: [c('S5 S6 S7 S8 H3 H4 DQ CQ CK D9 C4')], melds: [[run(4, 'H5 H6 H7 H8 H9 H10 HJ')], []], hands: [c('D3 D5'), c('S3 SK'), c('SQ'), c("S9' HK")] }) };
+last = toss(last, 2, id('SQ'));
+assert.deepEqual([last.phase, last.turn, last.open[0], last.hands[2].length], ['draw', 3, 1, 11], 'the deal goes on');
+for (const seat of [3, 0, 1]) last = draw(last, seat);
+assert.deepEqual([last.phase, last.turn], ['draw', 2], 'passing brings it back to the pack');
+assert(think(last, 2, 2).hands[2].length < 11, 'the computer lays before it passes');
+last = draw(lay(last, 2, c('S5 S6 S7 S8')), 2);
+for (const seat of [3, 0, 1]) { assert.equal(last.phase, 'draw'); last = draw(last, seat); }
+assert.equal(last.phase, 'draw');
+assert.equal(draw(last, 2).phase, 'sum', 'a whole round without laying ends it');
 // 7-8-9 lies there and 3-4-5 is in the hand: it waits for the six
 const split = { ...wait, melds: [[run(6, 'D7 D8 D9')], []], hands: [c('D3 D4 D5 S9 H10 CQ C2 HK S4 H7'), [1], [2], [3]] };
 for (let i = 0; i < 30; i++) for (const level of [0, 1, 2]) {
@@ -147,7 +158,7 @@ for (let i = 0; i < N; i++) {
     assert.equal(new Set(all(next)).size, 106);
     assert(next.melds.flat().every(legal));
     assert(next.phase === 'sum' || next.hands.every((h) => h.length > 0));
-    if (next.phase === 'sum') { sum.deals++; sum.out += Number(next.stock.length > 0); sum.slam += Number(next.slam); sum.open += next.open[0] + next.open[1]; sum.gain += next.gain[0] + next.gain[1]; sum.morks += next.melds.flat().filter(M.isMork).length; }
+    if (next.phase === 'sum') { sum.deals++; sum.out += Number(next.hands.some((h) => !h.length)); sum.slam += Number(next.slam); sum.open += next.open[0] + next.open[1]; sum.gain += next.gain[0] + next.gain[1]; sum.morks += next.melds.flat().filter(M.isMork).length; }
     g = next;
   }
   wins[(g.winner + i) % 2]++;
