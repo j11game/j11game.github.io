@@ -57,6 +57,7 @@ const BasraGame = lazy(() => import('./games/BasraGame').then((m) => ({ default:
 const TarneebGame = lazy(() => import('./games/TarneebGame').then((m) => ({ default: m.TarneebGame })));
 const TrixGame = lazy(() => import('./games/TrixGame').then((m) => ({ default: m.TrixGame })));
 const TriPeaksGame = lazy(() => import('./games/TriPeaksGame').then((m) => ({ default: m.TriPeaksGame })));
+const CakeShopGame = lazy(() => import('./games/CakeShopGame').then((m) => ({ default: m.CakeShopGame })));
 const BattleshipGame = lazy(() => import('./games/BattleshipGame').then((m) => ({ default: m.BattleshipGame })));
 
 const THEME_META_COLORS: Record<RetroTheme, string> = {
@@ -75,7 +76,7 @@ function migrateLegacyTheme(val: string | null): RetroTheme {
 }
 
 /** These draw themselves at any size. All other games are enlarged until they fit. */
-const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush', 'solitaire', 'basra', 'tripeaks', 'tarneeb', 'trix']);
+const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'oracle_runes', 'crowd_rush', 'solitaire', 'basra', 'tripeaks', 'tarneeb', 'trix', 'cake_shop']);
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
@@ -279,6 +280,12 @@ export default function App() {
 
   // On a computer a game gets the whole window; the button takes the bars away too.
   const link = useLink();
+  /** The cake shop can be shared by two linked devices, or each has an own one and the richer wins */
+  const [versus, setVersus] = useState(false);
+  useEffect(() => {
+    setVersus(false);
+    return btManager.listen('cake_mode', ({ payload }) => setVersus(Boolean(payload)));
+  }, [link.connected]);
   const wide = useWide();
   const [full, toggleFull] = useFullScreen(activeGame !== null);
   const theater = activeGame !== null && (wide || full);
@@ -312,6 +319,7 @@ export default function App() {
         {activeGame === 'memory' && <MemoryGame lang={lang} />}
         {activeGame === 'snake' && <SnakeGame lang={lang} />}
         {activeGame === 'minesweeper' && <MinesweeperGame lang={lang} />}
+        {activeGame === 'cake_shop' && <CakeShopGame lang={lang} />}
         {activeGame === 'crowd_rush' && <CrowdRushGame lang={lang} />}
         {activeGame === 'oracle_runes' && <OracleRunesGame lang={lang} />}
         {activeGame === 'basra' && <BasraGame lang={lang} />}
@@ -450,10 +458,19 @@ export default function App() {
               </div>
             </div>}
 
+            {link.connected && activeGame === 'cake_shop' && (
+              <div className="arcade-panel grid grid-cols-2 gap-1 p-1 rounded-xl text-sm font-extrabold shrink-0" data-mode={versus ? 'versus' : 'together'}>
+                {[false, true].map((v) => (
+                  <button key={String(v)} type="button" className={`py-2 rounded-lg cursor-pointer ${v === versus ? 'arcade-btn-primary' : ''}`} onClick={() => { setVersus(v); btManager.send({ game: 'cake_mode', type: 'SET', payload: v }); }}>
+                    {v ? (ar ? '🏁 مين بيربح أكتر' : '🏁 Who earns more') : ar ? '🤝 نفس المحل سوا' : '🤝 One shop together'}
+                  </button>
+                ))}
+              </div>
+            )}
             {demo && !link.connected ? (
               <Suspense fallback={null}><Demo key={activeGame} game={activeGame} ar={ar} onPlay={() => setDemo(false)}>{stage}</Demo></Suspense>
             ) : (
-              <Duel key={activeGame} game={activeGame} on={link.connected && activeGame in DUELS} lang={lang}>{stage}</Duel>
+              <Duel key={activeGame} game={activeGame} on={link.connected && activeGame in DUELS && (activeGame !== 'cake_shop' || versus)} lang={lang}>{stage}</Duel>
             )}
           </div>
         )}
@@ -522,6 +539,7 @@ export default function App() {
           xo: ['👆 ✕◯', '3×3→6×6'],
           uno: ['👆 +2/+4', '2–4P'],
           crowd_rush: ['👆 ↔', '◄ ►'],
+          cake_shop: ['👆 🔥', '👆 🍦', '👆 🍒', '👆 🙂'],
           oracle_runes: ['◄ ►', '↑ / ↓', '👆×2'],
         };
         const closeGuide = () => {

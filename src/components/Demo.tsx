@@ -217,6 +217,23 @@ const SCRIPTS: Record<ArcadeGameId, Script> = {
       await h.chase(8500);
     },
   },
+  cake_shop: {
+    start: () => ({ v: 1, solo: { day: 3, reached: 3, up: [3, 0, 1, 0, 0, 0] } }),
+    run: async (h) => {
+      await h.wait(1900);
+      await h.say('شوف شو بده الزبون فوق راسه', 'See what the guest wants over the head');
+      const lines = [['اكبس الفرن أبو نفس الشكل', 'Tap the oven with the same shape'], ['طلعت الكيكة! خدها', 'The cake is ready! Take it'], ['حط لون الكريما', 'Add the right cream'], ['وبعدها الزينة', 'Then the topping'], ['وسلّمها قبل ما يزعل!', 'Serve it before he gets upset!']];
+      for (let i = 0; i < 9; i++) {
+        for (let k = 0; k < 90 && !sandbox.play?.eye; k++) await h.wait(60);
+        const at = sandbox.play?.eye;
+        if (!at) break;
+        if (lines[i]) await h.say(lines[i][0], lines[i][1]);
+        await h.tap(SCENE, 0, at[0], at[1]);
+        await h.wait(350);
+      }
+      await h.wait(900);
+    },
+  },
   crowd_rush: {
     start: () => ({ bestStage: 1, bestScore: 0, resumeStage: 1 }),
     run: async (h) => {

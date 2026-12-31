@@ -40,6 +40,7 @@ export const CANONICAL_GAME_IDS = [
   'tripeaks',
   'tarneeb',
   'trix',
+  'cake_shop',
 ] as const;
 
 export type CanonicalGameId = (typeof CANONICAL_GAME_IDS)[number];
@@ -80,6 +81,7 @@ export const GAME_MASTER_SCALE: readonly number[] = [
   800,    // tripeaks
   300,    // tarneeb
   300,    // trix
+  900,    // cake_shop
 ];
 
 /** Realistic anti-cheat upper bounds per game */
@@ -113,6 +115,7 @@ export const GAME_MAX_SCORE: readonly number[] = [
   1000,    // tripeaks
   300,     // tarneeb
   300,     // trix
+  1500,    // cake_shop
 ];
 
 export function gameIdToIndex(gameId: string): number {

@@ -39,7 +39,7 @@ export const translations: Record<Language, Translations> = {
   en: {
     brand: 'PocketPlay',
     title: 'Precision Offline Games',
-    subtitle: '24 ultra-lightweight games sculpted with pure procedural code, light, and shadow. Opens in a blink and runs 100% offline on flights and trains.',
+    subtitle: '25 ultra-lightweight games sculpted with pure procedural code, light, and shadow. Opens in a blink and runs 100% offline on flights and trains.',
     offlineReady: 'Flight-Ready 100%',
     offlineMode: 'Airplane Mode',
     autoSave: 'Auto-saved',
@@ -73,7 +73,7 @@ export const translations: Record<Language, Translations> = {
   ar: {
     brand: 'بوكيت بلاي',
     title: 'ألعاب دقيقة بدون إنترنت',
-    subtitle: '24 لعبة خفيفة جداً مصممة بالكود الخالص والمعادلات بإضاءة وظلال ثلاثية الأبعاد. تُفتح خلال ثوانٍ وتعمل 100% أوفلاين في الطائرة أو القطار.',
+    subtitle: '25 لعبة خفيفة جداً مصممة بالكود الخالص والمعادلات بإضاءة وظلال ثلاثية الأبعاد. تُفتح خلال ثوانٍ وتعمل 100% أوفلاين في الطائرة أو القطار.',
     offlineReady: 'جاهز للطيران 100%',
     offlineMode: 'وضع الطيران',
     autoSave: 'محفوظ تلقائياً',

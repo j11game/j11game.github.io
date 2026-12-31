@@ -22,7 +22,8 @@ export type ArcadeGameId =
   | 'basra'
   | 'tripeaks'
   | 'tarneeb'
-  | 'trix';
+  | 'trix'
+  | 'cake_shop';
 
 export type RetroTheme = 'botanical' | 'alabaster' | 'obsidian' | 'terracotta';
 export type Language = 'en' | 'ar';
@@ -44,6 +45,20 @@ export interface GameMetadata {
 }
 
 export const ARCADE_GAMES: GameMetadata[] = [
+  {
+    id: 'cake_shop',
+    titleAr: 'حلويات الحارة',
+    titleEn: 'Sweet Street',
+    category: 'arcade',
+    categoryAr: 'أكشن ومهارة',
+    categoryEn: 'Arcade',
+    iconGlyph: '🎂',
+    isNew: true,
+    descriptionAr: 'محل كيك كامل إلك: اخبز، حط الكريما، زيّن، وسلّم قبل ما يزعل الزبون! 160 يوم بـ 8 محلات، كنافة ومعمول بالعيد، ومتجر بتطوّر فيه محلك. ومع صاحبك بتشتغلوا بنفس المحل.',
+    descriptionEn: 'Your own cake shop: bake, add the cream, decorate and serve before the guests lose patience! 160 days in 8 places, sweets for Eid, and upgrades for your shop. With a friend you work in the same shop.',
+    controlsInfoAr: 'اكبس الفرن، بعده الكريما، بعدها الزينة، وبعدها الزبون. فيك تكبس كم شي ورا بعض. بالكيبورد: 1-4 أفران، QWER كريما، ASDF زينة، ZXCV زباين.',
+    controlsInfoEn: 'Tap the oven, the cream, the topping, then the guest. You can tap several in a row. Keys: 1-4 ovens, QWER creams, ASDF toppings, ZXCV guests.',
+  },
   {
     id: 'battleship',
     titleAr: 'معركة السفن',
