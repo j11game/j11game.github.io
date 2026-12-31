@@ -4,7 +4,7 @@ import { seeded } from './seeded';
  * The rules of the cake shop, without any drawing: guests, ovens, cooks and money. One device runs `step`;
  * a linked friend only gets the state and keeps it moving with `glide` until the next one comes.
  */
-export const DAYS = 160, ENTER = 1.1;
+export const DAYS = 365, ENTER = 1.1;
 /** Cakes by number. The last two are baked treats that take no cream. */
 export const ROUND = 0, SQUARE = 1, HEART = 2, FLOWER = 3, KUNAFA = 4, MAAMOUL = 5;
 export const CHERRY = 0, CANDLE = 1, DAISY = 2, STAR = 3, MOON = 4, COUPLE = 5, NUTS = 6;
@@ -60,6 +60,14 @@ const MENUS: Menu[] = [
   { shapes: [FLOWER, HEART, ROUND, SQUARE], creams: [0, 4, 3, 1], tops: [CANDLE, CHERRY, STAR, DAISY] },
   { shapes: [SQUARE, FLOWER, KUNAFA, ROUND], creams: [1, 4, 3, 2], tops: [STAR, NUTS, MOON, CHERRY] },
 ];
+/** Two special days in every place: a guest of honour, a rush, no electricity, generous guests */
+export const HONOUR = 1, RUSH = 2, DARK = 3, KIND = 4;
+export const eventOf = (day: number) => (day % 10 === 5 ? 1 + (Math.floor(day / 10) % 4) : day % 10 === 8 ? 1 + ((Math.floor(day / 10) + 2) % 4) : 0);
+/** Something extra to try every day: nobody leaves, a long chain, an empty bin, love for the cat. It pays coins, not points, so the ranking stays fair. */
+export const taskOf = (day: number) => (day < 3 ? -1 : (day * 3 + Math.floor(day / 4)) % 4);
+export const chainFor = (day: number) => Math.min(10, 4 + Math.floor(day / 12));
+export const prizeOf = (day: number) => Math.min(150, 20 + day * 2);
+export const solved = (s: Shop) => [s.served > 0 && !s.lost, s.most >= chainFor(s.day), s.served > 0 && !s.bins, s.pets >= 3][taskOf(s.day)] || false;
 export const placeOf = (day: number) => Math.floor((day - 1) / 10) % MENUS.length;
 const count = (day: number, from: number[]) => from.filter((d) => day >= d).length;
 export function menuOf(day: number): Menu {
@@ -71,20 +79,21 @@ export function menuOf(day: number): Menu {
   };
 }
 
-export const OVENS = 0, TRAYS = 1, SHOES = 2, TV = 3, SHELVES = 4, KETTLE = 5, SIZE = 6, MIXER = 7;
+export const OVENS = 0, TRAYS = 1, SHOES = 2, TV = 3, SHELVES = 4, KETTLE = 5, SIZE = 6, MIXER = 7, ROBOT = 8;
 export const GOODS = [
   { icon: '🔥', ar: 'فرن أسرع', en: 'Faster ovens', most: 4, cost: 80 },
   { icon: '🥧', ar: 'صينيتين بكل فرن', en: 'Two trays per oven', most: 1, cost: 1400 },
   { icon: '👟', ar: 'بوط سريع', en: 'Fast shoes', most: 4, cost: 100 },
   { icon: '📺', ar: 'تلفزيون للزباين', en: 'TV for the guests', most: 4, cost: 150 },
-  { icon: '🍽', ar: 'رف زيادة', en: 'One more shelf', most: 2, cost: 220 },
+  { icon: '🍽', ar: 'صينية انتظار زيادة', en: 'One more waiting tray', most: 2, cost: 220 },
   { icon: '☕', ar: 'شاي يهدّيهم', en: 'Calming tea', most: 4, cost: 180 },
   { icon: '🏪', ar: 'كبّر المحل', en: 'Bigger shop', most: 2, cost: 350 },
   { icon: '🥣', ar: 'خلاطة كريمة', en: 'Cream mixer', most: 4, cost: 120 },
+  { icon: '🤖', ar: 'روبوت بيخبز لحاله', en: 'Robot that bakes', most: 3, cost: 2500 },
 ];
 export const priceOf = (i: number, have: number) => Math.round((GOODS[i].cost * 3.2 ** have) / 10) * 10;
 /** Seconds in the oven. The first days bake fast, so that nobody waits while learning. */
-export const bakeTime = (up: number[], day: number) => [6.5, 5.2, 4.2, 3.4, 2.7][up[OVENS]] * Math.min(1, 0.5 + day * 0.07);
+export const bakeTime = (up: number[], day: number) => [6.5, 5.2, 4.2, 3.4, 2.7][up[OVENS]] * Math.min(1, 0.5 + day * 0.07) * (eventOf(day) === DARK ? 1.2 : 1);
 const pace = (up: number[]) => 1 + up[SHOES] * 0.18;
 
 /** Something nice for the shop: one of three to choose after every day won. Even ones calm the guests, odd ones bring tips. */
@@ -114,9 +123,9 @@ export function offers(p: Prog): number[] {
 
 export const seatsOf = (s: { p: Prog }) => 3 + s.p.up[SIZE];
 
-interface Plan { at: number; who: number; order: Cake; other: number }
+interface Plan { at: number; who: number; order: Cake; other: number; gold?: boolean }
 const plans = new Map<string, Plan[]>();
-const crowd = (day: number, duo: boolean, size: number) => Math.round((6 + 14 * (1 - Math.exp(-day / 34)) + (day % 10 ? 0 : 3)) * (duo ? 1.7 : 1) * (1 + size * 0.12));
+const crowd = (day: number, duo: boolean, size: number) => Math.round((6 + 14 * (1 - Math.exp(-day / 34)) + (day % 10 ? 0 : 3)) * (duo ? 1.7 : 1) * (1 + size * 0.12) * (eventOf(day) === RUSH ? 1.4 : 1));
 /** All guests of a day, the same on every device. A bigger shop gets more of them. */
 export function planOf(day: number, duo: boolean, size = 0): Plan[] {
   const key = `${day}${duo}${size}`, old = plans.get(key);
@@ -145,20 +154,23 @@ export function planOf(day: number, duo: boolean, size = 0): Plan[] {
     const rest = m.tops.filter((x) => x !== order.top);
     list.push({ at, who, order, other: who === KID && rest.length && !bare(order.tiers[0].s) ? pick(rest) : -1 });
     // Now and then two come together
-    at += ((10.4 - 6.4 * hard) / (1 + size * 0.1)) * (duo ? 0.62 : 1) * (day > 5 && r() < 0.18 ? 0.3 : 0.8 + r() * 0.5) * (0.72 + 0.28 * order.tiers.length);
+    at += ((10.4 - 6.4 * hard) / (1 + size * 0.1)) * (duo ? 0.62 : 1) * (eventOf(day) === RUSH ? 0.75 : 1) * (day > 5 && r() < 0.18 ? 0.3 : 0.8 + r() * 0.5) * (0.72 + 0.28 * order.tiers.length);
   }
+  // The golden one pays three times as much
+  if (eventOf(day) === HONOUR) list[n >> 1].gold = list[n - 2].gold = true;
+  else if (day > 3 && r() < 0.5) list[2 + Math.floor(r() * (n - 3))].gold = true;
   if (plans.size > 8) plans.clear();
   plans.set(key, list);
   return list;
 }
-const worth = (o: Cake, who: number) => Math.round((8 + o.tiers.length * 10 + (o.top < 0 ? 0 : 4)) * PEOPLE[who].pay);
+const worth = ({ order: o, who, gold }: { order: Cake; who: number; gold?: boolean }) => Math.round((8 + o.tiers.length * 10 + (o.top < 0 ? 0 : 4)) * PEOPLE[who].pay * (gold ? 3 : 1));
 /** Money for one, two and three stars */
 export function goalsOf(day: number, duo: boolean): number[] {
-  const all = planOf(day, duo).reduce((a, p) => a + worth(p.order, p.who), 0), k = Math.min(1.1, 0.55 + day * 0.03);
+  const all = planOf(day, duo).reduce((a, p) => a + worth(p), 0), k = Math.min(1.1, 0.55 + day * 0.03) + Math.max(0, Math.min(0.15, (day - 40) * 0.001));
   return [0.85, 1.2, 1.6].map((x) => Math.round((all * x * k) / 5) * 5);
 }
 
-export interface Guest { id: number; who: number; order: Cake; other: number; seat: number; t: number; mood: number; out: number; got: Cake | null }
+export interface Guest { id: number; who: number; order: Cake; other: number; seat: number; t: number; mood: number; out: number; got: Cake | null; gold?: boolean }
 export interface Cook { at: number; to: number; k: number; busy: number; hand: Cake | null; cup: boolean; todo: number[] }
 /** Something to hear and see: `k` what, `at` where, `v` how much */
 export interface Note { n: number; k: string; at: number; v: number; who: number }
@@ -176,14 +188,16 @@ export interface Shop {
   phase: 'ready' | 'play' | 'pause' | 'end';
   p: Prog; day: number; duo: boolean; t: number; money: number; next: number; guests: Guest[]; ovens: number[][]; shelf: (Cake | null)[]; tea: number; cooks: Cook[];
   served: number; lost: number; tips: number; chain: number; most: number; got: number; news: Note[]; count: number;
+  /** When the robot last put something in the oven */
+  robot: number;
   /** Which cook each player chose */
   looks: number[];
-  /** When the cat was petted */
-  pet: number;
+  /** When the cat was petted, how often, and how much went into the bin */
+  pet: number; pets: number; bins: number;
 }
 export const newShop = (p: Prog, duo = false, phase: Shop['phase'] = 'ready'): Shop => ({
-  phase, p, day: p.day, duo, t: 0, money: 0, next: 0, guests: [], ovens: menuOf(p.day).shapes.map(() => Array(1 + p.up[TRAYS]).fill(-1)), shelf: Array(1 + p.up[SHELVES]).fill(null), tea: 1,
-  cooks: duo ? [newCook(1), newCook(2)] : [newCook(1)], served: 0, lost: 0, tips: 0, chain: 0, most: 0, got: 0, news: [], count: 0, looks: [0, 1], pet: -99,
+  phase, p, day: p.day, duo, t: 0, money: 0, next: 0, guests: [], ovens: menuOf(p.day).shapes.map(() => Array(1 + p.up[TRAYS]).fill(-1)), shelf: Array(2 + p.up[SHELVES]).fill(null), tea: 1,
+  cooks: duo ? [newCook(1), newCook(2)] : [newCook(1)], served: 0, lost: 0, tips: 0, chain: 0, most: 0, got: 0, news: [], count: 0, looks: [0, 1], pet: -99, pets: 0, bins: 0, robot: 0,
 });
 export const COOKS = 5;
 
@@ -200,7 +214,7 @@ const open = (c: Cake) => c.top < 0 && c.tiers.length < 3 && !bare(c.tiers[0].s)
 /** Only time passes: nothing is decided here, so a linked friend can run it too. */
 export function glide(s: Shop, dt: number) {
   if (s.phase !== 'play') return;
-  const { up } = s.p, calm = (43 - 17 * (1 - Math.exp(-s.day / 60))) * (1 + up[TV] * 0.12 + sum(s.p.decor, 0) * 0.01);
+  const { up } = s.p, calm = (43 - 17 * (1 - Math.exp(-s.day / 60))) * (1 + up[TV] * 0.12 + sum(s.p.decor, 0) * 0.01) * (eventOf(s.day) ? 1.15 : 1);
   s.t += dt;
   for (const o of s.ovens) for (let i = 0; i < o.length; i++) if (o[i] >= 0) o[i] = Math.min(1, o[i] + dt / bakeTime(up, s.day));
   s.tea = Math.min(1, s.tea + dt / [99, 18, 13, 9, 6][up[KETTLE]]);
@@ -245,7 +259,7 @@ function act(s: Shop, c: Cook, me: number, spot: number) {
       g.mood = Math.max(0.02, g.mood - 0.07);
       return note(s, 'wrong', spot, 0, me);
     }
-    const base = worth(g.order, g.who), tip = Math.round(base * (0.6 + sum(s.p.decor, 1) * 0.012) * g.mood * (g.who === CRITIC && g.mood > 0.55 ? 2.5 : 1));
+    const base = worth(g), tip = Math.round(base * (eventOf(s.day) > RUSH ? 1.6 : 1) * (0.6 + sum(s.p.decor, 1) * 0.012) * g.mood * (g.who === CRITIC && g.mood > 0.55 ? 2.5 : 1));
     s.chain++;
     s.most = Math.max(s.most, s.chain);
     // Guests who leave happy one after another bring a little more
@@ -297,6 +311,7 @@ function act(s: Shop, c: Cook, me: number, spot: number) {
     return note(s, 'cup', spot, 0, me);
   }
   if (!h && !c.cup) return no();
+  if (h) s.bins++;
   c.hand = null;
   c.cup = false;
   note(s, 'bin', spot, 0, me);
@@ -320,6 +335,16 @@ export function step(s: Shop, dt: number) {
       c.k = 0;
     }
   });
+  // The robot bakes what is missing
+  if (s.p.up[ROBOT] && s.t - s.robot > [0, 4.5, 2.5, 1][s.p.up[ROBOT]]) {
+    const spot = missing(s, s.guests.filter((g) => !g.out && g.t > ENTER));
+    if (spot >= 0) {
+      const o = s.ovens[spot % 10];
+      o[o.findIndex((x) => x < 0)] = 0;
+      s.robot = s.t;
+      note(s, 'bake', spot, 1);
+    }
+  }
   for (const g of s.guests) {
     if (g.out) continue;
     if (g.other >= 0 && g.mood < 0.62) {
@@ -340,7 +365,9 @@ export function step(s: Shop, dt: number) {
   if (p && s.t >= p.at) {
     const n = seatsOf(s), free = Array.from({ length: n }, (_, i) => i).sort((a, b) => Math.abs(a - (n - 1.1) / 2) - Math.abs(b - (n - 1.1) / 2)).find((x) => !s.guests.some((g) => g.seat === x && (!g.out || g.t < 0.5)));
     if (free !== undefined) {
-      s.guests.push({ id: s.next++, who: p.who, order: p.order, other: p.other, seat: free, t: 0, mood: 1, out: 0, got: null });
+      // Every second one takes what waits finished on a tray, so nothing was made for nothing
+      const old = s.next % 2 && p.who !== BRIDE ? s.shelf.find((x) => x && (last(x).c >= 0 || bare(last(x).s)) && !s.guests.some((g) => !g.out && fits(x, g.order))) : null;
+      s.guests.push({ id: s.next++, who: p.who, gold: p.gold, order: old ? (JSON.parse(JSON.stringify(old)) as Cake) : p.order, other: old ? -1 : p.other, seat: free, t: 0, mood: 1, out: 0, got: null });
       note(s, 'in', free);
     }
   }
@@ -352,6 +379,7 @@ function close(s: Shop) {
   const { p } = s;
   s.got = goalsOf(s.day, s.duo).filter((x) => s.money >= x).length;
   p.coins += s.got ? s.money : Math.round(s.money / 2);
+  if (solved(s)) p.coins += prizeOf(s.day);
   p.best = Math.max(p.best, s.money);
   if (s.got) {
     const stars = p.stars.padEnd(s.day, '0').split('');
@@ -369,6 +397,7 @@ export function pet(s: Shop, me: number) {
   const glad = s.t - s.pet > 14;
   if (glad) {
     s.pet = s.t;
+    s.pets++;
     for (const g of s.guests) if (!g.out) g.mood = Math.min(1, g.mood + 0.1);
   }
   note(s, 'cat', CAT * 10, glad ? 1 : 0, me);
@@ -384,6 +413,23 @@ export function ask(s: Shop, me: number, spot: number) {
 
 /** Is `c` on its way to become `o`? */
 const fits = (c: Cake, o: Cake) => (c.top < 0 || same(c, o)) && c.tiers.length <= o.tiers.length && c.tiers.every((x, i) => x.s === o.tiers[i].s && (x.c < 0 ? i === c.tiers.length - 1 : x.c === o.tiers[i].c));
+
+/** The oven that should bake something for these guests, or -1 */
+function missing(s: Shop, list: Guest[]): number {
+  const { shapes } = menuOf(s.day), have = s.ovens.map((o) => o.filter((x) => x >= 0).length);
+  for (const x of [...s.shelf, ...s.cooks.map((c) => c.hand)]) for (const t of x?.tiers || []) have[shapes.indexOf(t.s)]++;
+  for (const g of list) for (const t of g.order.tiers) {
+    const i = shapes.indexOf(t.s);
+    if (--have[i] < 0 && s.ovens[i].some((x) => x < 0)) return OVEN * 10 + i;
+  }
+  return -1;
+}
+
+/** The cook holds a cake that nobody asked for, and there is a free tray for it: which one? */
+export function stray(s: Shop, me = 0): number {
+  const h = s.cooks[me].hand, room = s.shelf.indexOf(null);
+  return h && room >= 0 && !s.guests.some((g) => !g.out && fits(h, g.order)) ? SHELF * 10 + room : -1;
+}
 
 /** The next sensible thing to do: the hand of the demo, the arrow of the first days, and the player of the tests. */
 export function advise(s: Shop, me = 0): number {
@@ -406,7 +452,7 @@ export function advise(s: Shop, me = 0): number {
   if (h) {
     const g = mine.find((x) => fits(h, x.order)) || wait.find((x) => fits(h, x.order)), room = s.shelf.indexOf(null);
     if (g) return then(h, g);
-    return room >= 0 && h.top < 0 ? SHELF * 10 + room : BIN * 10;
+    return room >= 0 && (h.top < 0 || s.shelf.filter((x) => !x).length > 1) ? SHELF * 10 + room : BIN * 10;
   }
   if (up[KETTLE] && s.tea >= 1 && wait[0]?.mood < 0.35) return TEA * 10;
   for (const g of mine) {
