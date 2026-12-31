@@ -355,6 +355,12 @@ body.theme-terracotta {
 .pc-mark { left: auto; right: -9%; top: -7%; font-size: calc(var(--u) * 0.42); }
 .pc-mark[data-mark='10'] { background: #dfe6ee; }
 .pc-mark[data-mark='0'] { background: #6b2b33; color: #ffd9dc; }
+/* Almost a mork: gold on the way to 20, silver to 10; dashed with two cards missing, a full line with one. 36% is how far the cards of a meld lie apart. */
+.pc-near { position: absolute; inset: -3px -3px -3px calc((6 - var(--near)) * -36% - 3px); border: 1.5px dashed #ffd76a; border-radius: 0.5rem; opacity: 0.6; pointer-events: none; }
+.pc-near[data-near='1'] { border-style: solid; opacity: 0.9; }
+.pc-near[data-for='10'] { border-color: #dfe6ee; }
+.pc-mark.pc-soon { font-size: calc(var(--u) * 0.26); background: #10141fd9; color: #ffd76a; box-shadow: inset 0 0 0 1px currentColor; }
+.pc-mark.pc-soon[data-mark='10'] { color: #dfe6ee; }
 .pc.held, .pc.held .pc-y { transition: none; }
 .pc.held .card-front { box-shadow: 0 16px 26px #0008; }
 .pc.can .pc-y { cursor: pointer; }
