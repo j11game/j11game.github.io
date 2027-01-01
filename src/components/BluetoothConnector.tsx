@@ -3,6 +3,7 @@ import { btManager, P2PStatus } from '../utils/bluetooth';
 import { soundLink, SoundProtocolMode } from '../utils/soundLink';
 import { soundFx } from '../utils/audio';
 import { Nearby } from './Nearby';
+import { SOLO } from '../utils/storage';
 import { buildFlightFile, shareFlightFile } from '../utils/flightFile';
 import {
   Wifi,
@@ -568,7 +569,7 @@ export const BluetoothConnector: React.FC<BluetoothConnectorProps> = ({
                 {ar ? 'العبوا سوا' : 'Play together'}
               </h2>
               <p className="text-[11px] arcade-muted truncate">
-                {ar ? 'نفس الواي فاي، لحد أربعة' : 'Same Wi-Fi, up to four'}
+                {SOLO ? (ar ? 'بالبيت أو حول العالم، لحد أربعة' : 'At home or around the world, up to four') : ar ? 'نفس الواي فاي، لحد أربعة' : 'Same Wi-Fi, up to four'}
               </p>
             </div>
           </div>
