@@ -3,7 +3,7 @@ import { CardFace, type RenderableCard } from './CardRenderer';
 import { useCards, type Deck } from './decks';
 
 /** Where a card lies. One unit is the width of a card; its height is 1.36. */
-export interface Laid { card: RenderableCard; x: number; y: number; z: number; tilt?: number; delay?: number; can?: boolean; glow?: boolean; /** Would fit somewhere */ fit?: boolean; dim?: boolean; /** Travel time in ms */ slow?: number; /** The mark is still this many cards away: only a thin frame around the whole row, no number */ near?: number; /** Smaller than the others; x and y stay its corner */ k?: number; /** A small note on the card, and a big one */ tag?: string; mark?: string }
+export interface Laid { card: RenderableCard; x: number; y: number; z: number; tilt?: number; delay?: number; can?: boolean; glow?: boolean; /** 1: fits a meld, 2: part of a new one */ fit?: number; dim?: boolean; /** Travel time in ms */ slow?: number; /** The mark is still this many cards away: only a thin frame around the whole row, no number */ near?: number; /** Smaller than the others; x and y stay its corner */ k?: number; /** A small note on the card, and a big one */ tag?: string; mark?: string }
 /** A place for cards: an empty frame, and a target for a card that is dragged (`tall`: anywhere below it too). */
 export interface Spot { id: string; x: number; y: number; tall?: boolean; hidden?: boolean; label?: React.ReactNode }
 
@@ -47,7 +47,7 @@ const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, fit, di
     <div
       ref={el}
       data-card={card.id}
-      className={`pc ${held ? 'held' : ''} ${can ? 'can' : ''} ${glow ? 'glow' : fit ? 'fit' : ''} ${dim ? 'dim' : ''}`}
+      className={`pc ${held ? 'held' : ''} ${can ? 'can' : ''} ${glow ? 'glow' : ['', 'fit', 'fit new'][fit || 0]} ${dim ? 'dim' : ''}`}
       style={{ width: u, height: u * TALL, zIndex: held ? 900 + z : z, transform: `translateX(${(x - (1 - k) / 2) * u + dx}px)`, transitionDelay: `${delay}ms`, ...(slow && { '--t': `${slow}ms` }) } as React.CSSProperties}
     >
       <div className="pc-y" style={{ transform: `translateY(${(y - ((1 - k) / 2) * TALL) * u + dy}px) rotate(${tilt}deg) scale(${k})` }}>

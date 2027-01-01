@@ -30,6 +30,8 @@ export interface Mork extends Play {
   last?: number;
   /** Without a stock: turns in a row in which nothing was laid */
   idle?: number;
+  /** Turns finished in this deal */
+  turns?: number;
   scores: number[];
   gain: number[];
   round: number;
@@ -157,7 +159,7 @@ export function newMork(rules: Rules = MORK_BASE, scores = [0, 0], dealer = Math
   const pack = shuffled(Array.from({ length: 106 }, (_, i) => i), rnd), first = (dealer + 1) % 4, take = (n: number) => pack.splice(0, n);
   return {
     rules: cleanRules(MORK_RULES, MORK_BASE, rules), phase: 'play', dealer, turn: first, hands: [0, 1, 2, 3].map((i) => take(i === first ? 15 : 14)), packs: [take(11), take(11)], stock: pack,
-    open: [0, 0], floor: [], melds: [[], []], got: [], ban: -1, parts: [], slam: false, scores, gain: [], round, winner: null, trick: [], lead: first, voids: [],
+    open: [0, 0], floor: [], melds: [[], []], got: [], ban: -1, parts: [], slam: false, scores, gain: [], round, winner: null, trick: [], lead: first, voids: [], turns: 0,
   };
 }
 export const isDealt = (s: Mork) => s.stock.length === 27 && !s.floor.length && !s.melds.some((m) => m.length);
@@ -167,14 +169,14 @@ export function mayOpen(s: Mork, team: number): boolean {
   const v = s.melds[team].map(worth);
   return s.open[team] ? s.melds[team].some((m) => m.suit >= 0 && worth(m) === 20) && v.reduce((a, b) => a + b, 0) >= 40 : v.some((n) => n >= (s.rules.first || 10));
 }
-/** Laying is allowed in the whole turn, also before a card is drawn; throwing only after it */
-const mine = (s: Mork, seat: number) => s.phase !== 'sum' && s.turn === seat;
+/** Laying is allowed in the whole turn, also before a card is drawn, and out of turn once the partner has finished a turn and is not playing now. A game saved without `turns` is past that. */
+export const mayLay = (s: Mork, seat: number) => s.phase !== 'sum' && (s.turn === seat || (s.turn !== (seat + 2) % 4 && (s.turns ?? 4) > (seat + 6 - s.lead) % 4));
 const held = (s: Mork, seat: number, cards: unknown): cards is number[] => Array.isArray(cards) && cards.length > 0 && new Set(cards).size === cards.length && cards.every((c) => s.hands[seat].includes(c));
 
 /** Without a stock play goes on with the floor, until everybody had a turn and nothing was laid */
 const turnOver = (s: Mork, got: number[] = []): Mork => {
   const idle = s.stock.length ? undefined : (s.idle ?? -1) + 1;
-  return idle === 4 ? count(s, -1) : { ...s, phase: 'draw', turn: (s.turn + 1) % 4, ban: -1, got, idle };
+  return idle === 4 ? count(s, -1) : { ...s, phase: 'draw', turn: (s.turn + 1) % 4, ban: -1, got, idle, turns: (s.turns ?? 4) + 1 };
 };
 /** Without a stock this passes the turn on */
 export function draw(s: Mork, seat: number): Mork {
@@ -193,35 +195,35 @@ function emptied(s: Mork, seat: number): Mork | null {
   if (!mayOpen(s, t)) return null;
   if (s.open[t]) return count(s, t);
   const pack = s.packs[0];
-  return { ...s, packs: s.packs.slice(1), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), got: pack, ban: -1, idle: -1 };
+  return { ...s, packs: s.packs.slice(1), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), idle: -1, ...(s.turn === seat && { got: pack, ban: -1 }) };
 }
 /** Puts the cards of a meld down. At the end of a turn one card must go to the floor, so there has to be one that may, unless one is still to be drawn. */
 function place(s: Mork, seat: number, cards: number[], melds: Meld[]): Mork {
   const t = seat % 2, hand = s.hands[seat].filter((c) => !cards.includes(c));
   const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)), idle: -1 };
   if (!hand.length) return emptied(next, seat) || s;
-  return s.phase === 'play' && hand.length === 1 && (hand[0] === s.ban || !mayOpen(next, t)) ? s : next;
+  return s.phase === 'play' && s.turn === seat && hand.length === 1 && (hand[0] === s.ban || !mayOpen(next, t)) ? s : next;
 }
 export function lay(s: Mork, seat: number, cards: unknown, pick = 0): Mork {
-  if (!mine(s, seat) || !held(s, seat, cards)) return s;
+  if (!mayLay(s, seat) || !held(s, seat, cards)) return s;
   const m = layouts(cards)[pick];
   return m ? place(s, seat, cards, [...s.melds[seat % 2], m]) : s;
 }
 export function add(s: Mork, seat: number, i: number, cards: unknown, pick = 0): Mork {
   const old = s.melds[seat % 2][i];
-  if (!mine(s, seat) || !old || !held(s, seat, cards)) return s;
+  if (!mayLay(s, seat) || !old || !held(s, seat, cards)) return s;
   const m = adds(old, cards, swaps(s))[pick];
   return m ? place(s, seat, cards, s.melds[seat % 2].map((x, k) => (k === i ? m : x))) : s;
 }
 /** The stand-in at one end of a run goes to the other end */
 export function shift(s: Mork, seat: number, i: number): Mork {
-  const t = seat % 2, to = mine(s, seat) && swaps(s) && s.melds[t][i] && moved(s.melds[t][i])[0];
+  const t = seat % 2, to = mayLay(s, seat) && swaps(s) && s.melds[t][i] && moved(s.melds[t][i])[0];
   return to ? { ...s, melds: s.melds.map((m, k) => (k === t ? m.map((x, n) => (n === i ? to : x)) : m)) } : s;
 }
 /** A joker or a two is not thrown while there is another card to throw */
 export const kept = (s: Mork, seat: number, c: number) => wild(c) && s.hands[seat].some((o) => !wild(o) && o !== s.ban);
 export function toss(s: Mork, seat: number, c: number): Mork {
-  if (s.phase !== 'play' || !mine(s, seat) || !s.hands[seat].includes(c) || c === s.ban || kept(s, seat, c)) return s;
+  if (s.phase !== 'play' || s.turn !== seat || !s.hands[seat].includes(c) || c === s.ban || kept(s, seat, c)) return s;
   let next: Mork | null = { ...s, hands: s.hands.map((h, i) => (i === seat ? h.filter((x) => x !== c) : h)), floor: [...s.floor, c] };
   if (!next.hands[seat].length) next = emptied(next, seat);
   if (!next) return s;
@@ -251,7 +253,7 @@ export const joins = (s: Mork, seat: number) => s.hands[seat].filter((c, _, hand
 }));
 
 /** The new melds a hand holds without help from a wild card (a two in its own run is none) */
-function finds(hand: number[]): number[][] {
+export function finds(hand: number[]): number[][] {
   const out: number[][] = [];
   for (let r = 2; r < 14; r++) {
     const all = hand.filter((c) => !wild(c) && spot(c) === r);
