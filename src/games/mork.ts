@@ -17,6 +17,8 @@ export interface Mork extends Play {
   packs: number[][];
   /** Which team has emptied a hand and taken its pack */
   open: number[];
+  /** The pack a team has taken and not laid a card of yet: until then it does not count as opened */
+  shut?: number[][];
   floor: number[];
   melds: Meld[][];
   /** What came into the hand in this turn */
@@ -198,12 +200,12 @@ function emptied(s: Mork, seat: number): Mork | null {
   if (!mayOpen(s, t)) return null;
   if (s.open[t]) return count(s, t);
   const pack = s.packs[0];
-  return { ...s, packs: s.packs.slice(1), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), ...(s.turn === seat && { got: pack, ban: -1 }) };
+  return { ...s, packs: s.packs.slice(1), shut: [0, 1].map((i) => (i === t ? pack : s.shut?.[i] ?? [])), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), ...(s.turn === seat && { got: pack, ban: -1 }) };
 }
 /** Puts the cards of a meld down. At the end of a turn one card must go to the floor, so there has to be one that may, unless one is still to be drawn. */
 function place(s: Mork, seat: number, cards: number[], melds: Meld[]): Mork {
   const t = seat % 2, hand = s.hands[seat].filter((c) => !cards.includes(c));
-  const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)) };
+  const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)), shut: s.shut?.map((p, i) => (i === t && cards.some((c) => p.includes(c)) ? [] : p)) };
   if (!hand.length) return emptied(next, seat) || s;
   return s.phase === 'play' && s.turn === seat && hand.length === 1 && (hand[0] === s.ban || !mayOpen(next, t)) ? s : next;
 }
@@ -235,8 +237,9 @@ export function toss(s: Mork, seat: number, c: number): Mork {
 }
 /** Nobody opened: the deal does not count and the cards are dealt again */
 export const redeal = (s: Mork) => !s.open[0] && !s.open[1];
-/** The deal is over: `out` is the team that emptied its last hand, or -1 when nobody can go on. */
+/** The deal is over: `out` is the team that emptied its last hand, or -1 when nobody can go on. Whoever could not play from the pack yet has not opened. */
 export function count(s: Mork, out: number): Mork {
+  s = { ...s, open: s.open.map((o, t) => (t !== out && s.shut?.[t]?.length ? 0 : o)) };
   const rule = s.rules.slam ?? MORK_BASE.slam, slam = rule > 0 && out >= 0 && !s.open[1 - out];
   const parts = [0, 1].map((t) => [s.melds[t].reduce((n, m) => n + worth(m), 0), halves(s.melds[t].flatMap((m) => m.cards)) / 2, -halves([...s.hands[t], ...s.hands[t + 2]]) / 2, s.open[t] ? 0 : -10]);
   const gain = parts.map((p, t) => (redeal(s) ? 0 : slam ? (t === out ? 80 : 0) : Math.round(p.reduce((a, b) => a + b, 0)))), scores = s.scores.map((n, i) => n + gain[i]);
@@ -252,15 +255,18 @@ export function nextMork(s: Mork): Mork {
   return { ...newMork(s.rules, s.scores, dealer, s.round + 1), last: s.slam ? won : undefined, pet: won >= 0 };
 }
 
-/** The cards of a hand that go on with a meld of the team, also those that fit once another one lies there. A stand-in fits nearly everywhere, so it does not count. */
-export const joins = (s: Mork, seat: number) => s.hands[seat].filter((c, _, hand) => s.melds[seat % 2].some((m) => {
-  for (let x = m, rest = hand; ; ) {
-    const next = rest.map((o) => [o, adds(x, [o], swaps(s))[0]] as const).find(([, to]) => to && standIns(to) <= standIns(x));
-    if (!next) return false;
-    if (next[0] === c) return true;
-    [x, rest] = [next[1], rest.filter((o) => o !== next[0])];
+/** A meld with all of these cards that fit, also those that fit once another one lies there. A stand-in fits nearly everywhere, so it does not count. */
+function grown(s: Mork, m: Meld, cards: number[]): Meld {
+  for (;;) {
+    const next = cards.map((o) => [o, adds(m, [o], swaps(s))[0]] as const).find(([, to]) => to && standIns(to) <= standIns(m));
+    if (!next) return m;
+    [m, cards] = [next[1], cards.filter((o) => o !== next[0])];
   }
-}));
+}
+/** The cards of a hand that go on with a meld of the team */
+export const joins = (s: Mork, seat: number) => s.hands[seat].filter((c) => s.melds[seat % 2].some((m) => grown(s, m, s.hands[seat]).cards.includes(c)));
+/** What these cards add to the morks of a team */
+const brings = (s: Mork, t: number, cards: number[]) => s.melds[t].reduce((n, m) => n + worth(grown(s, m, cards)) - worth(m), 0);
 
 /** The cards of the new melds a hand could lay side by side, the longest first: a card of a run is not shown for equal cards too */
 export const fresh = (hand: number[]) => finds([...hand].sort((a, b) => a - b)).reduce<number[]>((all, m) => (m.some((c) => all.includes(c)) ? all : [...all, ...m]), []);
@@ -376,12 +382,16 @@ export function think(s: Mork, seat: number, level: number): Mork {
   const t = seat % 2, hand = s.hands[seat], melds = s.melds[t], late = s.stock.length < 9, dump = late || (mayOpen(s, t) && hand.length < 9);
   const runs = (cards: number[]) => finds(cards).filter((x) => dump || edge(x[0]) || spot(x[0]) !== spot(x[1]));
   if (s.phase === 'draw') {
-    const all = [...hand, ...s.floor], used = new Set([...runs(all).flat(), ...s.floor.filter((c) => wild(c) || fits(s, t, c))]);
+    const all = [...hand, ...s.floor], used = new Set([...runs(all).flat(), ...melds.flatMap((m) => grown(s, m, all).cards), ...s.floor.filter((c) => wild(c) || fits(s, t, c))]);
+    // The head of a 20 this team is building is never left there
+    const clean = level ? melds.filter((m) => m.cards.length > 3 && hopeful(s, m)) : [], heads = s.floor.filter((c) => head(c, clean) && used.add(c)).length;
     // Many cards make long runs, and what stays there is for the next one: one useful card is enough, until what is held may soon be counted
     const good = s.floor.filter((c) => used.has(c)).length, bad = s.floor.length - good, ending = s.open[1 - t] > 0 && (s.hands[(seat + 1) % 4].length < 4 || s.hands[(seat + 3) % 4].length < 4), slow = late || ending ? 1.6 : s.open[t] && dump ? 2 : -0.1;
     // Who knows the game hardly draws: the floor is known, and what stays there is for the next one. Who does not know it draws and draws.
     const more = level > 1 && !late && !ending ? s.floor.filter((c) => !used.has(c)).reduce((n, c) => n + Math.min(1, ties(c, all, melds, dump) / 8 + head(c, melds) / 16 + head(c, s.melds[1 - t]) / 16 + near(c, known(s, (seat + 1) % 4)) / 4), 0) * 1.5 : 0;
-    if (good + more - bad * slow > (level ? 0.4 : 1.4)) return take(s, seat);
+    // A mork lies there for this hand, or for the next one with the cards everybody has seen
+    const mork = brings(s, t, all) - brings(s, t, hand) + (level ? brings(s, 1 - t, [...s.floor, ...known(s, (seat + 1) % 4)]) : 0);
+    if (mork + heads * 2 + good + more - bad * slow > (level ? 0.4 : 1.4)) return take(s, seat);
     return draw(s, seat);
   }
   if (s.phase === 'sum') return s;
@@ -391,9 +401,11 @@ export function think(s: Mork, seat: number, level: number): Mork {
   // The easier ones do not see everything
   const blind = () => Math.random() < [0.15, 0.05, 0][level];
   melds.forEach((m, i) => {
+    // Nobody overlooks a mork that is in the hand
+    const sure = worth(grown(s, m, hand)) > worth(m);
     for (const c of hand) {
       const [to] = adds(m, [c], swaps(s));
-      if (!to || blind() || worth(to) < worth(m)) continue;
+      if (!to || (!sure && blind()) || worth(to) < worth(m)) continue;
       if (!late && swaps(s) && closes(m, to) && (mayOpen(s, t) || worth(to) <= worth(m))) continue;
       const n = to.cards.length, gain = worth(to) > worth(m), next = add(s, seat, i, [c]);
       if (standIns(to) <= standIns(m)) {
@@ -410,7 +422,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
   const best = moves.sort((a, b) => b[0] - a[0])[0], hide = level > 1 && (s.turns ?? 99) < 8;
   if (best && !hide) return best[1];
   const cost = (c: number) => {
-    const theirs = level > 0 && fits(s, 1 - t, c) ? 3 + Math.min(8, s.floor.length) : 0;
+    const theirs = level > 0 && fits(s, 1 - t, c) ? 3 + Math.min(8, s.floor.length) : 0, gift = level ? brings(s, 1 - t, [...s.floor, c, ...known(s, (seat + 1) % 4)]) * 2 : 0;
     // The middle of a suit is what every run goes through, and the head of a mork is never thrown
     const twin = hand.some((o) => o !== c && o % 52 === c % 52 && !wild(c)), keep = level && !wild(c) ? (twin ? 0 : head(c, melds) * 3) + (late || edge(c) ? 0 : 4) : 0;
     // The best ones remember what the next one collects and had no use for, and throw the partner what goes with his cards when it is of no use to the others
@@ -418,7 +430,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
     const mind = level > 1 && !wild(c) ? foes + help * (foes || theirs || head(c, s.melds[1 - t]) ? 1 : -2) - Math.min(2, near(c, s.threw?.[(seat + 1) % 4] ?? [])) + head(c, s.melds[1 - t]) * 0.4 : 0;
     // The same card lies in a run of theirs already: they have no use for a second one, and of any other card nobody can be sure
     const safe = level && !wild(c) && !theirs && s.melds[1 - t].some((m) => m.suit >= 0 && m.cards.some((o) => o % 52 === c % 52 && o < JOKER)) ? -5 : 0;
-    return safe + keep + mind + (wild(c) ? 90 : 0) + ties(c, hand, melds, dump) + (fits(s, t, c) ? 9 : 0) + theirs - (late ? half(c) * 3 : half(c)) + Math.random() * [4, 2, 0][level];
+    return gift + safe + keep + mind + (wild(c) ? 90 : 0) + ties(c, hand, melds, dump) + (fits(s, t, c) ? 9 : 0) + theirs - (late ? half(c) * 3 : half(c)) + Math.random() * [4, 2, 0][level];
   };
   const away = hand.filter((c) => c !== s.ban).map((c) => [cost(c), c]).sort((a, b) => a[0] - b[0]);
   for (const [, c] of away) {
