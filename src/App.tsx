@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { ArcadeGameId, RetroTheme, Language, ARCADE_GAMES } from './types/arcade';
 import { ArcadeHeader } from './components/ArcadeHeader';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { ArcadeLobby } from './components/ArcadeLobby';
 import { soundFx } from './utils/audio';
 import { Hand, ArrowLeft, ArrowRight, HelpCircle, Save, Share2, Play, X, Gamepad2, Wifi, Maximize, Minimize, Volume2, VolumeX } from 'lucide-react';
@@ -15,7 +16,7 @@ import { DUELS, Duel } from './components/Duel';
 import { useLink } from './hooks/useLink';
 import { buildFlightFile, flightInvite } from './utils/flightFile';
 import { translations } from './utils/i18n';
-import { clearGameState, loadGameState } from './utils/storage';
+import { clearGameState, loadGameState, SOLO } from './utils/storage';
 import { startUpdates, onUpdateReady, checkForUpdate, applyUpdate, isReplaced, isUntouched } from './utils/autoUpdate';
 import { initGlobalRankSync } from './utils/globalRank';
 
@@ -83,17 +84,19 @@ const FILLS = new Set<ArcadeGameId>(['plane_shooter', 'breakout', 'connect4', 'o
 const FOR_FOUR = new Set<ArcadeGameId>(['uno', 'tarneeb', 'trix', 'hearts', 'mork']);
 
 /** The game named in the address: …/#mork */
-const linkedGame = () => ARCADE_GAMES.find((g) => g.id === window.location.hash.slice(1))?.id;
+const linkedGame = () => SOLO ? undefined : ARCADE_GAMES.find((g) => g.id === window.location.hash.slice(1))?.id;
 
 /** The open game survives a reload, and its name stands in the address so that a copied address opens it */
 const remember = (id: ArcadeGameId | null) => {
-  if (id) localStorage.setItem('retro_arcade_last_active_game', id);
+  if (SOLO) id = null;
+  else if (id) localStorage.setItem('retro_arcade_last_active_game', id);
   else localStorage.removeItem('retro_arcade_last_active_game');
   if (window.location.protocol.startsWith('http')) window.history.replaceState(null, '', window.location.pathname + window.location.search + (id ? `#${id}` : ''));
 };
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<ArcadeGameId | null>(() => {
+    if (SOLO) return 'mork';
     const saved = localStorage.getItem('retro_arcade_last_active_game');
     return linkedGame() || ARCADE_GAMES.find((g) => g.id === saved)?.id || null;
   });
@@ -102,7 +105,7 @@ export default function App() {
 
   const [lang, setLang] = useState<Language>(() => {
     const saved = localStorage.getItem('retro_arcade_lang') as Language | null;
-    return saved === 'ar' || saved === 'en' ? saved : navigator.language?.startsWith('ar') ? 'ar' : 'en';
+    return saved === 'ar' || saved === 'en' ? saved : SOLO || navigator.language?.startsWith('ar') ? 'ar' : 'en';
   });
 
   const [soundEnabled, setSoundEnabled] = useState<boolean>(soundFx.enabled);
@@ -179,6 +182,9 @@ export default function App() {
       if (document.visibilityState === 'visible') void checkForUpdate();
     };
     const off = onUpdateReady(() => setUpdateReady(true));
+    // The first visit to the game alone: say when the net is no longer needed
+    if (SOLO && !window.__pp && navigator.serviceWorker && !navigator.serviceWorker.controller)
+      void navigator.serviceWorker.ready.then(() => showToast(ar ? 'تخزّنت اللعبة، صارت تشتغل بلا نت ✓' : 'Stored: it now works offline ✓'));
     void startUpdates().then(check);
     const every = window.setInterval(check, 600_000);
     if (sessionStorage.getItem('pp_updated')) {
@@ -224,7 +230,7 @@ export default function App() {
         if (msg.game !== 'system' || msg.type !== 'OPEN') return;
         const g = ARCADE_GAMES.find((x) => x.id === msg.payload);
         // Linked while each was in another game: the host's game wins
-        if (!g || (Date.now() - linkedAt.current < 1500 && btManager.status.role === 'host' && activeRef.current)) return;
+        if (!g || (SOLO && g.id !== 'mork') || (Date.now() - linkedAt.current < 1500 && btManager.status.role === 'host' && activeRef.current)) return;
         // The host passes on what one guest picked
         if (btManager.status.role === 'host' && btManager.status.here.length > 2) btManager.send({ game: 'system', type: 'OPEN', payload: g.id });
         setShowP2PModal(false);
@@ -281,7 +287,7 @@ export default function App() {
 
   /** The phone's own share sheet; a computer copies the link */
   const shareGame = async (id: ArcadeGameId) => {
-    const g = ARCADE_GAMES.find((x) => x.id === id)!, url = `https://j11game.github.io/#${id}`;
+    const g = ARCADE_GAMES.find((x) => x.id === id)!, url = SOLO ? 'https://almork.github.io' : `https://j11game.github.io/#${id}`;
     const text = ar ? `تعال العب «${g.titleAr}» 🎮 بتشتغل بلا إنترنت بعد أول مرة` : `Come play ${g.titleEn} 🎮 It works offline after the first visit`;
     try {
       if (typeof navigator.share === 'function' && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: ar ? g.titleAr : g.titleEn, text, url });
@@ -296,6 +302,7 @@ export default function App() {
   if (import.meta.env.VITE_TEST) Object.assign(window, { __open: handleSelectGame, __link: btManager });
 
   const handleBackToLobby = () => {
+    if (SOLO) return;
     setDemo(false);
     setActiveGame(null);
     remember(null);
@@ -398,7 +405,7 @@ export default function App() {
           setShowLeaderboardModal(true);
         }}
         activeGameTitle={ar ? currentGameMeta?.titleAr : currentGameMeta?.titleEn}
-        onBackToLobby={handleBackToLobby}
+        onBackToLobby={SOLO ? undefined : handleBackToLobby}
       />}
 
       {saveToast && (
@@ -445,18 +452,19 @@ export default function App() {
             )}
             {!full && <div className={`arcade-panel flex items-center justify-between gap-2 rounded-xl text-xs ${wide ? 'px-3 py-2' : 'pp-slim px-1.5 py-1'}`}>
               <div className="flex items-center gap-2 min-w-0">
-                <button
+                {!SOLO && <button
                   type="button"
                   onClick={handleBackToLobby}
                   className="arcade-btn flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold"
                 >
                   {ar ? <ArrowRight className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
                   {wide && <span>{t.backToLobby}</span>}
-                </button>
-                {wide && <span className="arcade-muted">/</span>}
+                </button>}
+                {wide && !SOLO && <span className="arcade-muted">/</span>}
                 <span className="font-extrabold truncate">
                   {ar ? currentGameMeta?.titleAr : currentGameMeta?.titleEn}
                 </span>
+                {SOLO && <PWAInstallButton lang={lang} solo />}
               </div>
 
               <div className={`flex items-center ${wide ? 'gap-3' : 'gap-1.5 shrink-0'}`}>
@@ -664,6 +672,10 @@ export default function App() {
                 <Share2 className="w-5 h-5 arcade-accent" />
                 <span>{ar ? 'شارك هاللعبة' : 'Share this game'}</span>
               </button>
+              {/* The bar with the languages is not there on a phone, and this page has no lobby */}
+              {SOLO && !wide && (
+                <button type="button" data-lang onClick={handleToggleLang} className="arcade-btn w-full py-3 rounded-2xl text-sm font-black cursor-pointer">{ar ? 'English' : 'عربي'}</button>
+              )}
               {!link.connected && (
                 <button
                   type="button"
