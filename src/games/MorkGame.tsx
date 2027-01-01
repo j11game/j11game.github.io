@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Lightbulb, SortAsc } from 'lucide-react';
+import { SortAsc } from 'lucide-react';
 import type { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { Board, FourTable, Middle, nameOf, placeOf, TEAM, useFour, type FourGame } from '../components/Four';
@@ -7,7 +7,7 @@ import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { add, adds, draw, fresh, GOAL, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, mayLay, moved, newMork, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { add, adds, barred, draw, fresh, GOAL, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, limps, mayLay, moved, newMork, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
 import { NAMES, SIGN } from './tricks';
 
 const GAME: FourGame<Mork> = {
@@ -37,7 +37,7 @@ const PLAN = { tall: { need: [6.2, 8.6] as [number, number], top: 0.95, low: 2.8
 const STEP = 0.36, HEAD = 0.3;
 
 /** Melds in rows, as big as the frame allows */
-function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c: number, at: Omit<Laid, 'card'>) => void, fit: number[]) {
+function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c: number, at: Omit<Laid, 'card'>) => void, fit: number[], rules: Mork['rules']) {
   for (let k = 0.88; ; k -= 0.04) {
     const at: [number, number][] = [];
     let left = 0, line = 0;
@@ -53,7 +53,7 @@ function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c
     melds.forEach((m, i) => m.cards.forEach((c, n) => {
       // Five or six cards that can still become a mork of 20 or 10 show it on the last card
       const last = n === m.cards.length - 1, near = 7 - m.cards.length, soon = near === 1 || near === 2 ? [20, 10][standIns(m)] : 0;
-      add(c, { x: x + at[i][0] + n * STEP * k, y: y + at[i][1] * pitch, z: 60 + at[i][1] * 20 + n, k, can: fit.includes(i), glow: fit.includes(i), tag: m.suit >= 0 && standsIn(m, n) ? PLACES[m.at + n] : undefined, mark: last && (isMork(m) || soon) ? String(soon || worth(m)) : undefined, near: last && soon ? near : undefined });
+      add(c, { x: x + at[i][0] + n * STEP * k, y: y + at[i][1] * pitch, z: 60 + at[i][1] * 20 + n, k, can: fit.includes(i), glow: fit.includes(i), tag: m.suit >= 0 && standsIn(m, n) ? PLACES[m.at + n] : undefined, mark: last && (isMork(m) || soon) ? String(soon || worth(m, rules)) : undefined, near: last && soon ? near : undefined });
     }));
     return;
   }
@@ -69,7 +69,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const ar = lang === 'ar', f = useFour(GAME), { state: s, mine, ask, dealt } = f, us = mine % 2, hand = s.hands[mine];
   const wide = useWide('(min-aspect-ratio: 1/1)'), plan = wide ? PLAN.wide : PLAN.tall;
   const [picked, setPicked] = useState<number[]>([]), [byRank, setByRank] = useState(false), [ways, setWays] = useState<{ list: Meld[]; i?: number } | null>(null);
-  const [note, setNote] = useState(''), taught = useRef(false), [grab, setGrab] = useState<{ who: number; t: number } | null>(null), [slap, setSlap] = useState<number[]>([]);
+  const [note, setNote] = useState(''), taught = useRef(false), [grab, setGrab] = useState<{ who: number; t: number; quick: boolean } | null>(null), [slap, setSlap] = useState<number[]>([]);
   const sel = picked.filter((c) => hand.includes(c)), my = s.turn === mine && dealt, drawing = my && s.phase === 'draw', playing = my && s.phase === 'play', free = dealt && mayLay(s, mine);
   const adding = (i: number) => adds(s.melds[us][i], sel, s.rules.swap !== 0), fit = free && sel.length ? s.melds[us].flatMap((_, i) => (adding(i).length ? [i] : [])) : [], can = free ? layouts(sel) : [];
   const tell = (a: string, e: string) => setNote(ar ? a : e);
@@ -97,13 +97,13 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   }, [slap]);
   useEffect(() => setWays(null), [s]);
   // What is worth hearing: a pack is taken, a mork is made
-  const total = [0, 1].map((t) => s.melds[t].reduce((n, m) => n + worth(m), 0)), twenties = s.melds.flatMap((list, t) => list.flatMap((m, i) => (worth(m) === 20 ? [`${t},${i}`] : []))), before = useRef({ twenties, open: s.open, total, floor: s.floor.length, pack: s.packs[0]?.[0] });
+  const total = [0, 1].map((t) => s.melds[t].reduce((n, m) => n + worth(m, s.rules), 0)), twenties = s.melds.flatMap((list, t) => list.flatMap((m, i) => (worth(m, s.rules) >= 20 ? [`${t},${i},${worth(m, s.rules)}`] : []))), before = useRef({ twenties, open: s.open, total, floor: s.floor.length, pack: s.packs[0]?.[0] });
   useEffect(() => {
     const old = before.current;
     [0, 1].forEach((t) => {
       if (s.open[t] > old.open[t]) {
         // The pack rises from under the stock, opens like a fan and flies to whoever took it
-        setGrab({ who: s.hands.findIndex((h) => h.includes(old.pack!)), t });
+        setGrab({ who: s.hands.findIndex((h) => h.includes(old.pack!)), t, quick: s.floor.length <= old.floor });
         soundFx.swoop(180, 620, 0.4, 0.16);
         for (let k = 0; k < 6; k++) window.setTimeout(() => soundFx.playCardFlip(), 380 + k * 65);
         soundFx.tune(t === us ? [523, 659, 784, 1047, 1319] : [440, 415, 349, 294], 0.13, 'brass', 0.2, 0.8);
@@ -129,6 +129,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       soundFx.playBeep(180, 0.09, 'triangle');
       if (type === 'TOSS' && payload === s.ban) tell('هي نفسها اللي لمّيتها، زت غيرها', 'You just took this one. Throw another');
       else if (type === 'TOSS' && kept(s, mine, payload)) tell('الجوكر والـ 2 ما بينزتّوا إلا إذا ما ضل بإيدك غيرهن', 'Jokers and twos are only thrown when you hold nothing else');
+      else if (barred(s, mine) === 'draw') tell('اسحب أو لمّ من الأرض أول، وبعدها بتفتح', 'Draw or take the floor first, then you may open');
+      else if (barred(s, mine) === 'three') tell('حسب الشروط، الفتوح الأخير بدو 3 ورقات بإيدك عالأقل', 'By your rules you need at least 3 cards in the hand to go out');
       else if (s.open[us]) tell('لتخلّصوا ورقكم لازم مروك بـ 40، منهن 20 سيري نضيف', 'To finish you need morks for 40, one of them a clean run (20)');
       else if (s.rules.first === 20) tell('حسب الشروط، الفتوح لازم مرك نضيف بـ 20', 'By your rules you open with a clean mork of 20');
       else tell('لتفضّي إيدك لازم مرك بـ 10 أو 20', 'To empty your hand you need a mork of 10 or 20');
@@ -140,14 +142,14 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   // A stand-in that may move needs no question: it lies down, and a tap puts it at the other end
   const put = (list: Meld[], i?: number) => {
     if (list.length > 1 && s.rules.swap === 0) return setWays({ list, i });
-    if (go(i === undefined ? 'LAY' : 'ADD', { c: sel, k: 0, i }) !== false && s.rules.swap !== 0 && !taught.current && moved(list[0]).length) {
+    if (go(i === undefined ? 'LAY' : 'ADD', { c: sel, k: 0, i }) !== false && s.rules.swap !== 0 && !taught.current && standIns(list[0]) && moved(list[0]).length) {
       taught.current = true;
       tell('بدك الجوكر عالطرف التاني؟ اكبس عليه بينتقل ↔️', 'Want the stand-in at the other end? Tap it ↔️');
     }
   };
-  const slide = (i: number) => {
+  const slide = (i: number, c: number) => {
     const m = s.melds[us][i];
-    if (m.suit < 0 || !standIns(m)) return false;
+    if (m.suit < 0 || !(standIns(m) || (wild(c) && moved(m).length))) return false;
     if (moved(m).length && s.rules.swap !== 0) return soundFx.playCardFlip(), ask('MOVE', i);
     tell(s.rules.swap === 0 ? 'حسب شروطكم، الجوكر النازل ما بيتحرك' : 'هون ما بيتحرك: بينتقل بس لما يكون عالطرف، أو لما تنزل ورقته', s.rules.swap === 0 ? 'By your rules a stand-in stays where it lies' : 'It can only move from an end, or when its real card comes');
     return false;
@@ -166,14 +168,10 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   };
   const tapMeld = (c: number) => {
     const i = s.melds[us].findIndex((m) => m.cards.includes(c));
-    if (i >= 0) return fit.includes(i) ? put(adding(i), i) : sel.length ? false : slide(i);
+    if (i >= 0) return fit.includes(i) ? put(adding(i), i) : sel.length ? false : slide(i, c);
   };
-  // The lamp shows what fits or makes a new meld, and never what to do: that is for the player to decide
-  const [lamp, setLamp] = useState(true), [shiny, blue] = useMemo(() => (free && lamp ? [joins(s, mine, byRank), fresh(hand, byRank)] : [[], []]), [s, free, lamp, mine, byRank]);
-  const tip = () => {
-    setLamp(!lamp);
-    lamp ? tell('انطفت اللمبة', 'The lamp is off') : tell('أخضر: بيركب. أزرق: بينزل سوا ✨', 'Green fits a meld. Blue makes a new one ✨');
-  };
+  // The cards that fit or make a new meld shine, but never what to throw: that is for the player to decide
+  const [shiny, blue] = useMemo(() => (free ? [joins(s, mine, byRank), fresh(hand, byRank)] : [[], []]), [s, free, mine, byRank]);
 
   const table = (w: number, h: number): Laid[] => {
     const out: Laid[] = [], put = (c: number, up: boolean, at: Omit<Laid, 'card'>) => void out.push({ card: face(c, up), ...at, ...(slap.includes(c) && { slap: c === slap.at(-1) ? 2 : 1, z: 560 + at.z }) });
@@ -185,8 +183,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const room = w - left * 2 - 1.2 - deck, gap = Math.min(0.5, room / Math.max(1, s.floor.length - 1));
     s.floor.forEach((c, i) => put(c, true, { x: left + 1.2 + i * gap, y: floorAt, z: 60 + i, k: deck, tilt: (c % 5) - 2, can: my, glow: drawing || i === s.floor.length - 1 }));
     const side = w / 2 - 0.12;
-    rows(s.melds[1 - us], 0.1, top + (wide ? mid : 0) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, { ...at, can: false, glow: false }), []);
-    rows(s.melds[us], (wide ? w / 2 + 0.12 : 0) + 0.1, top + (wide ? mid : middle / 2 + mid) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, at), fit);
+    rows(s.melds[1 - us], 0.1, top + (wide ? mid : 0) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, { ...at, can: false, glow: false }), [], s.rules);
+    rows(s.melds[us], (wide ? w / 2 + 0.12 : 0) + 0.1, top + (wide ? mid : middle / 2 + mid) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, at), fit, s.rules);
     s.hands.forEach((cards, i) => {
       const at = placeOf(i, mine), n = cards.length;
       // The others hold an open fan: how wide it is tells how much is left, as at a real table
@@ -237,14 +235,19 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
             {teams[1 - i]} · {ar ? 'مروك' : 'Morks'} <span className="font-num">{total[t]}</span> · {s.open[t] && s.shut?.[t]?.length ? (ar ? '📦 لسا ما انلعب فيه' : '📦 not played yet') : s.open[t] ? (ar ? (i ? 'فتحنا ✓' : 'فتحوا ✓') : 'Opened ✓') : '📦'}
           </div>
         ))}
-        {/* Every button keeps its place and goes dark while it cannot be used: a hand learns where it is. The lamp stands between adding and throwing. */}
-        <div data-bar className="absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid grid-cols-[.6fr_repeat(4,1fr)_.6fr_1fr] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
+        {/* Stuck with a card or two and nothing to open with. Who keeps throwing the card just drawn holds on to a joker, as everybody at the table can see. */}
+        {dealt && s.hands.map((_, i) => limps(s, i) && (
+          <b key={i} data-limp={i} dir="auto" className="limp" style={{ borderColor: TEAM[Number(i % 2 !== us)], ...[{ insetInline: 0, bottom: px(0.06) }, { right: 4, top: px(0.44) }, { insetInline: 0, top: px(0.44) }, { left: 4, top: px(0.44) }][placeOf(i, mine)] }}>
+            {(s.same?.[i] ?? 0) > 1 ? (ar ? 'مقطّش 🃏' : 'Stuck with a joker 🃏') : ar ? 'معرررج 🤕' : 'Limping 🤕'}
+          </b>
+        ))}
+        {/* Every button keeps its place and goes dark while it cannot be used: a hand learns where it is. */}
+        <div data-bar className="absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid grid-cols-[.6fr_repeat(5,1fr)] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
           <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn}`}>{byRank ? '7 7' : <SortAsc className="w-4 h-4" />}</button>
           <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${lit(drawing)} ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>
           <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={() => ask('TAKE')} className={`${lit(drawing && s.floor.length)} ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
           <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`${lit(can.length)} ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>
           <button type="button" data-add disabled={!fit.length} onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`${lit(fit.length)} ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>
-          <button type="button" data-tip disabled={!free} aria-pressed={lamp} aria-label={ar ? 'لمّع الورق اللي بيركب أو بينزل' : 'Light up the cards that fit or can be laid'} onClick={tip} className={`arcade-btn ${btn}`}><Lightbulb className={`w-4 h-4 ${lamp ? 'fill-current text-amber-400' : 'opacity-60'}`} /></button>
           {/* Throwing a card is what ends a turn, so this one always answers */}
           <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${lit(playing)} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
         </div>
@@ -261,7 +264,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           <div data-grab={grab.who} className="pack-gone" style={{ '--c': TEAM[Number(grab.t !== us)], '--x': ['50%', '90%', '50%', '10%'][placeOf(grab.who, mine)], '--y': placeOf(grab.who, mine) ? '6%' : '90%' } as React.CSSProperties}>
             <i /><i />
             <div>{[-2, -1, 0, 1, 2].map((k) => <span key={k} className="card-back-pattern" style={{ '--r': `${k * 15}deg` } as React.CSSProperties} />)}</div>
-            <b dir="auto">{grab.who === mine ? (ar ? 'المرك صار معك! 🎉' : 'You took the pack! 🎉') : ar ? `المرك صار مع ${nameOf(f, grab.who, ar)}` : `${nameOf(f, grab.who, ar)} took the pack`}<small>{grab.who === mine && s.turn === mine ? (ar ? 'الدور لسا معك، كمّل لعب' : 'Still your turn, play on') : <>{teams[Number(grab.t !== us)]} · {ar ? '11 ورقة 📦' : '11 cards 📦'}</>}</small></b>
+            <b dir="auto">{grab.who === mine ? (ar ? 'المرك صار معك! 🎉' : 'You took the pack! 🎉') : ar ? `المرك صار مع ${nameOf(f, grab.who, ar)}` : `${nameOf(f, grab.who, ar)} took the pack`}<small>{grab.quick && (ar ? 'فتوح سريع ⚡ ' : 'Quick opening ⚡ ')}{grab.who === mine && s.turn === mine ? (ar ? 'الدور لسا معك، كمّل لعب' : 'Still your turn, play on') : <>{teams[Number(grab.t !== us)]} · {ar ? '11 ورقة 📦' : '11 cards 📦'}</>}</small></b>
           </div>
         )}
         {ways && (
