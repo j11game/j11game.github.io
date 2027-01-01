@@ -3,7 +3,7 @@ import { CardFace, type RenderableCard } from './CardRenderer';
 import { useCards, type Deck } from './decks';
 
 /** Where a card lies. One unit is the width of a card; its height is 1.36. */
-export interface Laid { card: RenderableCard; x: number; y: number; z: number; tilt?: number; delay?: number; can?: boolean; glow?: boolean; /** 1: fits a meld, 2: part of a new one */ fit?: number; dim?: boolean; /** Travel time in ms */ slow?: number; /** The mark is still this many cards away: only a thin frame around the whole row, no number */ near?: number; /** Smaller than the others; x and y stay its corner */ k?: number; /** A small note on the card, and a big one */ tag?: string; mark?: string }
+export interface Laid { card: RenderableCard; x: number; y: number; z: number; tilt?: number; delay?: number; can?: boolean; glow?: boolean; /** 1: fits a meld, 2: part of a new one */ fit?: number; dim?: boolean; /** Travel time in ms */ slow?: number; /** The mark is still this many cards away: only a thin frame around the whole row, no number */ near?: number; /** Smaller than the others; x and y stay its corner */ k?: number; /** A small note on the card, and a big one */ tag?: string; mark?: string; /** A hand comes down on the table and the card bends; 2: the hand is drawn here */ slap?: number }
 /** A place for cards: an empty frame, and a target for a card that is dragged (`tall`: anywhere below it too). */
 export interface Spot { id: string; x: number; y: number; tall?: boolean; hidden?: boolean; label?: React.ReactNode }
 
@@ -23,9 +23,9 @@ interface Props {
 
 const TALL = 1.36;
 type One = Laid & { u: number; dx: number; dy: number; held: boolean; deck: Deck };
-const same = (a: One, b: One) => a.card.id === b.card.id && a.card.faceUp === b.card.faceUp && (['x', 'y', 'z', 'tilt', 'delay', 'can', 'glow', 'fit', 'dim', 'slow', 'k', 'tag', 'mark', 'near', 'u', 'dx', 'dy', 'held', 'deck'] as const).every((k) => a[k] === b[k]);
+const same = (a: One, b: One) => a.card.id === b.card.id && a.card.faceUp === b.card.faceUp && (['x', 'y', 'z', 'tilt', 'delay', 'can', 'glow', 'fit', 'dim', 'slow', 'k', 'tag', 'mark', 'near', 'slap', 'u', 'dx', 'dy', 'held', 'deck'] as const).every((k) => a[k] === b[k]);
 
-const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, fit, dim, slow, k = 1, tag, mark, near, u, dx, dy, held, deck }) => {
+const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, fit, dim, slow, k = 1, tag, mark, near, slap, u, dx, dy, held, deck }) => {
   const el = useRef<HTMLDivElement>(null), place = useRef(''), up = card.faceUp !== false;
   const [drawn, setDrawn] = useState(up);
   useEffect(() => {
@@ -47,7 +47,7 @@ const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, fit, di
     <div
       ref={el}
       data-card={card.id}
-      className={`pc ${held ? 'held' : ''} ${can ? 'can' : ''} ${glow ? 'glow' : ['', 'fit', 'fit new'][fit || 0]} ${dim ? 'dim' : ''}`}
+      className={`pc ${held ? 'held' : ''} ${can ? 'can' : ''} ${glow ? 'glow' : ['', 'fit', 'fit new'][fit || 0]} ${dim ? 'dim' : ''} ${slap ? 'slap' : ''}`}
       style={{ width: u, height: u * TALL, zIndex: held ? 900 + z : z, transform: `translateX(${(x - (1 - k) / 2) * u + dx}px)`, transitionDelay: `${delay}ms`, ...(slow && { '--t': `${slow}ms` }) } as React.CSSProperties}
     >
       <div className="pc-y" style={{ transform: `translateY(${(y - ((1 - k) / 2) * TALL) * u + dy}px) rotate(${tilt}deg) scale(${k})` }}>
@@ -58,6 +58,7 @@ const Card = memo<One>(({ card, x, y, z, tilt = 0, delay = 0, can, glow, fit, di
         {tag && <b className="pc-tag font-num">{tag}</b>}
         {mark && !near && <b className="pc-tag pc-mark font-num" data-mark={mark}>{mark}</b>}
         {near && <i className="pc-near" data-near={near} data-for={mark} style={{ '--near': near } as React.CSSProperties} />}
+        {slap === 2 && <i className="pc-slap">🖐️</i>}
       </div>
     </div>
   );
