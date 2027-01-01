@@ -7,7 +7,7 @@ import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { add, adds, draw, GOAL, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, moved, newMork, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { add, adds, draw, finds, GOAL, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, mayLay, moved, newMork, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
 import { NAMES, SIGN } from './tricks';
 
 const GAME: FourGame<Mork> = {
@@ -57,8 +57,9 @@ function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c
     return;
   }
 }
+/** A run reads without a stumble: the second of two equal cards stands behind its suit */
 const inOrder = (hand: number[], byRank: boolean) => {
-  const key = (c: number) => (wild(c) ? 900 + c : byRank ? spot(c) * 4 + suit(c) : suit(c) * 20 + spot(c));
+  const key = (c: number) => (wild(c) ? 900 + c : byRank ? spot(c) * 4 + suit(c) : suit(c) * 40 + spot(c) + (c > 51 && hand.includes(c - 52) ? 20 : 0));
   return [...hand].sort((a, b) => key(a) - key(b));
 };
 const says = (m: Meld) => m.cards.map((c, i) => (c >= JOKER ? '★' : PLACES[spot(c)] + SIGN[suit(c)]) + (standsIn(m, i) && m.suit >= 0 ? `=${PLACES[m.at + i]}` : '')).join('  ');
@@ -68,8 +69,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const wide = useWide('(min-aspect-ratio: 1/1)'), plan = wide ? PLAN.wide : PLAN.tall;
   const [picked, setPicked] = useState<number[]>([]), [byRank, setByRank] = useState(false), [ways, setWays] = useState<{ list: Meld[]; i?: number } | null>(null);
   const [note, setNote] = useState(''), taught = useRef(false), [grab, setGrab] = useState<{ who: number; t: number } | null>(null);
-  const sel = picked.filter((c) => hand.includes(c)), my = s.turn === mine && dealt, drawing = my && s.phase === 'draw', playing = my && s.phase === 'play';
-  const adding = (i: number) => adds(s.melds[us][i], sel, s.rules.swap !== 0), fit = my && s.phase !== 'sum' && sel.length ? s.melds[us].flatMap((_, i) => (adding(i).length ? [i] : [])) : [], can = my ? layouts(sel) : [], ready = can.length + fit.length > 0;
+  const sel = picked.filter((c) => hand.includes(c)), my = s.turn === mine && dealt, drawing = my && s.phase === 'draw', playing = my && s.phase === 'play', free = dealt && mayLay(s, mine);
+  const adding = (i: number) => adds(s.melds[us][i], sel, s.rules.swap !== 0), fit = free && sel.length ? s.melds[us].flatMap((_, i) => (adding(i).length ? [i] : [])) : [], can = free ? layouts(sel) : [];
   const tell = (a: string, e: string) => setNote(ar ? a : e);
 
   useEffect(() => {
@@ -145,19 +146,19 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       return setPicked(sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]);
     }
     if (drawing) return s.stock.includes(c) ? ask('DRAW') : s.floor.includes(c) ? ask('TAKE') : tapMeld(c);
-    if (!playing) return;
-    if (s.floor.includes(c)) return sel.length === 1 ? go('TOSS', sel[0]) : false;
+    if (!free) return;
+    if (playing && s.floor.includes(c)) return sel.length === 1 ? go('TOSS', sel[0]) : false;
     return tapMeld(c);
   };
   const tapMeld = (c: number) => {
     const i = s.melds[us].findIndex((m) => m.cards.includes(c));
     if (i >= 0) return fit.includes(i) ? put(adding(i), i) : sel.length ? false : slide(i);
   };
-  // The lamp shows what fits and never what to do: that is for the player to decide
-  const [lamp, setLamp] = useState(true), shiny = useMemo(() => (my && lamp ? joins(s, mine) : []), [s, my, lamp, mine]);
+  // The lamp shows what fits or makes a new meld, and never what to do: that is for the player to decide
+  const [lamp, setLamp] = useState(true), [shiny, fresh] = useMemo(() => (free && lamp ? [joins(s, mine), finds([...hand].sort((a, b) => a - b)).flat()] : [[], []]), [s, free, lamp, mine]);
   const tip = () => {
     setLamp(!lamp);
-    lamp ? tell('انطفت اللمبة', 'The lamp is off') : joins(s, mine).length ? tell('الورق اللي بيركب عم يلمع ✨', 'The cards that fit are shining ✨') : tell('ما في ورقة بتركب هلأ', 'No card fits right now');
+    lamp ? tell('انطفت اللمبة', 'The lamp is off') : tell('أخضر: بيركب. أزرق: بينزل سوا ✨', 'Green fits a meld. Blue makes a new one ✨');
   };
 
   const table = (w: number, h: number): Laid[] => {
@@ -185,7 +186,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       const lines = wide ? 1 : n > 24 ? 3 : n > 8 ? 2 : 1, per = Math.ceil(n / lines), rise = lines > 2 ? 0.42 : 0.74;
       inOrder(cards, byRank).forEach((c, k) => {
         const line = Math.floor(k / per), many = Math.min(per, n - line * per), step = Math.min(0.78, (w - 1) / Math.max(1, many - 1)), j = (k % per) - (many - 1) / 2, on = sel.includes(c);
-        put(c, true, { x: w / 2 - 0.5 + j * step, y: h - 1.36 - (lines - 1 - line) * rise - (on ? 0.14 : 0), z: 300 + k, delay: start ? k * 40 : 0, can: true, glow: on, fit: shiny.includes(c), tilt: j * 0.3, tag: my && s.got.length === 1 && s.got[0] === c ? (ar ? 'جديد' : 'New') : undefined });
+        put(c, true, { x: w / 2 - 0.5 + j * step, y: h - 1.36 - (lines - 1 - line) * rise - (on ? 0.14 : 0), z: 300 + k, delay: start ? k * 40 : 0, can: true, glow: on, fit: fresh.includes(c) ? 2 : shiny.includes(c) ? 1 : 0, tilt: j * 0.3, tag: my && s.got.length === 1 && s.got[0] === c ? (ar ? 'جديد' : 'New') : undefined });
       });
     });
     return out;
@@ -207,6 +208,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     </div>
   );
   const names = ar ? ['المروك', 'ورق منزّل', 'باقي بالإيد', 'ما أخد مركه'] : ['Morks', 'Cards laid', 'Cards held', 'No pack taken'];
+  // Each button lights up in its own colour (index.css)
+  const lit = (on: unknown) => (on ? 'arcade-btn-primary' : 'arcade-btn');
   const btn = 'min-w-0 px-0 h-10 rounded-xl font-extrabold text-[13px] sm:text-base whitespace-nowrap flex items-center justify-center disabled:opacity-40 shadow-lg', end = `${teams[0]} ${s.scores[us]} : ${s.scores[1 - us]} ${teams[1]}${s.slam && Math.max(...s.scores) < GOAL ? (ar ? ' · 80 لصفر مرتين ورا بعض' : ' · 80 to 0 twice running') : ''}`;
   return (
     <>
@@ -223,13 +226,13 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         {/* Every button keeps its place and goes dark while it cannot be used: a hand learns where it is. The lamp stands between adding and throwing. */}
         <div data-bar className="absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid grid-cols-[.6fr_repeat(4,1fr)_.6fr_1fr] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
           <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn}`}>{byRank ? '7 7' : <SortAsc className="w-4 h-4" />}</button>
-          <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${drawing && !ready ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{s.stock.length ? (ar ? 'اسحب' : 'Draw') : ar ? 'مرّر' : 'Pass'}</button>
-          <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
-          <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`${can.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>
-          <button type="button" data-add disabled={!fit.length} onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`${fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>
-          <button type="button" data-tip disabled={!my} aria-pressed={lamp} aria-label={ar ? 'لمّع الورق اللي بيركب' : 'Light up the cards that fit'} onClick={tip} className={`arcade-btn ${btn}`}><Lightbulb className={`w-4 h-4 ${lamp ? 'fill-current text-amber-400' : 'opacity-60'}`} /></button>
+          <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${lit(drawing)} ${btn}`}>{s.stock.length ? (ar ? 'اسحب' : 'Draw') : ar ? 'مرّر' : 'Pass'}</button>
+          <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={() => ask('TAKE')} className={`${lit(drawing && s.floor.length)} ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
+          <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`${lit(can.length)} ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>
+          <button type="button" data-add disabled={!fit.length} onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`${lit(fit.length)} ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>
+          <button type="button" data-tip disabled={!free} aria-pressed={lamp} aria-label={ar ? 'لمّع الورق اللي بيركب أو بينزل' : 'Light up the cards that fit or can be laid'} onClick={tip} className={`arcade-btn ${btn}`}><Lightbulb className={`w-4 h-4 ${lamp ? 'fill-current text-amber-400' : 'opacity-60'}`} /></button>
           {/* Throwing a card is what ends a turn, so this one always answers */}
-          <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${playing && sel.length === 1 && !fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
+          <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${lit(playing)} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
         </div>
         {note && s.phase !== 'sum' && <div data-note className="absolute left-1/2 top-[38%] -translate-x-1/2 z-[1150] w-max max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm sm:text-base font-extrabold text-white pointer-events-none shadow-2xl" style={{ background: '#10141fee', border: '1.5px solid #ffd76a', animation: 'victory-pop 260ms both' }}>{note}</div>}
         {grab && (
