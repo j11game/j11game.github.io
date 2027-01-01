@@ -362,6 +362,7 @@ body.theme-terracotta {
 .pc.held .card-front { box-shadow: 0 16px 26px #0008; }
 .pc.can .pc-y { cursor: pointer; }
 .pc.dim .card-front { background: linear-gradient(#0006, #0006), var(--card-face); }
+.pc.fit .card-front { box-shadow: 0 0 0 2px #6ff0b8, 0 0 14px 3px #3fe09aaa; }
 .pc.glow .card-front { box-shadow: 0 0 0 2.5px #ffd76a, 0 0 16px 3px #ffc94499; }
 @media (hover: hover) { .pc.can:hover .card-front { box-shadow: 0 0 0 1.5px #ffd76a, 0 8px 14px #0007; } }
 /* Cards held in a fan show number and suit in the same corner */

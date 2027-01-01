@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Lightbulb, SortAsc } from 'lucide-react';
 import type { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
@@ -7,7 +7,7 @@ import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { add, adds, draw, GOAL, isDealt, isMork, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, moved, newMork, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { add, adds, draw, GOAL, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, moved, newMork, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
 import { NAMES, SIGN } from './tricks';
 
 const GAME: FourGame<Mork> = {
@@ -153,10 +153,11 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const i = s.melds[us].findIndex((m) => m.cards.includes(c));
     if (i >= 0) return fit.includes(i) ? put(adding(i), i) : sel.length ? false : slide(i);
   };
+  // The lamp shows what fits and never what to do: that is for the player to decide
+  const [lamp, setLamp] = useState(true), shiny = useMemo(() => (my && lamp ? joins(s, mine) : []), [s, my, lamp, mine]);
   const tip = () => {
-    const next = think(s, mine, 2);
-    if (s.phase !== 'draw') return setPicked(hand.filter((c) => !next.hands[mine].includes(c)));
-    !next.floor.length ? tell('لمّ الأرض', 'Take the floor') : s.stock.length ? tell('اسحب ورقة', 'Draw a card') : next.phase === 'draw' && next.turn === mine ? setPicked(hand.filter((c) => !next.hands[mine].includes(c))) : tell('مرّر الدور', 'Pass');
+    setLamp(!lamp);
+    lamp ? tell('انطفت اللمبة', 'The lamp is off') : joins(s, mine).length ? tell('الورق اللي بيركب عم يلمع ✨', 'The cards that fit are shining ✨') : tell('ما في ورقة بتركب هلأ', 'No card fits right now');
   };
 
   const table = (w: number, h: number): Laid[] => {
@@ -184,7 +185,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       const lines = wide ? 1 : n > 24 ? 3 : n > 8 ? 2 : 1, per = Math.ceil(n / lines), rise = lines > 2 ? 0.42 : 0.74;
       inOrder(cards, byRank).forEach((c, k) => {
         const line = Math.floor(k / per), many = Math.min(per, n - line * per), step = Math.min(0.78, (w - 1) / Math.max(1, many - 1)), j = (k % per) - (many - 1) / 2, on = sel.includes(c);
-        put(c, true, { x: w / 2 - 0.5 + j * step, y: h - 1.36 - (lines - 1 - line) * rise - (on ? 0.14 : 0), z: 300 + k, delay: start ? k * 40 : 0, can: true, glow: on, tilt: j * 0.3, tag: my && s.got.length < 9 && s.got.includes(c) ? '●' : undefined });
+        put(c, true, { x: w / 2 - 0.5 + j * step, y: h - 1.36 - (lines - 1 - line) * rise - (on ? 0.14 : 0), z: 300 + k, delay: start ? k * 40 : 0, can: true, glow: on, fit: shiny.includes(c), tilt: j * 0.3, tag: my && s.got.length === 1 && s.got[0] === c ? (ar ? 'جديد' : 'New') : undefined });
       });
     });
     return out;
@@ -206,7 +207,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     </div>
   );
   const names = ar ? ['المروك', 'ورق منزّل', 'باقي بالإيد', 'ما أخد مركه'] : ['Morks', 'Cards laid', 'Cards held', 'No pack taken'];
-  const btn = 'min-w-0 px-0 h-10 rounded-xl font-extrabold text-[13px] sm:text-base whitespace-nowrap flex items-center justify-center disabled:opacity-40 shadow-lg', end = `${teams[0]} ${s.scores[us]} : ${s.scores[1 - us]} ${teams[1]}`;
+  const btn = 'min-w-0 px-0 h-10 rounded-xl font-extrabold text-[13px] sm:text-base whitespace-nowrap flex items-center justify-center disabled:opacity-40 shadow-lg', end = `${teams[0]} ${s.scores[us]} : ${s.scores[1 - us]} ${teams[1]}${s.slam && Math.max(...s.scores) < GOAL ? (ar ? ' · 80 لصفر مرتين ورا بعض' : ' · 80 to 0 twice running') : ''}`;
   return (
     <>
       <FourTable
@@ -226,7 +227,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={() => ask('TAKE')} className={`arcade-btn ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
           <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`${can.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>
           <button type="button" data-add disabled={!fit.length} onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`${fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>
-          <button type="button" data-tip disabled={!my} aria-label={ar ? 'دلّني' : 'Hint'} onClick={tip} className={`arcade-btn ${btn}`}><Lightbulb className="w-4 h-4 text-amber-400" /></button>
+          <button type="button" data-tip disabled={!my} aria-pressed={lamp} aria-label={ar ? 'لمّع الورق اللي بيركب' : 'Light up the cards that fit'} onClick={tip} className={`arcade-btn ${btn}`}><Lightbulb className={`w-4 h-4 ${lamp ? 'fill-current text-amber-400' : 'opacity-60'}`} /></button>
           {/* Throwing a card is what ends a turn, so this one always answers */}
           <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${playing && sel.length === 1 && !fit.length ? 'arcade-btn-primary' : 'arcade-btn'} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
         </div>
@@ -247,7 +248,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         {s.phase === 'sum' && s.winner === null && (
           <Board f={f} ar={ar} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
             <>
-              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح بأول دور، بينخلط الورق من جديد 🔀' : 'Nobody opened in the first deal: the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 مقابل 0' : '💥 Slam! 80 to 0') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
+              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح بأول دور، بينخلط الورق من جديد 🔀' : 'Nobody opened in the first deal: the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
               {!s.slam && !redeal(s) && names.map((n, k) => (
                 <div key={n} className="grid grid-cols-3 text-xs font-num" dir={ar ? 'rtl' : 'ltr'}><span className="text-start opacity-75">{n}</span>{[us, 1 - us].map((t, i) => <span key={t} dir="ltr" style={{ color: TEAM[i] }}>{s.parts[t][k]}</span>)}</div>
               ))}

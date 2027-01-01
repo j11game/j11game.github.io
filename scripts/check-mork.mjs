@@ -93,6 +93,21 @@ s = count(base({ open: [1, 1], hands: [c('S3'), c('DK'), [], c('J')], melds: [[c
 assert.deepEqual(s.parts, [[20, 1.5 + 4 + 4.5, -0.5, 0], [10, 1.5 + 3 + 1.5, -2.5, 0]]);
 assert.deepEqual(s.gain, [30, 14], 'halves go up');
 assert.deepEqual(count(base({ open: [1, 0], melds: [[clean, clean], [clean]] }), 0).gain, [80, 0], 'the slam');
+{
+  const slam = (rule, last, out = 0) => count(base({ rules: { ...M.MORK_BASE, slam: rule }, open: out ? [0, 1] : [1, 0], last, round: 2, melds: [[clean, clean], [clean]] }), out);
+  assert.equal(slam(2, 0).winner, 0, 'two slams in a row win the game');
+  for (const [rule, last] of [[2, undefined], [2, 1], [1, 0]]) assert.deepEqual([slam(rule, last).winner, slam(rule, last).gain[1]], [null, 0], 'one slam only counts 80 to 0');
+  assert.equal(nextMork(slam(2, undefined)).last, 0);
+  assert.equal(nextMork(slam(2, undefined, 1)).last, 1);
+  assert.equal(nextMork(count(base({ open: [1, 1], round: 2, melds: [[clean, clean], [clean]] }), 0)).last, undefined, 'they opened: an ordinary deal ends the series');
+  assert(!slam(0, 0).slam && slam(0, 0).gain[0] !== 80, 'by agreement it is counted like any other deal');
+  // The lamp: what goes on with a clean run, also the second card after the first, and no joker
+  const lit = (hand, meld) => M.joins(base({ melds: [[meld], []], hands: [c(hand), [], [], []] }), 0);
+  assert.deepEqual(lit('S9 S8 H4 J D8', run(4, 'S5 S6 S7')), c('S9 S8'));
+  assert.deepEqual(lit('S9 H4', run(4, 'S5 S6 S7')), []);
+}
+// Five or six clean cards are not spoiled while there is a stock, unless the needed cards are gone
+for (const n of [1, 4, 8]) for (const cards of ['S5 S6 S7 S8 S9', 'S5 S6 S7 S8 S9 S10']) assert(hopeful(base({ stock: Array(n).fill(0) }), run(4, cards)), `${cards} with ${n} left`);
 assert.equal(count(base({ round: 2, open: [0, 0], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);
 const none = count(base({ round: 1, dealer: 2, open: [0, 0], melds: [[clean], []] }), -1);
 assert.deepEqual([none.scores, redeal(none), nextMork(none).round, nextMork(none).dealer], [none.scores.map(() => 0), true, 1, 2], 'nobody opened in the first deal: dealt again');

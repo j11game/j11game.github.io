@@ -26,6 +26,8 @@ export interface Mork extends Play {
   /** For each team: morks, cards on the table, cards still held, no pack taken */
   parts: number[][];
   slam: boolean;
+  /** The team that made a slam in the deal before this one: a second in a row wins the game */
+  last?: number;
   /** Without a stock: turns in a row in which nothing was laid */
   idle?: number;
   scores: number[];
@@ -37,8 +39,9 @@ export const MORK_RULES: Rule[] = [
   LEVEL, SEATS,
   yesNo('swap', 'الجوكر أو الـ 2 النازل بيتبدّل وبيتحرك؟', 'A stand-in may be replaced and moved?'),
   { key: 'first', ar: 'الفتوح على', en: 'Open with a mork of', pick: [[10, '10 أو 20', '10 or 20'], [20, '20 بس', 'Only 20']] },
+  { key: 'slam', ar: 'سكّروا والتاني ما فتح؟', en: 'Out before the others open?', pick: [[2, '80 لصفر، ومرتين ورا بعض ربح', '80 to 0, twice running wins'], [1, '80 لصفر', '80 to 0'], [0, 'عد', 'Count']] },
 ];
-export const MORK_BASE: Rules = { level: 0, seats: 2, swap: 1, first: 10 };
+export const MORK_BASE: Rules = { level: 0, seats: 2, swap: 1, first: 10, slam: 2 };
 /** A game saved before these rules were there goes on with the usual ones */
 const swaps = (s: Mork) => s.rules.swap !== 0;
 export const GOAL = 201;
@@ -229,13 +232,23 @@ export function toss(s: Mork, seat: number, c: number): Mork {
 export const redeal = (s: Mork) => s.round === 1 && !s.open[0] && !s.open[1];
 /** The deal is over: `out` is the team that emptied its last hand, or -1 when nobody can go on. */
 export function count(s: Mork, out: number): Mork {
-  const slam = out >= 0 && !s.open[1 - out];
+  const rule = s.rules.slam ?? MORK_BASE.slam, slam = rule > 0 && out >= 0 && !s.open[1 - out];
   const parts = [0, 1].map((t) => [s.melds[t].reduce((n, m) => n + worth(m), 0), halves(s.melds[t].flatMap((m) => m.cards)) / 2, -halves([...s.hands[t], ...s.hands[t + 2]]) / 2, s.open[t] ? 0 : -10]);
   const gain = parts.map((p, t) => (redeal(s) ? 0 : slam ? (t === out ? 80 : 0) : Math.round(p.reduce((a, b) => a + b, 0)))), scores = s.scores.map((n, i) => n + gain[i]);
-  const winner = Math.max(...scores) < GOAL || scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
+  const winner = slam && rule === 2 && s.last === out ? (out as 0 | 1) : Math.max(...scores) < GOAL || scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
   return { ...s, phase: 'sum', turn: -1, parts, slam, gain, scores, winner, got: [], ban: -1 };
 }
-export const nextMork = (s: Mork) => (s.phase === 'sum' && s.winner === null ? newMork(s.rules, s.scores, (s.dealer + Number(!redeal(s))) % 4, s.round + Number(!redeal(s))) : s);
+export const nextMork = (s: Mork) => (s.phase === 'sum' && s.winner === null ? { ...newMork(s.rules, s.scores, (s.dealer + Number(!redeal(s))) % 4, s.round + Number(!redeal(s))), last: s.slam ? Number(!s.gain[0]) : undefined } : s);
+
+/** The cards of a hand that go on with a meld of the team, also those that fit once another one lies there. A stand-in fits nearly everywhere, so it does not count. */
+export const joins = (s: Mork, seat: number) => s.hands[seat].filter((c, _, hand) => s.melds[seat % 2].some((m) => {
+  for (let x = m, rest = hand; ; ) {
+    const next = rest.map((o) => [o, adds(x, [o], swaps(s))[0]] as const).find(([, to]) => to && standIns(to) <= standIns(x));
+    if (!next) return false;
+    if (next[0] === c) return true;
+    [x, rest] = [next[1], rest.filter((o) => o !== next[0])];
+  }
+}));
 
 /** The new melds a hand holds without help from a wild card (a two in its own run is none) */
 function finds(hand: number[]): number[][] {
@@ -290,7 +303,8 @@ export const closes = (m: Meld, to: Meld) => m.suit >= 0 && standIns(to) > 0 && 
 /** Can this clean run still become a clean mork? Not when both cards of a place it needs lie on the table already, or time is short. */
 export function hopeful(s: Mork, m: Meld): boolean {
   const n = m.cards.length;
-  if (m.suit < 0 || standIns(m) || (7 - n) * 5 > s.stock.length) return false;
+  // Five or six clean cards are worth waiting for to the last card of the stock
+  if (m.suit < 0 || standIns(m) || (n > 4 ? !s.stock.length : (7 - n) * 5 > s.stock.length)) return false;
   const lost = (p: number) => (p < m.at || p >= m.at + n) && gone(s, m, p);
   for (let at = Math.max(0, m.at + n - 7); at <= Math.min(7, m.at); at++) if (![0, 1, 2, 3, 4, 5, 6].some((k) => lost(at + k))) return true;
   return n > 6;
