@@ -489,6 +489,8 @@ export function think(s: Mork, seat: number, level: number): Mork {
       if (finish(got, seat, true) || finish(got, seat, false)) return got;
       if (finish({ ...s, phase: 'play' }, seat, true)) return draw(s, seat);
     }
+    // The partner is stuck: whoever takes the floor leaves one card there, so the next foe has to draw and cannot collect. Not when every card to throw is one for the foes, and not for ever, or the stock would never end.
+    if (level > 1 && aid && s.floor.length && (s.turns ?? 0) < 90 && hand.some((c) => !wild(c) && !fits(s, 1 - t, c) && !fits(s, t, c))) return take(s, seat);
     // The next one is stuck: nothing is left lying there, so that only the stock remains
     if (choke && s.floor.length > 1) return take(s, seat);
     const all = [...hand, ...s.floor], used = new Set([...runs(all).flat(), ...melds.flatMap((m) => grown(s, m, all).cards), ...s.floor.filter((c) => wild(c) || fits(s, t, c))]);
@@ -519,8 +521,8 @@ export function think(s: Mork, seat: number, level: number): Mork {
   if (way) return way;
   // Nobody who knows the game shows what is held in the first two rounds: the others throw what they think is of no use. Only a mork that can be finished is finished at once.
   const hide = !aid && level > 1 && (s.turns ?? 99) < 8;
-  // With three cards or fewer and no mork a player only limps along, so the last ones stay in the hand until there is something to open with
-  const moves: [good: number, next: Mork][] = [], tryIt = (good: number, next: Mork, sure = false) => next !== s && (!placed || ready(next, (seat + 2) % 4)) && (sure || !hide) && (sure || level < 2 || late || s.open[t] || mayOpen(next, t) || next.hands[seat].length > 3) && (s.open[t] || s.stock.length > 3 || next.hands[seat].length > 1) && moves.push([good, next]);
+  // With three cards or fewer and no mork a player only limps along, so the last ones stay in the hand until there is something to open with. With a partner who limps already every card that fits is laid, and never thrown
+  const moves: [good: number, next: Mork][] = [], tryIt = (good: number, next: Mork, sure = false) => next !== s && (!placed || ready(next, (seat + 2) % 4)) && (sure || !hide) && (sure || level < 2 || late || s.open[t] || mayOpen(next, t) || next.hands[seat].length > (aid ? 1 : 3)) && (s.open[t] || s.stock.length > 3 || next.hands[seat].length > 1) && moves.push([good, next]);
   // The easier ones do not see everything
   const blind = () => Math.random() < [0.15, 0.05, 0][level];
   melds.forEach((m, i) => {
@@ -543,7 +545,8 @@ export function think(s: Mork, seat: number, level: number): Mork {
     const set = spot(cards[0]) === spot(cards[1]);
     // Two, three and four lie free; ace, two and three are laid only when there is no hope for the two any more
     if (!set && !late && spot(cards[0]) === 13 && cards.length < 7) cards = cards.slice(1);
-    if (!blind() && (set ? dump || edge(cards[0]) : s.stock.length < 4 || !awaits(s, t, cards))) tryIt(18 + cards.length * 3 - (set ? 10 : 0), lay(s, seat, cards));
+    // Three equal cards may still serve the partner's runs: four wait until the team has laid something, only five go down at once
+    if (!blind() && (set ? dump || (edge(cards[0]) && (level < 2 || cards.length > (melds.length ? 3 : 4))) : s.stock.length < 4 || !awaits(s, t, cards))) tryIt(18 + cards.length * 3 - (set ? 10 : 0), lay(s, seat, cards));
   }
   if (late) for (const cards of burnt(hand)) tryIt(cards.filter(wild).length > 1 ? 5 : 6, lay(s, seat, cards));
   const best = moves.sort((a, b) => b[0] - a[0])[0];
