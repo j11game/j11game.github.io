@@ -11,7 +11,7 @@ const GAME: FourGame<Tarneeb> = {
   id: 'tarneeb', all: TARNEEB_RULES, base: TARNEEB_BASE,
   fresh: (r) => newTarneeb(r),
   waiting: (s) => (s.turn >= 0 && s.phase !== 'sum' && s.trick.length < 4 ? [s.turn] : []),
-  auto: (s) => (s.trick.length === 4 ? [1000, settle] : s.phase === 'sum' ? [12000, nextHand] : null),
+  auto: (s) => (s.trick.length === 4 ? [1000, settle] : s.phase === 'sum' ? [Infinity, nextHand] : null),
   think,
   act: (s, seat, type, p) => (type === 'BID' ? sayBid(s, seat, p) : type === 'SUIT' ? nameSuit(s, seat, p) : type === 'PLAY' ? play(s, seat, p) : s),
   winners: (s) => (s.winner === null ? null : [s.winner, s.winner + 2]),

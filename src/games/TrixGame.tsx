@@ -12,7 +12,7 @@ const GAME: FourGame<Trix> = {
   id: 'trix', all: TRIX_RULES, base: TRIX_BASE,
   fresh: (r) => newTrix(r),
   waiting: (s) => (s.phase === 'double' ? [0, 1, 2, 3].filter((i) => !((s.asked >> i) & 1)) : s.phase === 'pick' || (s.phase === 'play' && s.turn >= 0 && cardsFor(s, s.turn).length) ? [s.turn] : []),
-  auto: (s) => (s.trick.length === 4 ? [1000, settle] : s.phase === 'sum' ? [12000, nextHand] : s.phase === 'play' && s.turn >= 0 && !cardsFor(s, s.turn).length ? [900, pass] : null),
+  auto: (s) => (s.trick.length === 4 ? [1000, settle] : s.phase === 'sum' ? [Infinity, nextHand] : s.phase === 'play' && s.turn >= 0 && !cardsFor(s, s.turn).length ? [900, pass] : null),
   think,
   act: (s, seat, type, p) => (type === 'PICK' ? pick(s, seat, p) : type === 'DOUBLE' ? double(s, seat, Array.isArray(p) ? p : []) : type === 'PLAY' ? play(s, seat, p) : s),
   winners: (s) => s.winners,

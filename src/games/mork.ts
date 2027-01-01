@@ -264,12 +264,14 @@ export function toss(s: Mork, seat: number, c: number): Mork {
 }
 /** Nobody opened: the deal does not count and the cards are dealt again */
 export const redeal = (s: Mork) => !s.open[0] && !s.open[1];
+/** A half counts as a whole point, for and against: 1.5 is 2, and -1.5 is -2 */
+const points = (cards: number[]) => Math.ceil(halves(cards) / 2);
 /** The deal is over: `out` is the team that emptied its last hand, or -1 when nobody can go on. Whoever could not play from the pack yet has not opened. */
 export function count(s: Mork, out: number): Mork {
   s = { ...s, open: s.open.map((o, t) => (t !== out && s.shut?.[t]?.length ? 0 : o)) };
   const rule = s.rules.slam ?? MORK_BASE.slam, slam = rule > 0 && out >= 0 && !s.open[1 - out];
-  const parts = [0, 1].map((t) => [s.melds[t].reduce((n, m) => n + worth(m, s.rules), 0), halves(s.melds[t].flatMap((m) => m.cards)) / 2, -halves([...s.hands[t], ...s.hands[t + 2]]) / 2, s.open[t] ? 0 : -10]);
-  const gain = parts.map((p, t) => (redeal(s) ? 0 : slam ? (t === out ? 80 : 0) : Math.round(p.reduce((a, b) => a + b, 0)))), scores = s.scores.map((n, i) => n + gain[i]);
+  const parts = [0, 1].map((t) => [s.melds[t].reduce((n, m) => n + worth(m, s.rules), 0), points(s.melds[t].flatMap((m) => m.cards)), 0 - points([...s.hands[t], ...s.hands[t + 2]]), s.open[t] ? 0 : -10, t === out ? 10 : 0]);
+  const gain = parts.map((p, t) => (redeal(s) ? 0 : slam ? (t === out ? 80 : 0) : p.reduce((a, b) => a + b, 0))), scores = s.scores.map((n, i) => n + gain[i]);
   const winner = slam && rule === 2 && s.last === out ? (out as 0 | 1) : Math.max(...scores) < GOAL || scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
   return { ...s, phase: 'sum', turn: -1, parts, slam, gain, scores, winner, got: [], ban: -1 };
 }
@@ -446,6 +448,28 @@ function rescue(s: Mork, seat: number): Mork | null {
   return go(s);
 }
 
+/** The last card or two of this hand, all of them taken from the floor in front of everybody */
+const shown = (s: Mork, seat: number) => s.hands[seat].length > 0 && s.hands[seat].length < 3 && known(s, seat).length === s.hands[seat].length;
+/** Can this hand go down as it is? Then whatever is drawn next is the card to throw. */
+const ready = (s: Mork, seat: number) => finish({ ...s, phase: 'play', turn: seat, hold: s.hands[seat].length + 1, got: [], ban: -1 }, seat, true) !== null;
+/** Who limps swaps the last card for one from the floor, so that the partner knows it. The partner then makes a place for it, with jokers too: the first step of the least harmful way. */
+function pave(s: Mork, seat: number): Mork | null {
+  const t = seat % 2, mate = (seat + 2) % 4, want = s.hands[mate], seen = new Set<string>();
+  if (!shown(s, mate) || ready(s, mate)) return null;
+  const useful = (m: Meld, x: Mork) => want.some((c) => wild(c) || (m.suit < 0 ? m.at === spot(c) : m.suit === suit(c))) || (!mayOpen(x, t) && m.cards.length > 3);
+  const ways: [harm: number, now: Mork, first?: Mork][] = [[0, s]];
+  for (let left = 60; ways.length && left; left--) {
+    const [harm, x, first] = ways.sort((a, b) => b[0] - a[0]).pop()!, hand = x.hands[seat], key = x.melds[t].map((m) => `${m.at},${m.cards}`).sort().join('|');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (first && ready(x, mate)) return first;
+    const step = (more: number, y: Mork) => y !== x && y.phase === 'play' && y.open[t] === s.open[t] && ways.push([harm + more, y, first ?? y]);
+    for (const cards of [...finds(hand), ...burnt(hand)]) layouts(cards).forEach((m, k) => useful(m, x) && step(1 + cards.filter(wild).length * 3, lay(x, seat, cards, k)));
+    x.melds[t].forEach((m, i) => hand.forEach((c) => adds(m, [c], swaps(s)).slice(0, 3).forEach((to, k) => useful(to, x) && step((wild(c) ? 3 : 0.5) + Math.max(0, worth(m, s.rules) - worth(to, s.rules)) + (standIns(to) > standIns(m) && hopeful(s, m) ? m.cards.length : 0), add(x, seat, i, [c], k)))));
+  }
+  return null;
+}
+
 /** One step of the computer: it takes, lays, adds or puts away. It looks only at its own hand and at the table. */
 export function think(s: Mork, seat: number, level: number): Mork {
   const t = seat % 2, hand = s.hands[seat], melds = s.melds[t], late = s.stock.length < 9, aid = limps(s, (seat + 2) % 4), choke = level > 0 && !late && limps(s, (seat + 1) % 4), dump = late || aid || (mayOpen(s, t) && hand.length < 9);
@@ -454,6 +478,8 @@ export function think(s: Mork, seat: number, level: number): Mork {
     if (take(s, seat) === s) return draw(s, seat);
     // The partner is stuck: is the missing mork on the floor?
     if (aid && s.floor.length && !rescue({ ...s, phase: 'play' }, seat) && rescue(take(s, seat), seat)) return take(s, seat);
+    // The partner's last card is known: does the floor bring what makes a place for it?
+    if (level > 1 && s.floor.length && !pave({ ...s, phase: 'play' }, seat) && pave(take(s, seat), seat)) return take(s, seat);
     // The floor lets this hand open or go out now. Or else the whole hand can go down as it is: then any drawn card does, because it is the one to throw, while the floor would spoil it.
     if (level > 1 && hand.length < 11) {
       const got = take(s, seat);
@@ -480,12 +506,13 @@ export function think(s: Mork, seat: number, level: number): Mork {
   if (s.phase === 'sum') return s;
   const out = hand.length < (level > 1 ? 11 : 9) && (finish(s, seat, true) || finish(s, seat, false));
   if (out) return out;
-  const way = aid && rescue(s, seat);
+  // His last card has its place already: leave it as it is
+  const placed = level > 1 && shown(s, (seat + 2) % 4) && ready(s, (seat + 2) % 4), way = !placed && ((level > 1 && pave(s, seat)) || (aid && rescue(s, seat)));
   if (way) return way;
   // Nobody who knows the game shows what is held in the first two rounds: the others throw what they think is of no use. Only a mork that can be finished is finished at once.
   const hide = !aid && level > 1 && (s.turns ?? 99) < 8;
   // With three cards or fewer and no mork a player only limps along, so the last ones stay in the hand until there is something to open with
-  const moves: [good: number, next: Mork][] = [], tryIt = (good: number, next: Mork, sure = false) => next !== s && (sure || !hide) && (sure || level < 2 || late || s.open[t] || mayOpen(next, t) || next.hands[seat].length > 3) && (s.open[t] || s.stock.length > 3 || next.hands[seat].length > 1) && moves.push([good, next]);
+  const moves: [good: number, next: Mork][] = [], tryIt = (good: number, next: Mork, sure = false) => next !== s && (!placed || ready(next, (seat + 2) % 4)) && (sure || !hide) && (sure || level < 2 || late || s.open[t] || mayOpen(next, t) || next.hands[seat].length > 3) && (s.open[t] || s.stock.length > 3 || next.hands[seat].length > 1) && moves.push([good, next]);
   // The easier ones do not see everything
   const blind = () => Math.random() < [0.15, 0.05, 0][level];
   melds.forEach((m, i) => {
