@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { applyUpdate } from '../utils/autoUpdate';
 import { Play as PlayIcon, SlidersHorizontal } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
@@ -224,7 +225,8 @@ export function Board<S extends Table>({ f, ar, rows, note }: { f: Four<S>; ar: 
           </div>
         ))}
       </div>
-      <button type="button" data-next onClick={() => f.ask('NEXT')} className="arcade-btn-primary w-full py-2 rounded-xl font-extrabold">{ar ? 'كمّل' : 'Go on'}</button>
+      {/* Between two deals is the moment for a new version: whoever plays for hours never goes back to the lobby */}
+      <button type="button" data-next onClick={() => (f.ask('NEXT'), !f.linked && setTimeout(applyUpdate, 300))} className="arcade-btn-primary w-full py-2 rounded-xl font-extrabold">{ar ? 'كمّل' : 'Go on'}</button>
     </Middle>
   );
 }
