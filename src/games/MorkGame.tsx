@@ -160,7 +160,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const made = twenties.find((k) => !old.twenties.includes(k))?.split(',');
     if (made) setSlap(s.melds[+made[0]][+made[1]].cards);
     // Somebody else took the whole floor
-    if (s.phase === 'play' && s.turn !== mine && old.floor > 0 && !s.floor.length) tell(`الأرض صارت مع ${nameOf(f, s.turn, ar)}: ${old.floor}`, `${nameOf(f, s.turn, ar)} took the floor: ${old.floor}`);
+    if (s.phase === 'play' && s.turn !== mine && old.floor > 0 && !s.floor.length) tell(`${nameOf(f, s.turn, ar)} شال من الأرض: ${old.floor}`, `${nameOf(f, s.turn, ar)} took the floor: ${old.floor}`);
     before.current = { twenties, open: s.open, total, floor: s.floor.length, pack: s.packs[0]?.[0] };
   }, [s]);
   useEffect(() => {
