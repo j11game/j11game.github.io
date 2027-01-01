@@ -234,7 +234,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       >
         {dealt && [1 - us, us].map((t, i) => (
           <div key={t} data-frame={i} className="absolute rounded-xl pointer-events-none px-2 text-[11px] font-extrabold leading-tight" style={{ ...frame(t === us), border: `1.5px dashed ${TEAM[1 - i]}77`, background: `${TEAM[1 - i]}12`, color: TEAM[1 - i], fontSize: 'max(10px, calc(var(--u) * 0.17))' }}>
-            {teams[1 - i]} · {ar ? 'مروك' : 'Morks'} <span className="font-num">{total[t]}</span> · {s.open[t] ? (ar ? (i ? 'فتحنا ✓' : 'فتحوا ✓') : 'Opened ✓') : '📦'}
+            {teams[1 - i]} · {ar ? 'مروك' : 'Morks'} <span className="font-num">{total[t]}</span> · {s.open[t] && s.shut?.[t]?.length ? (ar ? '📦 لسا ما انلعب فيه' : '📦 not played yet') : s.open[t] ? (ar ? (i ? 'فتحنا ✓' : 'فتحوا ✓') : 'Opened ✓') : '📦'}
           </div>
         ))}
         {/* Every button keeps its place and goes dark while it cannot be used: a hand learns where it is. The lamp stands between adding and throwing. */}
@@ -273,7 +273,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         {s.phase === 'sum' && s.winner === null && (
           <Board f={f} ar={ar} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
             <>
-              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح المرك: ما بينحسب شي، وبينخلط الورق من جديد 🔀' : 'Nobody opened: nothing is counted and the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
+              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح المرك ولعب فيه: ما بينحسب شي، وبينخلط الورق من جديد 🔀' : 'Nobody opened and played the pack: nothing is counted and the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
               {!s.slam && !redeal(s) && names.map((n, k) => (
                 <div key={n} className="grid grid-cols-3 text-xs font-num" dir={ar ? 'rtl' : 'ltr'}><span className="text-start opacity-75">{n}</span>{[us, 1 - us].map((t, i) => <span key={t} dir="ltr" style={{ color: TEAM[i] }}>{s.parts[t][k]}</span>)}</div>
               ))}
