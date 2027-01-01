@@ -363,6 +363,14 @@ body.theme-terracotta {
 .pc.can .pc-y { cursor: pointer; }
 .pc.dim .card-front { background: linear-gradient(#0006, #0006), var(--card-face); }
 .pc.fit .card-front { box-shadow: 0 0 0 2px #6ff0b8, 0 0 14px 3px #3fe09aaa; }
+.pc.new .card-front { box-shadow: 0 0 0 2px #7cc4ff, 0 0 14px 3px #3f9ce0aa; }
+/* Mork: one colour for each button. Laying and adding have the colours of the cards they are for. */
+[data-bar] { --arcade-primary-ink: #10141f; }
+[data-draw] { --arcade-primary: #ffd35c; }
+[data-take] { --arcade-primary: #c8a4ff; }
+[data-lay] { --arcade-primary: #7cc4ff; }
+[data-add] { --arcade-primary: #6ff0b8; }
+[data-toss] { --arcade-primary: #ff8f83; }
 .pc.glow .card-front { box-shadow: 0 0 0 2.5px #ffd76a, 0 0 16px 3px #ffc94499; }
 @media (hover: hover) { .pc.can:hover .card-front { box-shadow: 0 0 0 1.5px #ffd76a, 0 8px 14px #0007; } }
 /* Cards held in a fan show number and suit in the same corner */
