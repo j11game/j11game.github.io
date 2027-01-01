@@ -166,8 +166,15 @@ for (let k = 0; k < 20; k++) for (const level of [1, 2]) {
   for (let n = 0; n < 4 && !x.open[0]; n++) x = calmly(x, 0, level);
   assert.equal(x.open[0], 1, 'one card between two jokers, to open');
 }
-assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 3 }), 0, 2).melds[0].length, 0, 'the best ones show nothing in the first two rounds');
-assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 8 }), 0, 2).melds[0].length, 1);
+assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK H9 C4'), stock: Array(30).fill(0), turns: 3 }), 0, 2).melds[0].length, 0, 'the best ones show nothing in the first two rounds');
+assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK H9 C4'), stock: Array(30).fill(0), turns: 8 }), 0, 2).melds[0].length, 1);
+// Nobody lays down to the last two or three cards without a mork to open with: that is how a player ends up limping
+assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 8 }), 0, 2).melds[0].length, 0);
+assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 8, melds: [[clean], []] }), 0, 2).melds[0].length, 2, 'with one it is right');
+// A card of no use may be taken now and then, but not for ever: the stock has to come to its end
+for (const [turns, left] of [[6, 0], [30, 1]]) assert.equal(calmly(base({ phase: 'draw', hands: hand('S5 S6 S7 D3 DK H9 C4'), floor: c('HQ'), stock: Array(27).fill(3), turns }), 0, 2).floor.length, left, `after ${turns} turns`);
+// The sevens that go together stay together
+for (let k = 0; k < 10; k++) assert.notEqual(Math.floor(calmly(base({ hands: hand('S7 H7 D3 CK SJ H10 C4'), stock: Array(24).fill(3), turns: 12 }), 0, 2).floor[0] % 13), 6);
 {
   const x = toss(take(base({ phase: 'draw', hands: hand('C5 C6'), floor: c('H4 H5') }), 0), 0, id('H5'));
   assert.deepEqual([x.took[0], x.threw[0], x.took[1]], [c('H4 H5'), c('H5'), []], 'the table remembers who took and threw what');
@@ -315,8 +322,8 @@ for (const turns of [2, 6, 30]) {
 // The losers deal, the winners begin
 for (const [dealer, gain, hands, next] of [[0, [50, 10], [1, 1, 1, 1], 1], [0, [10, 50], [1, 1, 1, 1], 2], [1, [50, 10], [1, 1, 1, 1], 3], [3, [10, 50], [1, 1, 1, 1], 0], [0, [50, 10], [0, 1, 1, 1], 3], [2, [10, 50], [1, 1, 1, 0], 2], [1, [20, 20], [1, 1, 1, 1], 2]]) {
   const x = nextMork({ ...base({ dealer, open: [1, 1], hands: hands.map((n) => Array(n).fill(3)) }), phase: 'sum', gain, winner: null });
-  assert.deepEqual([x.dealer, x.turn, x.hands[x.turn].length, x.pet], [next, (next + 1) % 4, 15, gain[0] !== gain[1]], `dealer ${dealer}, ${gain}`);
-  if (x.pet) assert(gain[x.turn % 2] > gain[1 - (x.turn % 2)], 'who begins has won');
+  assert.deepEqual([x.dealer, x.turn, x.hands[x.turn].length], [next, (next + 1) % 4, 15], `dealer ${dealer}, ${gain}`);
+  if (gain[0] !== gain[1]) assert(gain[x.turn % 2] > gain[1 - (x.turn % 2)], 'who begins has won');
 }
 // The user's table: 8 to queen of clubs lies there, the six and the seven are thrown, and a foe holds one card
 {
