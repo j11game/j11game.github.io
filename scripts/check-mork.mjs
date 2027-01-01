@@ -173,6 +173,12 @@ assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(
 assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 8, melds: [[clean], []] }), 0, 2).melds[0].length, 2, 'with one it is right');
 // A card of no use may be taken now and then, but not for ever: the stock has to come to its end
 for (const [turns, left] of [[6, 0], [30, 1]]) assert.equal(calmly(base({ phase: 'draw', hands: hand('S5 S6 S7 D3 DK H9 C4'), floor: c('HQ'), stock: Array(27).fill(3), turns }), 0, 2).floor.length, left, `after ${turns} turns`);
+// A hand that can go down whole draws: whatever comes is the card to throw. With a floor that fits as well it takes the floor.
+for (const floor of ['HQ', 'SQ']) {
+  let x = base({ phase: 'draw', hands: hand('SJ'), melds: [[{ suit: 0, at: 3, cards: c('S4 S5 S6 S7 S8 S9 S10') }], []], floor: c(floor), stock: Array(20).fill(16), turns: 12 });
+  for (let k = 0; k < 9 && x.turn === 0 && !x.open[0]; k++) x = think(x, 0, 2);
+  assert.equal(x.open[0], 1, `opens with ${floor} on the floor`);
+}
 // The sevens that go together stay together
 for (let k = 0; k < 10; k++) assert.notEqual(Math.floor(calmly(base({ hands: hand('S7 H7 D3 CK SJ H10 C4'), stock: Array(24).fill(3), turns: 12 }), 0, 2).floor[0] % 13), 6);
 {
