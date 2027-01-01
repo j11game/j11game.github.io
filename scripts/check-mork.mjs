@@ -336,6 +336,37 @@ for (const [last, two, melds, floor, more] of [
   for (let i = 0; i < 9 && x.turn === 0 && x.open[0] === open && x.phase !== 'sum'; i++) x = think(x, 0, 2);
   assert(x.open[0] > open || x.phase === 'sum', `${label}: opens with any card`);
 }
+// No ace goes to a foe who lays aces while there is something else, also early; ace, two and three are not laid, two, three and four are
+{
+  const aces = layouts(c('SA HA DA'))[0], at = (cards, more) => base({ phase: 'play', turn: 1, turns: 12, stock: Array(40).fill(20), floor: c('D9'), got: c('H8'), melds: [[aces, run(7, 'D8 D9 D10')], [run(4, 'S5 S6 S7')]], hands: [[1], c(cards), [2], [3]], ...more });
+  for (let k = 0; k < 10; k++) for (const cards of ['CA C7 C8 H8 H9 S10 D5', 'CA DJ H6 H7 C6 C7 S3 D4']) {
+    const x = calmly(at(cards), 1, 2);
+    assert(x.floor.length > 1 && ![id('CA'), id('DJ')].includes(x.floor.at(-1)), 'nothing that fits goes to the others');
+  }
+  const own = (cards, more = {}) => { let x = at(cards, { melds: [[], [run(4, 'S5 S6 S7')]], ...more }); for (let i = 0; i < 9 && x.turn === 1; i++) x = calmly(x, 1, 2); return x.melds[1].slice(1); };
+  assert.deepEqual(own('HA H2 H3 D6 C7 CQ S10 D9'), [], 'the two stays free');
+  assert.deepEqual(own('HA H2 H3 H4 D6 C7 CQ S10 D9').map((m) => [m.at, m.cards.length]), [[1, 3]], 'two, three and four without the ace');
+  assert.equal(own('HA D6 C7 CQ S10 D9', { melds: [[], [run(4, 'S5 S6 S7'), run(1, 'H2 H3 H4')]] })[0].at, 1, 'and no ace in front of it');
+}
+// Equal cards too wait for their own kind: a joker makes them ten only when twenty is out of reach, to open or at the end
+{
+  const six = layouts(c("S9 H9 D9 C9 S9' H9'"))[0], at = (melds, foe, more) => base({ phase: 'play', turn: 2, turns: 14, stock: Array(30).fill(24), floor: c('D4'), got: c('C5'), melds: [melds, foe], hands: [c('S3 S4 H6 HJ'), [1], c('J D2 C5 DJ SK H7'), [2]], ...more });
+  for (const level of [0, 1, 2]) for (let k = 0; k < 10; k++) {
+    const play = (...a) => { let x = at(...a); for (let i = 0; i < 9 && x.turn === 2; i++) x = calmly(x, 2, level); return worth(x.melds[0][0]); };
+    assert.equal(play([six, clean], []), 0, 'not broken for nothing');
+    if (level) assert.equal(play([six, clean], [run(7, 'D8 D9 D10'), run(7, 'C8 C9 C10')]), 10, 'two nines lie with the others: ten is the best');
+    if (level) assert.equal(play([six], [], { hands: [c('S3'), [1], c('J D2 C5 DJ SK H7'), [2]] }), 10, 'the partner limps and there is no mork');
+  }
+}
+// Nobody throws the others the card for a 20, not even one that is dear, unless nothing else is left
+for (let k = 0; k < 10; k++) for (const [cards, foe, never] of [
+  ['C8 S7 S8 D9 D10 HK HQ', [run(1, 'C2 C3 C4 C5 C6 C7')], 'C8'], ['SQ S8 S9 H9 C9', [layouts(c("HQ DQ CQ CQ' DQ'"))[0], run(4, 'S5 S6 S7')], 'SQ'], ['CK D5 D6', [layouts(c("DK SK DK' CK'"))[0], run(2, 'D3 D4')].slice(0, 1), 'CK'], ['CA C9 C10 CJ HA DA', [run(8, 'C8 C9 C10 CJ CQ CK')], 'CA'],
+]) assert.notEqual(calmly(base({ phase: 'play', turn: 1, turns: 30, stock: Array(20).fill(20), floor: [], got: c('H8'), melds: [foe, [run(6, "C9' C10' CJ'")]], hands: [[1], c(cards), [2], [3]] }), 1, 2).floor.at(-1), id(never), `${never} is their 20`);
+// The forty lies there: a floor that only fills the hand is left, and one that goes down is taken
+{
+  const at = (floor, cards) => calmly(base({ phase: 'draw', turn: 1, turns: 40, open: [1, 1], stock: Array(20).fill(20), floor: c(floor), melds: [[], [clean, run(4, "H5 H6 H7 H8 H9 H10 HJ")]], hands: [[1, 2, 3, 4], c(cards), [5, 6, 7, 8], [9, 10, 11, 14]] }), 1, 2).floor.length;
+  for (const [floor, cards, left] of [['D5 C6', 'D6 S3 CQ HA', 2], ['HQ C6 D9', 'D3 S3 CQ CA', 3], ['HQ', 'D3 S3 CQ CA', 0], ['D5 C9', 'D3 D4 CQ SA', 0]]) assert.equal(at(floor, cards), left, `${floor} with ${cards}`);
+}
 // Cards are hidden in the first two rounds, but a mork that can be finished is finished: five threes lie there, and the partner holds two
 for (const turns of [2, 6, 30]) {
   let x = base({ phase: 'draw', turn: 2, turns, open: [0, 0], stock: Array(20).fill(20), floor: [44], melds: [[layouts(c("S3 H3 C3 D3 S3'"))[0]], []], hands: [[5], [6], [...c("H3' C3'"), 4, 9, 20, 31, 35, 48, 50], [7]] });
