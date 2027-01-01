@@ -382,7 +382,7 @@ function finish(s: Mork, seat: number, quick: boolean): Mork | null {
       if (y !== x && good(y)) return y;
     }
     const steps: [harm: number, next: Mork][] = [];
-    for (const cards of finds(hand)) steps.push([0, lay(x, seat, cards)]);
+    for (const cards of finds(hand)) steps.push([spot(cards[0]) !== spot(cards[1]) && awaits(x, t, cards) ? 2.5 : 0, lay(x, seat, cards)]);
     for (const cards of burnt(hand)) steps.push([9, lay(x, seat, cards)]);
     x.melds[t].forEach((m, i) => {
       for (const c of hand) {
@@ -463,7 +463,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
   });
   for (const cards of finds(hand)) {
     const set = spot(cards[0]) === spot(cards[1]);
-    if (!blind() && (set ? dump || edge(cards[0]) : late || !awaits(s, t, cards))) tryIt(18 + cards.length * 3 - (set ? 10 : 0), lay(s, seat, cards));
+    if (!blind() && (set ? dump || edge(cards[0]) : s.stock.length < 4 || !awaits(s, t, cards))) tryIt(18 + cards.length * 3 - (set ? 10 : 0), lay(s, seat, cards));
   }
   if (late) for (const cards of burnt(hand)) tryIt(cards.filter(wild).length > 1 ? 5 : 6, lay(s, seat, cards));
   const best = moves.sort((a, b) => b[0] - a[0])[0];
