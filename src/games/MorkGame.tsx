@@ -7,7 +7,7 @@ import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { add, adds, ahead, barred, draw, fresh, GOAL, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, limps, mayLay, moved, newMork, nextDealer, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { add, adds, ahead, back, barred, draw, fresh, GOAL, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, limps, mayLay, moved, newMork, nextDealer, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
 import { NAMES, SIGN } from './tricks';
 
 const GAME: FourGame<Mork> = {
@@ -148,11 +148,14 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     if (dealt && !s.stock.length && s.phase !== 'sum') tell('هي آخر ورقة بالسحب! بيخلص هالدور وبينعدّ الورق', 'That was the last card of the stock! After this turn the cards are counted');
   }, [dealt && !s.stock.length]);
 
+  const pickUp = () => (take(s, mine) === s ? tell('معك بس أختها، وما بترجع تنزت. اسحب', 'You hold only its twin, and that may not go back. Draw') : ask('TAKE'));
   /** Sends it, or says why it cannot be. The rules are the same on every device. */
   const go = (type: 'LAY' | 'ADD' | 'TOSS', payload: any) => {
     if (GAME.act(s, mine, type, payload) === s) {
       soundFx.playBeep(180, 0.09, 'triangle');
-      if (type === 'TOSS' && payload === s.ban) tell('هي نفسها اللي لمّيتها، زت غيرها', 'You just took this one. Throw another');
+      const left = s.hands[mine].filter((c) => type !== 'TOSS' && !payload.c.includes(c));
+      if (type === 'TOSS' && back(s, payload)) tell('نفس الورقة اللي لمّيتها ما بترجع تنزت، ولا أختها. زت غيرها', 'The card you just took does not go back, and neither does its twin. Throw another');
+      else if (left.length && left.every((c) => back(s, c))) tell('خلّي معك ورقة غير اللي لمّيتها لتزتها', 'Keep another card than the one you took, to throw it');
       else if (type === 'TOSS' && kept(s, mine, payload)) tell('الجوكر والـ 2 ما بينزتّوا إلا إذا ما ضل بإيدك غيرهن', 'Jokers and twos are only thrown when you hold nothing else');
       else if (barred(s, mine) === 'draw') tell('اسحب أو لمّ من الأرض أول، وبعدها بتفتح', 'Draw or take the floor first, then you may open');
       else if (barred(s, mine) === 'three') tell('حسب الشروط، الفتوح الأخير بدو 3 ورقات بإيدك عالأقل', 'By your rules you need at least 3 cards in the hand to go out');
@@ -186,7 +189,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       setNote('');
       return setPicked(sel.includes(c) ? sel.filter((x) => x !== c) : [...sel, c]);
     }
-    if (drawing) return s.stock.includes(c) ? ask('DRAW') : s.floor.includes(c) ? ask('TAKE') : tapMeld(c);
+    if (drawing) return s.stock.includes(c) ? ask('DRAW') : s.floor.includes(c) ? pickUp() : tapMeld(c);
     if (!free) return;
     if (playing && s.floor.includes(c)) return sel.length === 1 ? go('TOSS', sel[0]) : false;
     return tapMeld(c);
@@ -277,7 +280,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         <div data-bar className="absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid grid-cols-[.6fr_repeat(5,1fr)] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
           <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn}`}>{byRank ? '7 7' : <SortAsc className="w-4 h-4" />}</button>
           <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${lit(drawing)} ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>
-          <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={() => ask('TAKE')} className={`${lit(drawing && s.floor.length)} ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
+          <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={pickUp} className={`${lit(drawing && s.floor.length)} ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
           <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`${lit(can.length)} ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>
           <button type="button" data-add disabled={!fit.length} onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`${lit(fit.length)} ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>
           {/* Throwing a card is what ends a turn, so this one always answers */}

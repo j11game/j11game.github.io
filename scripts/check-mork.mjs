@@ -216,6 +216,18 @@ for (const x of [JOKER, id('C2')]) assert.equal(toss(joker, 0, x), joker);
 assert.equal(toss(joker, 0, id('S9')).turn, 1);
 assert.equal(toss({ ...joker, hands: [[JOKER, id('C2')], [1], [2], [3]] }, 0, JOKER).turn, 1, 'nothing but jokers: one may go');
 assert.equal(toss({ ...joker, ban: id('S9') }, 0, JOKER).turn, 1, 'the only other card may not go back');
+// The card taken does not go back, and neither does its twin of the other pack
+{
+  const Q = id('SQ'), twin = Q + 52, x = take(base({ phase: 'draw', floor: [Q], hands: [[twin, ...c('S9 C4 C5 C6')], [1], [2], [3]] }), 0);
+  for (const q of [Q, twin]) assert.equal(toss(x, 0, q), x);
+  assert.equal(toss(x, 0, id('S9')).turn, 1);
+  const two = { ...x, hands: [[Q, twin, ...c('C4 C5 C6')], [1], [2], [3]] };
+  assert.equal(lay(two, 0, c('C4 C5 C6')), two, 'something must be left to throw');
+  const only = base({ phase: 'draw', floor: [Q], hands: [[twin], [1], [2], [3]], stock: c('D7 D8') });
+  assert.equal(take(only, 0), only);
+  for (const level of [0, 1, 2]) assert.equal(M.think(only, 0, level).phase, 'play', 'the computer draws then');
+  assert.equal(toss(take(base({ phase: 'draw', floor: [Q, id('D9')], hands: [[twin], [1], [2], [3]] }), 0), 0, Q).turn, 1, 'of several cards any one may go');
+}
 // The last card of the stock: that turn is played to its end, and then it is counted
 {
   let x = draw(base({ phase: 'draw', open: [0, 1], stock: c('C9'), hands: hand('D3 D5') }), 0);
