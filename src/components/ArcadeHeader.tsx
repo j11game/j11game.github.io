@@ -4,6 +4,7 @@ import { soundFx } from '../utils/audio';
 import { PWAInstallButton } from './PWAInstallButton';
 import { OfflineBadge } from './OfflineBadge';
 import { Volume2, VolumeX, Globe, Wifi, ArrowLeft, ArrowRight, Trophy } from 'lucide-react';
+import { SOLO } from '../utils/storage';
 import { translations } from '../utils/i18n';
 import { btManager, P2PStatus } from '../utils/bluetooth';
 import { getMyOverallPlanetRank, useGlobalRank } from '../utils/globalRank';
@@ -93,14 +94,14 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
             >
               ◈
             </span>
-            <span className="hidden sm:inline">{t.brand}</span>
+            <span className="hidden sm:inline">{SOLO ? activeGameTitle : t.brand}</span>
           </button>
         </div>
 
         <div className="flex items-center gap-1.5 text-xs shrink-0">
-          <div className="hidden sm:block">
+          {!SOLO && <div className="hidden sm:block">
             <OfflineBadge lang={lang} onClick={onOpenOfflineShare} />
-          </div>
+          </div>}
 
           <button
             type="button"
@@ -225,7 +226,7 @@ export const ArcadeHeader: React.FC<ArcadeHeaderProps> = ({
             {soundEnabled ? <Volume2 className="w-3.5 h-3.5 arcade-accent" /> : <VolumeX className="w-3.5 h-3.5 arcade-muted" />}
           </button>
 
-          <PWAInstallButton lang={lang} />
+          {!SOLO && <PWAInstallButton lang={lang} />}
         </div>
       </div>
     </header>

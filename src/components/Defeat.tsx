@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Globe, RotateCcw } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { requestExitToLobby, sandbox } from '../utils/storage';
+import { requestExitToLobby, sandbox, SOLO } from '../utils/storage';
 import { openGlobalLeaderboard, useGlobalRank } from '../utils/globalRank';
 import { PlayerNameForm } from './PlayerNameForm';
 
@@ -56,7 +56,7 @@ export const Defeat: React.FC<DefeatProps> = ({ gameId, headline, score, subline
             <Globe className="w-3.5 h-3.5" />
             {ar ? 'ترتيب العالم' : 'World ranking'}
           </button>
-          <button type="button" onClick={requestExitToLobby} className="arcade-btn flex-1 py-2 rounded-xl cursor-pointer">{ar ? 'كل الألعاب' : 'All games'}</button>
+          {!SOLO && <button type="button" onClick={requestExitToLobby} className="arcade-btn flex-1 py-2 rounded-xl cursor-pointer">{ar ? 'كل الألعاب' : 'All games'}</button>}
         </div>
       </div>
     </div>

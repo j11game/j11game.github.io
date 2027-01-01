@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Globe, Plane, RotateCcw, Trophy } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { requestExitToLobby, sandbox } from '../utils/storage';
+import { requestExitToLobby, sandbox, SOLO } from '../utils/storage';
 import { rivalText } from '../utils/leaderboardCodec';
 import { getMyGameGlobalRank, openGlobalLeaderboard, useGlobalRank } from '../utils/globalRank';
 import { PlayerNameForm } from './PlayerNameForm';
@@ -415,7 +415,7 @@ export const VictoryOverlay: React.FC<VictoryOverlayProps> = ({
               <RotateCcw className="w-5 h-5" />
               <span>{replayLabel}</span>
             </button>
-            {!secondaryAction && (
+            {!secondaryAction && !SOLO && (
               <button
                 type="button"
                 onClick={requestExitToLobby}
