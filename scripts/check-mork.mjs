@@ -218,7 +218,7 @@ const gone = [layouts(c("S2 S3 S4"))[0], layouts(c("S3' S4' S5'"))[0], layouts(c
 const lost = { ...wait, melds: [[six], gone] };
 assert(!hopeful(lost, six), 'both fours and both jacks lie there');
 assert.equal(worth(calmly(lost, 0, 2).melds[0][0]), 10, 'then ten is better than nothing');
-assert.equal(calmly({ ...wait, hands: [c('HK DK CK H7 D5 C9 S3 H9 D7 C4'), [1], [2], [3]] }, 0, 2).melds[0].length, 2, 'three kings may lie down');
+assert.equal(calmly({ ...wait, hands: [c("HK DK CK HK' H7 D5 C9 S3 H9 D7 C4"), [1], [2], [3]] }, 0, 2).melds[0].length, 2, 'four kings may lie down');
 const two = calmly({ ...lost, melds: [[six], gone], hands: [c('J D2 S2 H9 C5 DK'), [1], [2], [3]] }, 0, 2);
 assert(two.melds[0][0].cards.includes(id('S2')), 'of all stand-ins the two of the same suit');
 const front = adds(run(3, 'S4 S5 S6 S7 S8 S9'), c('S2'))[0];
@@ -303,6 +303,21 @@ assert.equal(toss({ ...joker, ban: id('S9') }, 0, JOKER).turn, 1, 'the only othe
     for (let i = 0; i < 12 && x.turn === 2; i++) x = calmly(x, 2, level);
     assert.equal(M.mayOpen(x, 0) && x.turn === 3, true, `helps with ${two} and ${floor} on the floor, level ${level}`);
     assert.equal(M.limps(x, 0), false);
+  }
+  // Nothing on the floor helps, but it is taken all the same: the next foe has to draw. Without a limping partner the same floor stays there.
+  for (let k = 0; k < 10; k++) for (const [floor, partner, left] of [['C3', 'H4', 0], ['C3 DK', 'H4 C9', 0], ['C3', 'H4 C9 DJ SK', 1]]) {
+    const x = calmly(at('C7 C9 DK HQ S2 H10 H6', floor, { turns: 60, hands: [c(partner), c('D3 D4 D5'), c('C7 C9 DK HQ H10 H6'), c('D8 D9 D10')], melds: [[run(4, 'S5 S6 S7')], []] }), 2, 2);
+    assert.equal(x.floor.length, left, `${floor} with a partner who holds ${partner}`);
+  }
+  // Equal cards are not laid at once: three stay in the hand, four wait for the first cards of the team, five may go
+  for (let k = 0; k < 10; k++) for (const [cards, table, laid] of [["D3 D3' S3", 1, 0], ["D3 D3' S3 H3", 0, 0], ["D3 D3' S3 H3", 1, 1], ["D3 D3' S3 H3 C3", 0, 1]]) {
+    const x = calmly(at('S6', '', { phase: 'play', turn: 0, turns: 12, hands: [c(cards + ' H9 C10 DQ HK C6 H7 S10'), c('D4 D8'), c('S8 DJ HQ CK C5 H6 H2 S9 D10 CJ'), c('D9 D6')], melds: [table ? [[run(4, 'S5 S6 S7')][0]] : [], []] }), 0, 2);
+    assert.equal(x.melds[0].some((m) => m.suit < 0), Boolean(laid), cards + ' with ' + table + ' on the table');
+  }
+  // The ten of clubs goes on 7-8-9 of the own team, who still needs a mork: it is laid and not thrown to the others
+  for (let k = 0; k < 10; k++) {
+    const x = calmly(at('S4 H5 C2 C10', 'S8', { phase: 'play', turns: 58, hands: [c('H4'), c('S9 D5 HQ CQ C9 H7'), c('S4 H5 C2 C10'), c('DK DQ S10 H10')], melds: [[run(6, 'C7 C8 C9')], []] }), 2, 2);
+    assert.ok(x.melds[0][0].cards.length === 4 && !x.floor.includes(c('C10')[0]), 'The ten goes on the own run');
   }
   // And the others choke whoever limps next: the floor is taken, and nothing is thrown that goes on with his melds
   for (const level of [1, 2]) for (let k = 0; k < 10; k++) {
