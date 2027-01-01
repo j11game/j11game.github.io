@@ -168,6 +168,13 @@ export default function App() {
     return () => window.removeEventListener('hashchange', onLink);
   }, []);
 
+  // Somebody from the list of the world wants to play while the window is closed
+  useEffect(() => {
+    const knock = () => setShowP2PModal(true);
+    window.addEventListener('near-ask', knock);
+    return () => window.removeEventListener('near-ask', knock);
+  }, []);
+
   useEffect(() => () => {
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
   }, []);
