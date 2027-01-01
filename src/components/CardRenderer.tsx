@@ -371,15 +371,16 @@ export const CardFace = memo<{ suit: CardSuit; value: number; deck: Deck }>(({ s
           <path d="M4 40Q19 40 19 26T4 12M96 40Q81 40 81 26T96 12M4 96q15 0 15 14t-15 14M96 96q-15 0-15 14t15 14" opacity=".55" />
         </g>
       )}
-      <text x={big ? 40 : 50} y={big ? 50 : 29} textAnchor="middle" fontSize={big ? (value === 10 ? 50 : 58) : sham && value > 10 ? 24 : 29} letterSpacing={value === 10 && !sham ? -3 : 0} className="font-num pc-n" fontWeight="800">{label}</text>
+      <text x={big ? 40 : 50} y={big ? 50 : 29} textAnchor="middle" fontSize={big ? (value === 10 ? 50 : 58) : sham && value > 10 ? 24 : 29} letterSpacing={value === 10 && !sham ? -3 : 0} className={`font-num pc-n ${label.length > 1 && isNaN(+VALUE_LABELS[value]) ? 'word' : ''}`} fontWeight="800">{label}</text>
       {big ? (
         <>
-          <SvgPip suit={suit} cx={83} cy={19} size={22} />
-          <SvgPip suit={suit} cx={50} cy={96} size={60} />
+          <g className="pc-s"><SvgPip suit={suit} cx={83} cy={19} size={22} /></g>
+          <g className="pc-d"><SvgPip suit={suit} cx={50} cy={96} size={60} /></g>
         </>
       ) : (
         <>
           <g className={value < 11 ? 'pc-s' : 'pc-s court'}><SvgPip suit={suit} cx={sham ? 74 : 86} cy={sham ? 21 : 17} size={14} /></g>
+          <g className="pc-d">
           {value === 1 && (
             <>
               {sham && <path d="M50 44l11 12h16v16l12 11-12 11v16H61l-11 12-11-12H23V94L11 83l12-11V56h16z" fill="var(--card-line)" fillOpacity=".16" stroke="var(--card-line)" strokeWidth="1.6" />}
@@ -389,6 +390,7 @@ export const CardFace = memo<{ suit: CardSuit; value: number; deck: Deck }>(({ s
           )}
           {PIP_LAYOUTS[value]?.map(([x, y], i) => <SvgPip key={i} suit={suit} cx={x} cy={y} size={pipSize(value)} />)}
           {value > 10 && <CourtArtwork value={value} suit={suit} />}
+          </g>
         </>
       )}
     </svg>
