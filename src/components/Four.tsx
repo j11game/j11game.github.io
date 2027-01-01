@@ -22,6 +22,8 @@ export interface FourGame<S> {
   think: (s: S, seat: number, level: number) => S;
   /** How much longer than usual the table can be looked at before this step of the computer */
   pause?: (s: S, next: S) => number;
+  /** How well the partner of a person plays at least. Usual: 1 */
+  mate?: number;
   act: (s: S, seat: number, type: string, payload: any) => S;
   winners: (s: S) => number[] | null;
   partners: (r: Rules) => boolean;
@@ -63,7 +65,7 @@ export function useFour<S extends Table>(g: FourGame<S>) {
       if (auto) return setState(auto[1]);
       // Your own partner is never the weakest player at the table
       const mate = friends && human((who! + 2) % 4);
-      const next = g.think(state, who!, Math.max(rules.level, mate ? 1 : 0));
+      const next = g.think(state, who!, Math.max(rules.level, mate ? g.mate ?? 1 : 0));
       if (!g.pause) return setState(next);
       t = window.setTimeout(() => setState(next), g.pause(state, next));
     }, auto ? auto[0] : 600);
