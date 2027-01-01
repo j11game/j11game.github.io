@@ -106,6 +106,25 @@ assert.deepEqual(count(base({ open: [1, 0], melds: [[clean, clean], [clean]] }),
   assert.deepEqual(lit('S9 S8 H4 J D8', run(4, 'S5 S6 S7')), c('S9 S8'));
   assert.deepEqual(lit('S9 H4', run(4, 'S5 S6 S7')), []);
 }
+// Out of turn: once the partner has finished a turn, and not while the partner plays
+{
+  const at = (turn, turns, o = {}) => base({ lead: 0, turn, turns, phase: 'draw', hands: hand('S8 C5 C6 C7 D9'), melds: [[run(4, 'S5 S6 S7')], []], ...o });
+  for (const [turn, turns, may] of [[0, 0, true], [1, 1, false], [2, 2, false], [3, 3, true], [0, 4, true], [1, 5, true], [2, 6, false], [3, 7, true], [1, undefined, true]]) {
+    const x = at(turn, turns), y = lay(x, 0, c('C5 C6 C7')), z = add(x, 0, 0, c('S8'));
+    assert.deepEqual([y !== x, z !== x], [may, may], `turn of ${turn} after ${turns}`);
+    if (may) assert.deepEqual([y.turn, y.phase, y.turns, y.hands[0].length], [turn, 'draw', turns, 2], 'whose turn it is does not change');
+  }
+  // The dealer's partner starts: seat 1 has not played yet when 3 leads
+  assert.equal(M.mayLay(at(0, 1, { lead: 3 }), 3), false);
+  assert.equal(M.mayLay(at(2, 3, { lead: 3 }), 3), true);
+  const x = at(3, 3, { phase: 'play', got: c('H4'), ban: id('H4') });
+  assert.equal(toss(x, 0, id('D9')), x, 'nothing is thrown out of turn');
+  assert.equal(draw(at(3, 3), 0).stock.length, 76 - 49);
+  const p = lay({ ...x, hands: hand('C5 C6 C7'), melds: [[dirty], []] }, 0, c('C5 C6 C7'));
+  assert.deepEqual([p.open[0], p.hands[0].length, p.turn, p.got, p.ban], [1, 11, 3, c('H4'), id('H4')], 'the pack comes, and the other goes on as before');
+  assert.equal(lay({ ...x, hands: hand('C5 C6 C7 C8') }, 0, c('C5 C6 C7')).hands[0].length, 1, 'out of turn one card may stay: another is drawn first');
+  assert.equal(nextMork(count(base({ turns: 9 }), -1)).turns, 0);
+}
 // Five or six clean cards are not spoiled while there is a stock, unless the needed cards are gone
 for (const n of [1, 4, 8]) for (const cards of ['S5 S6 S7 S8 S9', 'S5 S6 S7 S8 S9 S10']) assert(hopeful(base({ stock: Array(n).fill(0) }), run(4, cards)), `${cards} with ${n} left`);
 assert.equal(count(base({ round: 2, open: [0, 0], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);
