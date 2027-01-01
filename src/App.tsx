@@ -136,10 +136,9 @@ export default function App() {
     if (metaTheme) metaTheme.setAttribute('content', THEME_META_COLORS[theme]);
   }, [theme]);
 
-  useEffect(() => {
-    document.documentElement.lang = lang;
-    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-  }, [lang]);
+  // Before the first picture, not after it: the card table reads it, and its buttons would change sides
+  document.documentElement.lang = lang;
+  document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
 
   useEffect(() => {
     const hash = window.location.hash || '';
