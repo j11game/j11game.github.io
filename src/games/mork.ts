@@ -63,7 +63,7 @@ export const spot = (c: number) => (c % 13) + 1;
 export const suit = (c: number) => Math.floor((c % 52) / 13);
 export const wild = (c: number) => c >= JOKER || c % 13 === 0;
 /** Two points are one: halves stay whole numbers until the end. */
-const half = (c: number) => (c >= JOKER || spot(c) === 13 ? 3 : wild(c) || spot(c) > 6 ? 2 : 1);
+export const half = (c: number) => (c >= JOKER || spot(c) === 13 ? 3 : wild(c) || spot(c) > 6 ? 2 : 1);
 const halves = (cards: number[]) => cards.reduce((n, c) => n + half(c), 0);
 
 const atHome = (c: number, s: number, place: number) => c < JOKER && suit(c) === s && (spot(c) === place || (spot(c) === 13 && place === 0));
