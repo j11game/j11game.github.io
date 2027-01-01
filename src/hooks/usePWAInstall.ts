@@ -5,8 +5,12 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+/** The browser offers it once per page, also while the button is not on the screen */
+let offer: BeforeInstallPromptEvent | null = null;
+window.addEventListener('beforeinstallprompt', (e) => (offer = e as BeforeInstallPromptEvent));
+
 export function usePWAInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState(offer);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
 
@@ -28,6 +32,7 @@ export function usePWAInstall() {
     };
 
     const handleAppInstalled = () => {
+      offer = null;
       setIsInstalled(true);
       setDeferredPrompt(null);
     };
@@ -45,6 +50,7 @@ export function usePWAInstall() {
     if (!deferredPrompt) return false;
     await deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
+    offer = null;
     if (outcome === 'accepted') {
       setIsInstalled(true);
       setDeferredPrompt(null);
