@@ -119,8 +119,8 @@ for (const [first, meld, may] of [[10, dirty, true], [20, dirty, false], [20, cl
 // Counting
 const set = layouts(c('HA SA DA'))[0];
 s = count(base({ open: [1, 1], hands: [c('S3'), c('DK'), [], c('J')], melds: [[clean, set], [dirty]] }), 0);
-assert.deepEqual(s.parts, [[20, 1.5 + 4 + 4.5, -0.5, 0], [10, 1.5 + 3 + 1.5, -2.5, 0]]);
-assert.deepEqual(s.gain, [30, 14], 'halves go up');
+assert.deepEqual(s.parts, [[20, 10, -1, 0, 10], [10, 6, -3, 0, 0]]);
+assert.deepEqual(s.gain, [39, 13], 'halves go up, for and against, and ten for going out');
 assert.deepEqual(count(base({ open: [1, 0], melds: [[clean, clean], [clean]] }), 0).gain, [80, 0], 'the slam');
 {
   const slam = (rule, last, out = 0) => count(base({ rules: { ...M.MORK_BASE, slam: rule }, open: out ? [0, 1] : [1, 0], last, round: 2, melds: [[clean, clean], [clean]] }), out);
@@ -318,6 +318,23 @@ assert.equal(toss({ ...joker, ban: id('S9') }, 0, JOKER).turn, 1, 'the only othe
   assert.deepEqual(x.same, [1, 0, 0, 0]);
   const again = draw({ ...x, turn: 0 }, 0);
   assert.deepEqual([toss(again, 0, id('CK')).same[0], toss(again, 0, id('H4')).same[0]], [2, 0]);
+}
+// A limping player swaps the last card for one from the floor, and the partner makes a place for it with whatever there is: then any card drawn opens
+for (const [last, two, melds, floor, more] of [
+  ['H9', 'H10 HJ J C4 DK', [clean], 'DQ'], ['D9', 'J C4 DK HQ', [clean, run(3, 'D4 D5 D6 D7')], 'CQ'], ['S9', 'H9 C9 D2 C4 DK', [clean], 'DQ'], ['SQ', 'S9 S10 J C4 DK', [run(4, 'S5 S6 S7 S8')], 'DQ'],
+  ['D9', 'H10 C4 DK HQ', [clean, run(3, 'D4 D5 D6 D7')], 'J'], ['D9 H4', 'H5 H6 J CK J\' CQ', [clean, run(3, 'D4 D5 D6 D7')], 'S3'], ['S10', "J C4 DK HQ S5'", [run(3, 'S4 S5 S6 S7 S8 S9')], 'DQ'],
+  ['CJ', "C9 C10 J' C4 DK", [clean, run(4, 'H5 H6 H7 H8 H9 H10 HJ')], 'DQ', { open: [1, 0], rules: { ...M.MORK_BASE, three: 0 } }],
+]) for (const turns of [6, 30]) for (let k = 0; k < 5; k++) {
+  const label = `${last} with ${two}, ${floor} on the floor`;
+  let x = base({ phase: 'draw', turn: 2, turns, stock: Array(20).fill(24), floor: c(floor), melds: [melds, []], hands: [c(last), c('D3 D4 D5'), c(two), c('D8 D9 D10')], took: [c(last), [], [], []], ...more });
+  const before = x.melds[0].reduce((n, m) => n + worth(m), 0);
+  for (let i = 0; i < 14 && x.turn === 2; i++) x = think(x, 2, 2);
+  assert(x.turn === 3 && x.melds[0].reduce((n, m) => n + worth(m), 0) >= before, `${label}: nothing is spoiled`);
+  if (last === 'S10') assert.equal(x.melds[0][0].cards.length, 6, 'a place that is there is left alone');
+  const open = x.open[0];
+  x = { ...x, turn: 0, phase: 'draw', floor: c('CA'), stock: Array(20).fill(24) };
+  for (let i = 0; i < 9 && x.turn === 0 && x.open[0] === open && x.phase !== 'sum'; i++) x = think(x, 0, 2);
+  assert(x.open[0] > open || x.phase === 'sum', `${label}: opens with any card`);
 }
 // Cards are hidden in the first two rounds, but a mork that can be finished is finished: five threes lie there, and the partner holds two
 for (const turns of [2, 6, 30]) {

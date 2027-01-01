@@ -18,7 +18,7 @@ export interface FourGame<S> {
   fresh: (rules: Rules) => S;
   /** Who has to do something now */
   waiting: (s: S) => number[];
-  /** What happens by itself after a while */
+  /** What happens by itself after a while; after Infinity only when somebody presses */
   auto: (s: S) => [ms: number, then: (s: S) => S] | null;
   think: (s: S, seat: number, level: number) => S;
   /** How much longer than usual the table can be looked at before this step of the computer */
@@ -61,7 +61,7 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   useEffect(() => {
     if (!host || over || (sheet && !linked)) return;
     const auto = g.auto(state), who = g.waiting(state).find((i) => !human(i));
-    if (!auto && who === undefined) return;
+    if (auto ? auto[0] === Infinity : who === undefined) return;
     let t = window.setTimeout(() => {
       if (auto) return setState(auto[1]);
       // Your own partner is never the weakest player at the table
@@ -213,7 +213,7 @@ export const Middle: React.FC<{ title?: React.ReactNode; children: React.ReactNo
 );
 
 /** What everybody won or lost in this hand. */
-export function Board<S extends Table>({ f, ar, rows, note }: { f: Four<S>; ar: boolean; rows: [name: string, hand: number, all: number, color: string][]; note?: React.ReactNode }) {
+export function Board<S extends Table>({ f, ar, rows, note, onNext }: { f: Four<S>; ar: boolean; rows: [name: string, hand: number, all: number, color: string][]; note?: React.ReactNode; onNext?: () => void }) {
   return (
     <Middle title={note}>
       <div data-sum className="text-sm space-y-1 font-num">
@@ -226,7 +226,7 @@ export function Board<S extends Table>({ f, ar, rows, note }: { f: Four<S>; ar: 
         ))}
       </div>
       {/* Between two deals is the moment for a new version: whoever plays for hours never goes back to the lobby */}
-      <button type="button" data-next onClick={() => (f.ask('NEXT'), !f.linked && setTimeout(applyUpdate, 300))} className="arcade-btn-primary w-full py-2 rounded-xl font-extrabold">{ar ? 'كمّل' : 'Go on'}</button>
+      <button type="button" data-next onClick={() => onNext ? onNext() : (f.ask('NEXT'), !f.linked && setTimeout(applyUpdate, 300))} className="arcade-btn-primary w-full py-2 rounded-xl font-extrabold">{ar ? 'كمّل' : 'Go on'}</button>
     </Middle>
   );
 }
