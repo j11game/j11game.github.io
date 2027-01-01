@@ -3,6 +3,7 @@ import { applyUpdate } from '../utils/autoUpdate';
 import { Play as PlayIcon, SlidersHorizontal } from 'lucide-react';
 import type { ArcadeGameId } from '../types/arcade';
 import { soundFx } from '../utils/audio';
+import { btManager } from '../utils/bluetooth';
 import { loadGameState, recordMatch, saveGameState, sandbox, type MatchLevel } from '../utils/storage';
 import { useResult } from '../hooks/useResult';
 import { chair, useTable } from '../hooks/useTable';
@@ -47,7 +48,10 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   const fresh = () => g.fresh(mineRules());
   const [state, setState] = useState<S>(() => load() || fresh());
   const [sheet, setSheet] = useState<'new' | 'rules' | 'look' | null>(() => (load() ? null : 'new'));
+  // Places of strangers who do not play any more
+  const idle = useRef(new Set<number>());
   const { linked, host, seat, here, names, ask } = useTable<S>(g.id, state, setState, fresh, () => load() || fresh(), (type, payload, from) => {
+    idle.current.delete(chair(from, state.rules.seats));
     if (type === 'NEW') setState(g.fresh(payload || state.rules));
     else if (type === 'RULES') setState((s) => ({ ...s, rules: cleanRules(g.all, g.base, { ...s.rules, level: payload?.level }) }));
     else if (type === 'NEXT') setState((s) => (g.waiting(s).length ? s : g.auto(s)?.[1](s) || s));
@@ -60,16 +64,18 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   // The host's phone keeps the time and plays for whoever is not a person
   useEffect(() => {
     if (!host || over || (sheet && !linked)) return;
-    const auto = g.auto(state), who = g.waiting(state).find((i) => !human(i));
+    // A stranger may just walk away: after a minute the computer plays for him until he moves again
+    const auto = g.auto(state), slow = btManager.status.abroad ? g.waiting(state)[0] : undefined, who = g.waiting(state).find((i) => !human(i)) ?? slow, wait = who === slow && !idle.current.has(who!) && human(who!);
     if (auto ? auto[0] === Infinity : who === undefined) return;
     let t = window.setTimeout(() => {
       if (auto) return setState(auto[1]);
+      if (wait) idle.current.add(who!);
       // Your own partner is never the weakest player at the table
       const mate = friends && human((who! + 2) % 4);
       const next = g.think(state, who!, Math.max(rules.level, mate ? g.mate ?? 1 : 0));
       if (!g.pause) return setState(next);
       t = window.setTimeout(() => setState(next), g.pause(state, next));
-    }, auto ? auto[0] : 600);
+    }, auto ? auto[0] : wait ? 60_000 : 600);
     return () => window.clearTimeout(t);
   }, [state, host, linked, sheet, here]);
   useEffect(() => {

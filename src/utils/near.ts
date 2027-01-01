@@ -5,6 +5,7 @@ import { btManager, MOST, myName, type Link } from './bluetooth';
  * With internet nobody scans anything: devices behind one router see each other's names through the ranking server and are
  * linked with one tap. The server only passes the greeting on; then they talk directly over the Wi-Fi. Where a router or
  * browser keeps them apart, the messages of the game go through the server too.
+ * The list of the whole world works the same way. Whoever closes the window stays on it for a while and plays on until somebody asks.
  */
 export interface Near { id: string; name: string; hosts?: boolean }
 type Note = { t: 'ask' | 'yes' | 'no' | 'offer' | 'answer' | 'relay' | 'm' | 'bye'; name?: string; code?: string; sdp?: string; d?: string[] };
@@ -16,6 +17,11 @@ const PATIENCE = 5000;
 const peers = new Map<string, Peer>();
 const fresh = () => ({ code: '', list: [] as Near[], ask: null as Near | null, wait: null as Near | null, say: '' as '' | 'no' | 'missing', down: false });
 export type NearState = ReturnType<typeof fresh>;
+/** Shows everybody who is looking for a game, not only the same Wi-Fi */
+export let world = false;
+/** Until when this device stays on the list of the world with the window closed */
+let until = 0;
+const STAY = 15 * 60_000;
 let state = fresh(), seen = false, running = false, got = 0, tell: (s: NearState) => void = () => {};
 const set = (p: Partial<NearState>) => tell((state = { ...state, ...p }));
 
@@ -66,6 +72,7 @@ function relay(id: string, p: Peer) {
     },
   };
   btManager.join(p.relay, p.host ? 'host' : 'guest');
+  if (world) btManager.meet();
   set({ wait: null, ask: null });
 }
 
@@ -84,6 +91,7 @@ async function connect(id: string, host: boolean, sdp?: string) {
       // The host may have given up at this very moment and switched to the server
       window.setTimeout(() => peers.get(id) === p && !p.relay && peers.delete(id), host ? 0 : 3000);
       if (!host) call({ off: true }).catch(() => {});
+      if (world) btManager.meet();
       set({ wait: null, ask: null });
     });
     if (host) open(pc.createDataChannel('arcade'));
@@ -148,9 +156,20 @@ async function listen() {
   if (running) return;
   running = true;
   for (let miss = 0; seen || peers.size; ) {
+    if (until && Date.now() > until) {
+      until = 0;
+      seen = false;
+      call({ off: true }).catch(() => {});
+      continue;
+    }
+    // Nobody answers from a screen that is off
+    if (until && document.hidden) {
+      await new Promise((r) => setTimeout(r, 2000));
+      continue;
+    }
     try {
       const show = seen && state.code && (hosting() || !btManager.status.connected) ? label() : undefined;
-      const r = await call({ show, code: state.code, got, has: state.list.map((x) => x.id + x.name).join() });
+      const r = await call({ show, world, code: state.code, got, has: state.list.map((x) => x.id + x.name).join() });
       miss = 0;
       for (const m of r.mail || []) {
         if (m.n <= got) continue;
@@ -168,14 +187,18 @@ async function listen() {
 }
 
 /** Shows this device to the others as long as the window for linking is open. */
-export function watchNear(fn: (s: NearState) => void): () => void {
+export function watchNear(fn: (s: NearState) => void, all = false): () => void {
   tell = fn;
   seen = true;
-  state = { ...fresh(), code: state.code };
+  state = { ...fresh(), code: state.code, ask: until ? state.ask : null };
+  until = 0;
+  world = all;
+  set({});
   void listen();
   return () => {
+    tell = (s) => s.ask && window.dispatchEvent(new Event('near-ask'));
+    if (world && !btManager.status.connected) return void (until = Date.now() + STAY);
     seen = false;
-    tell = () => {};
     call({ off: true }, true).catch(() => {});
   };
 }

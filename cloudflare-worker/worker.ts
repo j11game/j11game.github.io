@@ -4,7 +4,7 @@
  * Endpoints:
  *   GET  /health  -> service status
  *   GET  /lb.bin  -> ~3-6 KB PPLB v1 micro-binary global snapshot (ETag + 304 + Edge Cache)
- *   POST /near    -> devices behind one router find each other and pass notes to link up
+ *   POST /near    -> devices behind one router, or all who look for a stranger, find each other and pass notes to link up
  *   POST /sync    -> offline-first player score upsert + immediate rank snapshot response
  */
 
@@ -337,7 +337,7 @@ function homeOf(ip: string): string {
 async function near(request: Request, env: Env): Promise<Response> {
   const ip = request.headers.get('CF-Connecting-IP') || '';
   if (tooMany(`near ${ip}`, 900)) return jsonResponse({ ok: false, error: 'slow_down' }, 429);
-  let b: { key?: string; to?: string; body?: string; show?: string; code?: string; got?: number; has?: string; off?: boolean };
+  let b: { key?: string; to?: string; body?: string; show?: string; code?: string; got?: number; has?: string; off?: boolean; world?: boolean };
   try {
     const text = await request.text();
     if (text.length > 120_000) return jsonResponse({ ok: false, error: 'too_big' }, 413);
@@ -362,16 +362,18 @@ async function near(request: Request, env: Env): Promise<Response> {
     await db.prepare('INSERT INTO mail (dst, src, body, at) VALUES (?, ?, ?, ?)').bind(to, id, b.body, now).run();
     return jsonResponse({ ok: true });
   }
-  const got = Math.max(0, Math.floor(Number(b.got) || 0)), home = (await sha256Hex(`near ${homeOf(ip)}`)).slice(0, 16), first: D1PreparedStatement[] = [];
+  const got = Math.max(0, Math.floor(Number(b.got) || 0)), world = b.world === true, home = world ? 'world' : (await sha256Hex(`near ${homeOf(ip)}`)).slice(0, 16), first: D1PreparedStatement[] = [];
   if (got) first.push(db.prepare('DELETE FROM mail WHERE dst = ? AND n <= ?').bind(id, got));
-  if (typeof b.show === 'string') first.push(db.prepare('INSERT OR REPLACE INTO near (id, net, code, name, seen) VALUES (?, ?, ?, ?, ?)').bind(id, home, code, sanitizeName(b.show, 18), now));
+  const flag = world ? sanitizeCountry('', request.cf?.country).replace(/./g, (c) => String.fromCodePoint(c.charCodeAt(0) + 127397)) + ' ' : '';
+  if (typeof b.show === 'string') first.push(db.prepare('INSERT OR REPLACE INTO near (id, net, code, name, seen) VALUES (?, ?, ?, ?, ?)').bind(id, home, code, flag + sanitizeName(b.show, 18), now));
   if (Math.random() < 0.05) first.push(db.prepare('DELETE FROM near WHERE seen < ?').bind(now - 60), db.prepare('DELETE FROM mail WHERE at < ?').bind(now - 60));
   if (first.length) await db.batch(first);
   // Waits up to 12 seconds for something new, so a device asks five times a minute instead of every second
   for (let i = 0; i < 20; i++) {
     const [mail, list] = await db.batch([
       db.prepare('SELECT n, src, body FROM mail WHERE dst = ? AND n > ? ORDER BY n LIMIT 30').bind(id, got),
-      ...(typeof b.show === 'string' ? [db.prepare('SELECT id, name FROM near WHERE net = ? AND id <> ? AND seen > ? ORDER BY id LIMIT 12').bind(home, id, now - 40)] : []),
+      // shortcut: the list of the world is read every 2.4 seconds to spare the free rows of D1; about ten people may wait all day, for more use a Durable Object
+      ...(typeof b.show === 'string' && (!world || i % 4 === 0) ? [db.prepare('SELECT id, name FROM near WHERE net = ? AND id <> ? AND seen > ? ORDER BY id LIMIT 12').bind(home, id, now - 40)] : []),
     ]);
     const others = (list?.results || []) as Array<{ id: string; name: string }>;
     const changed = Boolean(list) && others.map((x) => x.id + x.name).join() !== (b.has || '');

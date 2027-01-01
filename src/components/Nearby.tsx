@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Wifi } from 'lucide-react';
 import { useLink } from '../hooks/useLink';
 import { soundFx } from '../utils/audio';
-import { answer, ask, full, stopAsking, watchNear, type NearState } from '../utils/near';
+import { SOLO } from '../utils/storage';
+import { answer, ask, full, stopAsking, watchNear, world, type NearState } from '../utils/near';
 
-/** The devices on the same Wi-Fi: tap a name, the other one says yes, done. */
+/** The devices on the same Wi-Fi, or everybody who looks for a game: tap a name, the other one says yes, done. */
 export const Nearby: React.FC<{ ar: boolean; onDown: () => void }> = ({ ar, onDown }) => {
-  const [s, set] = useState<NearState | null>(null), [no, setNo] = useState('');
+  const [s, set] = useState<NearState | null>(null), [no, setNo] = useState(''), [all, setAll] = useState(world);
   const link = useLink();
-  useEffect(() => watchNear(set), []);
+  useEffect(() => watchNear(set, all), [all]);
   useEffect(() => {
     if (s?.down && !link.connected) onDown();
   }, [s?.down]);
@@ -44,13 +45,23 @@ export const Nearby: React.FC<{ ar: boolean; onDown: () => void }> = ({ ar, onDo
       {friends.length > 0 && <p className="text-center text-base font-black" dir="auto">✅ {friends.join(' + ')}</p>}
       {!full() && (
         <>
+          {SOLO && !link.connected && (
+            <div className="grid grid-cols-2 gap-2">
+              {[false, true].map((w) => (
+                <button key={String(w)} type="button" data-world={w} aria-pressed={w === all} onClick={() => setAll(w)} className={`${w === all ? 'arcade-btn-primary' : 'arcade-btn'} py-2.5 rounded-xl text-sm font-black cursor-pointer`}>
+                  {w ? (ar ? '🌍 كل العالم' : '🌍 The world') : ar ? '🏠 نفس الواي فاي' : '🏠 Same Wi-Fi'}
+                </button>
+              ))}
+            </div>
+          )}
           {s?.list.map((d) => (
             <button key={d.id} type="button" data-device onClick={() => ask(d)} className="arcade-btn-primary w-full py-5 px-4 rounded-2xl text-xl font-black cursor-pointer active:scale-95 transition-transform" dir="auto">{d.name}</button>
           ))}
           {!s?.list.length && !friends.length && (
             <div className="text-center space-y-2 py-4">
               <Wifi className="w-14 h-14 mx-auto animate-pulse arcade-accent" />
-              <p className="text-base font-black">{ar ? 'افتحوا «أنا وياه» عالجهاز التاني' : 'Open “Me & you” on the other device'}</p>
+              <p className="text-base font-black">{all ? (ar ? 'ما في حدا عم يستنى هلأ' : 'Nobody is waiting right now') : ar ? 'افتحوا «أنا وياه» عالجهاز التاني' : 'Open “Me & you” on the other device'}</p>
+              {all && <p className="text-sm font-bold arcade-muted">{ar ? 'سكّر الشباك وكمّل لعب. اسمك بيضل مبيّن ربع ساعة، وبيطلعلك إذا حدا بدو يلعب' : 'Close this and play on. Your name stays here for 15 minutes, and you will see it when somebody wants to play'}</p>}
             </div>
           )}
           <div className="arcade-well rounded-2xl p-3 flex items-center justify-between gap-3">

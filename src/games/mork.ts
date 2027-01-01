@@ -369,13 +369,13 @@ export function awaits(s: Mork, t: number, cards: number[]): boolean {
 }
 /** Does this step close in a stand-in that could still move from its end? Then it cannot go home, and a 20 stays a 10. */
 export const closes = (m: Meld, to: Meld) => m.suit >= 0 && standIns(to) > 0 && [m, to].map((x) => standsIn(x, 0) || standsIn(x, x.cards.length - 1)).join() === 'true,false';
-/** Can this clean run still become a clean mork? Not when both cards of a place it needs lie on the table already, or time is short. */
-export function hopeful(s: Mork, m: Meld): boolean {
+/** Can this clean run still become a clean mork? Not when both cards of a place it needs lie on the table already, or time is short. With `jokers` 1: can it still become a mork of ten? */
+export function hopeful(s: Mork, m: Meld, jokers = 0): boolean {
   const n = m.cards.length;
   // Five or six clean cards are worth waiting for as long as the partner has another turn
-  if (standIns(m) || (n > 4 ? s.stock.length < 2 : (7 - n) * 5 > s.stock.length)) return false;
+  if (standIns(m) > jokers || (n > 4 ? s.stock.length < 2 : (7 - n) * 5 > s.stock.length)) return false;
   // Equal cards: there are eight of a kind, and seven of them have to come here
-  if (m.suit < 0) return 8 - s.melds.flat().filter((x) => x !== m).flatMap((x) => x.cards).filter((c) => !wild(c) && spot(c) === m.at).length > 6;
+  if (m.suit < 0) return 8 - s.melds.flat().filter((x) => x !== m).flatMap((x) => x.cards).filter((c) => !wild(c) && spot(c) === m.at).length > 6 - jokers;
   const lost = (p: number) => (p < m.at || p >= m.at + n) && gone(s, m, p);
   for (let at = Math.max(0, m.at + n - 7); at <= Math.min(7, m.at); at++) if (![0, 1, 2, 3, 4, 5, 6].some((k) => lost(at + k))) return true;
   return n > 6;
@@ -538,7 +538,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
       const n = to.cards.length, gain = has > had, next = add(s, seat, i, [c]);
       if (standIns(to) <= standIns(m)) {
         tryIt(20 + n * 2 - standIns(to) * 6 - (m.suit < 0 ? 15 : 0) + (gain ? 40 : 0), next, sure);
-      } else if (!hopeful(s, m) && (gain || late)) tryIt((gain ? 45 : 4) + (own(c, m.suit) ? 1 : 0), next, gain);
+      } else if (!hopeful(s, m) && (gain || (late && !(standIns(m) === 1 && hopeful(s, m, 1))))) tryIt((gain ? 45 : 4) + (own(c, m.suit) ? 1 : 0), next, gain);
     }
   });
   for (let cards of finds(hand)) {
