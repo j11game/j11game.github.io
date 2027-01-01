@@ -187,7 +187,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const made = twenties.find((k) => !old.twenties.includes(k))?.split(',');
     if (made) setSlap(s.melds[+made[0]][+made[1]].cards);
     // Somebody else took the whole floor
-    if (s.phase === 'play' && s.turn !== mine && old.floor > 0 && !s.floor.length) tell(`${nameOf(f, s.turn, ar)} شال من الأرض: ${old.floor}`, `${nameOf(f, s.turn, ar)} took the floor: ${old.floor}`);
+    if (s.phase === 'play' && s.turn !== mine && old.floor > 0 && !s.floor.length && !isDealt(s)) tell(`${nameOf(f, s.turn, ar)} شال من الأرض: ${old.floor}`, `${nameOf(f, s.turn, ar)} took the floor: ${old.floor}`);
     before.current = { twenties, open: s.open, total, floor: s.floor.length, pack: s.packs[0]?.[0] };
   }, [s]);
   useEffect(() => {
@@ -350,7 +350,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${lit(playing)} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
         </div>
         {counting && (
-          <div data-rite={beat} className="absolute inset-0 z-[1090] flex items-end justify-center cursor-pointer" style={{ paddingBottom: 'calc(var(--u) * 0.3)' }} onClick={() => setBeat(beats.length + 1)}>
+          <div data-rite={beat} className="absolute inset-0 z-[1090] flex items-end justify-center cursor-pointer" style={{ paddingBottom: `calc(var(--pad) + var(--u) * ${wide ? 1.5 : 2.1})` }} onClick={() => setBeat(beats.length + 1)}>
             <div className="rounded-2xl px-4 py-2 text-center text-base sm:text-lg font-extrabold text-white shadow-2xl" style={{ background: '#10141ff2', border: `2px solid ${now && now.t >= 0 ? TEAM[Number(now.t !== us)] : '#ffd76a'}` }}>
               {!now ? (ar ? 'خلص الدور، تعال نعدّ 🧮' : 'The deal is over, let us count 🧮') : now.t < 0 ? (ar ? 'هيك كان ورق السحب، من الشمال 👀' : 'This is how the stock lay, from the left 👀') : <Tally s={s} ar={ar} who={teams[Number(now.t !== us)]} done={beats.slice(0, beat).filter((b) => b.t === now.t)} />}
               <small className="block text-[11px] font-bold opacity-60">{ar ? 'اكبس لتشوف النتيجة فوراً' : 'Tap for the result'}</small>
