@@ -35,14 +35,17 @@ const NO = new Map(Array.from({ length: 106 }, (_, c) => [face(c, true).id, c]))
  */
 const PLAN = { tall: { need: [6.2, 8.6] as [number, number], top: 0.95, low: 2.86, mid: 0.62 }, wide: { need: [10.5, 6.35] as [number, number], top: 0.97, low: 2.16, mid: 1.2 } };
 const STEP = 0.36, HEAD = 0.3;
+/** A mork of 20 is folded as at a real table: the first card lies across, the last one upright on it, like a T. In the height of one row. */
+const FOLD = 1.36 / (STEP + 1.36);
 
 /** Melds in rows, as big as the frame allows */
 function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c: number, at: Omit<Laid, 'card'>) => void, fit: number[], rules: Mork['rules']) {
+  const folded = (m: Meld) => worth(m, rules) >= 20;
   for (let k = 0.88; ; k -= 0.04) {
     const at: [number, number][] = [];
     let left = 0, line = 0;
     for (const m of melds) {
-      const wide = k * (1 + (m.cards.length - 1) * STEP);
+      const wide = k * (folded(m) ? 1.36 * FOLD : 1 + (m.cards.length - 1) * STEP);
       if (left && left + wide > w) [left, line] = [0, line + 1];
       at.push([left, line]);
       left += wide + 0.2 * k + 0.05;
@@ -53,7 +56,8 @@ function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c
     melds.forEach((m, i) => m.cards.forEach((c, n) => {
       // Five or six cards that can still become a mork of 20 or 10 show it on the last card
       const last = n === m.cards.length - 1, near = 7 - m.cards.length, soon = near === 1 || near === 2 ? [20, 10][standIns(m)] : 0;
-      add(c, { x: x + at[i][0] + n * STEP * k, y: y + at[i][1] * pitch, z: 60 + at[i][1] * 20 + n, k, can: fit.includes(i), glow: fit.includes(i), tag: m.suit >= 0 && standsIn(m, n) ? PLACES[m.at + n] : undefined, mark: last && (isMork(m) || soon) ? String(soon || worth(m, rules)) : undefined, near: last && soon ? near : undefined });
+      const fold = folded(m), one = fold ? k * FOLD : k;
+      add(c, { x: x + at[i][0] + (fold ? 0.18 * one : n * STEP * k), y: y + at[i][1] * pitch + (fold ? (n ? STEP : -0.18) * one : 0), z: 60 + at[i][1] * 20 + n, k: one, tilt: fold && !n ? 90 : 0, can: fit.includes(i), glow: fit.includes(i), tag: m.suit >= 0 && standsIn(m, n) ? PLACES[m.at + n] : undefined, mark: last && (isMork(m) || soon) ? String(soon || worth(m, rules)) : undefined, near: last && soon ? near : undefined });
     }));
     return;
   }

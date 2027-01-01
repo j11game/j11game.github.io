@@ -351,8 +351,10 @@ body.theme-terracotta {
 .pc-turn { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform calc(var(--t, 460ms) * 1.1) cubic-bezier(0.4, 0, 0.2, 1); transition-delay: inherit; }
 .pc-turn > * { position: absolute; inset: 0; border-radius: 7% / 5.2%; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden; }
 .pc-turn > .card-back-pattern { transform: rotateY(180deg); }
-.pc-tag { position: absolute; left: 4%; top: 34%; padding: 0 0.3em; border-radius: 0.5em; background: #ffd76a; color: #2a1a00; font-size: calc(var(--u) * 0.23); font-weight: 800; line-height: 1.35; pointer-events: none; box-shadow: 0 1px 3px #0007; }
+.pc-tag { position: absolute; left: 4%; top: 37%; padding: 0 0.3em; border-radius: 0.5em; background: #ffd76a; color: #2a1a00; font-size: calc(var(--u) * 0.23); font-weight: 800; line-height: 1.35; pointer-events: none; box-shadow: 0 1px 3px #0007; }
 .pc-mark { left: auto; right: -9%; top: -7%; font-size: calc(var(--u) * 0.42); }
+/* A mork of 20 is folded, see FOLD in MorkGame: its number leaves the corner of the card across free */
+.pc-mark:is([data-mark='20'], [data-mark='40']) { top: auto; bottom: -3%; font-size: calc(var(--u) * 0.34); }
 .pc-mark[data-mark='10'] { background: #dfe6ee; }
 .pc-mark[data-mark='0'] { background: #6b2b33; color: #ffd9dc; }
 /* Almost a mork, one or two cards missing: gold on the way to 20, white to 10. 36% is how far the cards of a meld lie apart. */
@@ -373,13 +375,15 @@ body.theme-terracotta {
 [data-toss] { --arcade-primary: #ff8f83; }
 .pc.glow .card-front { box-shadow: 0 0 0 2.5px #ffd76a, 0 0 16px 3px #ffc94499; }
 @media (hover: hover) { .pc.can:hover .card-front { box-shadow: 0 0 0 1.5px #ffd76a, 0 8px 14px #0007; } }
-/* Cards held in a fan show number and suit in the same corner */
+/* Cards side by side show only their left edge: the suit stands under the number, smaller than the ones drawn beside them */
 .pc-s.court { display: none; }
-.pp-fan .pc-s { display: inline; transform: translateX(-36px) scale(1.25); transform-origin: 86px 17px; }
-.pp-fan .pc-n { transform: translateX(-29px); }
-body[data-deck='sham'] .pp-fan .pc-n { transform: translateX(-20px); }
-body[data-deck='sham'] .pp-fan .pc-s { transform: translateX(-20px); }
-body[data-deck='big'] .pp-fan .pc-n { transform: translateX(-10px); }
+.pp-fan .pc-s { display: inline; transform: translate(-66px, 20px) scale(0.93); transform-origin: 86px 17px; }
+.pp-fan .pc-n { transform: translate(-30px, -3px); }
+.pp-fan .pc-d { transform: translate(16px, 12px) scale(0.88); }
+body[data-deck='sham'] .pp-fan .pc-s { transform: translate(-54px, 21px) scale(0.93); transform-origin: 74px 21px; }
+.pp-fan .pc-n.word { font-size: 17px; }
+body[data-deck='big'] .pp-fan .pc-s { transform: translate(-64px, 39px) scale(0.9); transform-origin: 83px 19px; }
+body[data-deck='big'] .pp-fan .pc-n { transform: translate(-21px, -8px) scale(0.8); transform-origin: 40px 50px; }
 .velvet .pp-stage { z-index: 1200; }
 .pc-spot { position: absolute; border-radius: 6px; border: 1.5px solid #f1dca555; color: #f1dca577; background: #0000001f; display: flex; align-items: center; justify-content: center; }
 
@@ -429,7 +433,7 @@ body[data-deck='big'] .pp-fan .pc-n { transform: translateX(-10px); }
 @keyframes pack-say { 0%, 14% { opacity: 0; scale: 0.5; } 24%, 84% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
 
 /* A mork of 20 is done: a hand comes down on it, the cards bend and spring back */
-.pc-slap { position: absolute; left: -95%; top: -25%; font: normal calc(var(--u) * 1.75)/1 sans-serif; pointer-events: none; filter: drop-shadow(0 10px 8px #0009); animation: slap-hand 1.25s 0.35s both; }
+.pc-slap { position: absolute; left: -38%; top: -25%; font: normal calc(var(--u) * 1.75)/1 sans-serif; pointer-events: none; filter: drop-shadow(0 10px 8px #0009); animation: slap-hand 1.25s 0.35s both; }
 @keyframes slap-hand { 0% { opacity: 0; scale: 2.8; translate: 30% -90%; rotate: 24deg; } 22% { opacity: 1; } 26% { scale: 0.94; translate: 0 0; rotate: -6deg; } 34%, 70% { opacity: 1; scale: 1; rotate: -6deg; } 100% { opacity: 0; scale: 1.25; translate: 10% -40%; } }
 .pc.slap .card-front { animation: slap-bend 0.95s 0.67s; }
 .pc.slap:nth-child(even) .card-front { --b: -1; }
