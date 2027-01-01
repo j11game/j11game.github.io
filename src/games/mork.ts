@@ -181,7 +181,8 @@ export function newMork(rules: Rules = MORK_BASE, scores = [0, 0], dealer = Math
     open: [0, 0], floor: [], melds: [[], []], got: [], ban: -1, parts: [], slam: false, scores, gain: [], round, winner: null, trick: [], lead: first, voids: [], turns: 0,
   };
 }
-export const isDealt = (s: Mork) => s.stock.length === 27 && !s.floor.length && !s.melds.some((m) => m.length);
+/** Nobody has thrown yet. The turns tell it: when the first card is taken, the floor is empty and the stock full once more. */
+export const isDealt = (s: Mork) => !s.turns && s.stock.length === 27 && !s.floor.length && !s.melds.some((m) => m.length);
 
 /** May this team empty a hand now? First with any mork of ten, or of twenty when that was agreed; the last time with forty, a clean run among them. */
 export function mayOpen(s: Mork, team: number): boolean {
