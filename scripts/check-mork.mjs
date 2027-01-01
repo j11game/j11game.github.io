@@ -40,7 +40,7 @@ assert.equal(adds(run(4, 'S5 S6 S7'), c('S9 S8')).length, 1, 'several at once, i
 assert.equal(adds(run(4, 'S5 S6 S7'), c('S9')).length, 0);
 
 // Emptying a hand
-const base = (o) => ({ ...newMork(), turn: 0, phase: 'play', ...o }), clean = run(4, 'S5 S6 S7 S8 S9 S10 SJ'), dirty = run(4, 'H5 H6 H7 H8 H9 H10 J');
+const base = (o) => ({ ...newMork(), turn: 0, turns: 20, phase: 'play', ...o }), clean = run(4, 'S5 S6 S7 S8 S9 S10 SJ'), dirty = run(4, 'H5 H6 H7 H8 H9 H10 J');
 const hand = (s) => [c(s), c('D3 D4'), c('C3 C4'), c('D8 D9')];
 let s = base({ hands: hand('C5'), melds: [[], []] });
 assert.equal(toss(s, 0, id('C5')), s, 'no mork: the last card stays');
@@ -125,6 +125,31 @@ assert.deepEqual(count(base({ open: [1, 0], melds: [[clean, clean], [clean]] }),
   assert.equal(lay({ ...x, hands: hand('C5 C6 C7 C8') }, 0, c('C5 C6 C7')).hands[0].length, 1, 'out of turn one card may stay: another is drawn first');
   assert.equal(nextMork(count(base({ turns: 9 }), -1)).turns, 0);
 }
+// What the computer must not do at the table
+for (let k = 0; k < 20; k++) for (const level of [1, 2]) {
+  const deck = Array(30).fill(0), mate = (h, melds, o = {}) => think(base({ hands: hand(h), melds: [melds, []], stock: deck, ...o }), 0, level);
+  // From the eight to the ace it is a 20: the eight is its head, and the nine is the middle of a suit
+  assert.deepEqual(mate('S8 D4 C9', [run(9, 'S10 SJ SQ SK')]).floor, c('D4'), 'neither the head nor the middle is thrown');
+  assert.equal(mate("H6 D6 C6 S9 SQ D3 D8 C10 HK C3", [dirty]).melds[0].length, 1, 'no three sixes while the hand is full');
+  let x = base({ hands: hand("C5 J J'"), melds: [[dirty], []], stock: deck });
+  for (let n = 0; n < 4 && !x.open[0]; n++) x = think(x, 0, level);
+  assert.equal(x.open[0], 1, 'one card between two jokers, to open');
+}
+assert.equal(think(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 3 }), 0, 2).melds[0].length, 0, 'the best ones show nothing in the first two rounds');
+assert.equal(think(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 8 }), 0, 2).melds[0].length, 1);
+{
+  const x = toss(take(base({ phase: 'draw', hands: hand('C5 C6'), floor: c('H4 H5') }), 0), 0, id('H5'));
+  assert.deepEqual([x.took[0], x.threw[0], x.took[1]], [c('H4 H5'), c('H5'), []], 'the table remembers who took and threw what');
+}
+// What the partner collects is thrown to him, unless the next one collects it too
+for (let k = 0; k < 20; k++) for (const [next, gift] of [['', 'H3'], ['H3', 'C4']]) {
+  const took = [[], c(next && "H4'"), c('H4 H5'), []], hands = [c('H3 C4'), c("H4' D9"), c('H4 H5 D9'), c('D8 D9')];
+  assert.deepEqual(think(base({ hands, took, stock: Array(30).fill(0) }), 0, 2).floor, c(gift));
+}
+// A card they have in a run already is safe, whatever it is
+for (let k = 0; k < 20; k++) assert.deepEqual(think(base({ hands: hand('DJ D5 C9'), melds: [[], [run(10, 'DJ DQ DK DA')]], stock: Array(30).fill(0) }), 0, 1).floor, c('DJ'));
+assert.deepEqual(M.fresh(c('H7 H8 HJ C5 C8 C9 C10 CJ D7 DJ')).sort((a, b) => a - b), c('C8 C9 C10 CJ'), 'the run shines, not the three jacks');
+assert.equal(M.fresh(c('S3 H3 D3 C8 C9 C10')).length, 6);
 // Five or six clean cards are not spoiled while there is a stock, unless the needed cards are gone
 for (const n of [1, 4, 8]) for (const cards of ['S5 S6 S7 S8 S9', 'S5 S6 S7 S8 S9 S10']) assert(hopeful(base({ stock: Array(n).fill(0) }), run(4, cards)), `${cards} with ${n} left`);
 assert.equal(count(base({ round: 2, open: [0, 0], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);
