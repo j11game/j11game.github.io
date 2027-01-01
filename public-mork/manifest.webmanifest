@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "name": "المورك",
+  "short_name": "المورك",
+  "description": "لعبة المورك بلا إنترنت: مع الكمبيوتر أو مع رفقاتك عنفس الواي فاي.",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme_color": "#0f1d1a",
+  "background_color": "#0f1d1a",
+  "display": "standalone",
+  "start_url": "./",
+  "scope": "./",
+  "icons": [
+    { "src": "mork-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "mork-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "mork-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
