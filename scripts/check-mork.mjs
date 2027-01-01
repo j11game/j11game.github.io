@@ -151,10 +151,10 @@ for (let k = 0; k < 20; k++) assert.deepEqual(think(base({ hands: hand('DJ D5 C9
 assert.deepEqual(M.fresh(c('H7 H8 HJ C5 C8 C9 C10 CJ D7 DJ')).sort((a, b) => a - b), c('C8 C9 C10 CJ'), 'the run shines, not the three jacks');
 assert.equal(M.fresh(c('S3 H3 D3 C8 C9 C10')).length, 6);
 // Five or six clean cards are not spoiled while there is a stock, unless the needed cards are gone
-for (const n of [1, 4, 8]) for (const cards of ['S5 S6 S7 S8 S9', 'S5 S6 S7 S8 S9 S10']) assert(hopeful(base({ stock: Array(n).fill(0) }), run(4, cards)), `${cards} with ${n} left`);
-assert.equal(count(base({ round: 2, open: [0, 0], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);
+for (const n of [2, 4, 8]) for (const cards of ['S5 S6 S7 S8 S9', 'S5 S6 S7 S8 S9 S10']) assert(hopeful(base({ stock: Array(n).fill(0) }), run(4, cards)), `${cards} with ${n} left`);
+assert.equal(count(base({ round: 2, open: [0, 1], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);
 const none = count(base({ round: 1, dealer: 2, open: [0, 0], melds: [[clean], []] }), -1);
-assert.deepEqual([none.scores, redeal(none), nextMork(none).round, nextMork(none).dealer], [none.scores.map(() => 0), true, 1, 2], 'nobody opened in the first deal: dealt again');
+assert.deepEqual([none.scores, redeal(none), nextMork(none).round, nextMork(none).dealer], [none.scores.map(() => 0), true, 1, 2], 'nobody opened: dealt again');
 assert.equal(nextMork({ ...none, open: [1, 0] }).round, 2);
 assert.equal(count(base({ scores: [201, 201], open: [1, 1], hands: [[], [], [], []] }), -1).winner, null, 'a draw goes on');
 assert.equal(count(base({ scores: [195, 203], open: [1, 1], hands: [[], [], [], []], melds: [[clean], []] }), -1).winner, 0, 'the higher one wins');
@@ -183,17 +183,23 @@ for (const x of [JOKER, id('C2')]) assert.equal(toss(joker, 0, x), joker);
 assert.equal(toss(joker, 0, id('S9')).turn, 1);
 assert.equal(toss({ ...joker, hands: [[JOKER, id('C2')], [1], [2], [3]] }, 0, JOKER).turn, 1, 'nothing but jokers: one may go');
 assert.equal(toss({ ...joker, ban: id('S9') }, 0, JOKER).turn, 1, 'the only other card may not go back');
-// The stock is gone: whoever just took the pack still plays it, and everybody gets a turn
-let last = { ...base({ phase: 'play', turn: 2, open: [0, 1], floor: c('C9'), stock: [], packs: [c('S5 S6 S7 S8 H3 H4 DQ CQ CK D9 C4')], melds: [[run(4, 'H5 H6 H7 H8 H9 H10 HJ')], []], hands: [c('D3 D5'), c('S3 SK'), c('SQ'), c("S9' HK")] }) };
-last = toss(last, 2, id('SQ'));
-assert.deepEqual([last.phase, last.turn, last.open[0], last.hands[2].length], ['draw', 3, 1, 11], 'the deal goes on');
-for (const seat of [3, 0, 1]) last = draw(last, seat);
-assert.deepEqual([last.phase, last.turn], ['draw', 2], 'passing brings it back to the pack');
-assert(think(last, 2, 2).hands[2].length < 11, 'the computer lays before it passes');
-last = draw(lay(last, 2, c('S5 S6 S7 S8')), 2);
-for (const seat of [3, 0, 1]) { assert.equal(last.phase, 'draw'); last = draw(last, seat); }
-assert.equal(last.phase, 'draw');
-assert.equal(draw(last, 2).phase, 'sum', 'a whole round without laying ends it');
+// The last card of the stock: that turn is played to its end, and then it is counted
+{
+  let x = draw(base({ phase: 'draw', open: [0, 1], stock: c('C9'), hands: hand('D3 D5') }), 0);
+  assert.deepEqual([x.phase, x.turn, x.stock.length], ['play', 0, 0], 'the last one goes on');
+  x = toss(x, 0, id('C9'));
+  assert.deepEqual([x.phase, redeal(x), x.parts.length], ['sum', false, 2]);
+  x = toss(draw(base({ phase: 'draw', round: 4, dealer: 2, scores: [30, 50], stock: c('C9'), hands: hand('D3 D5') }), 0), 0, id('C9'));
+  assert.deepEqual([x.phase, x.gain, x.scores, nextMork(x).round, nextMork(x).dealer], ['sum', [0, 0], [30, 50], 4, 2], 'nobody opened: nothing counts, in any deal');
+  x = toss(base({ open: [0, 1], stock: [], melds: [[dirty], []], hands: hand('D3') }), 0, id('D3'));
+  assert.deepEqual([x.phase, x.open[0], x.hands[0].length], ['sum', 1, 11], 'opened with the very last card');
+}
+// The losers deal, the winners begin
+for (const [dealer, gain, hands, next] of [[0, [50, 10], [1, 1, 1, 1], 1], [0, [10, 50], [1, 1, 1, 1], 2], [1, [50, 10], [1, 1, 1, 1], 3], [3, [10, 50], [1, 1, 1, 1], 0], [0, [50, 10], [0, 1, 1, 1], 3], [2, [10, 50], [1, 1, 1, 0], 2], [1, [20, 20], [1, 1, 1, 1], 2]]) {
+  const x = nextMork({ ...base({ dealer, open: [1, 1], hands: hands.map((n) => Array(n).fill(3)) }), phase: 'sum', gain, winner: null });
+  assert.deepEqual([x.dealer, x.turn, x.hands[x.turn].length, x.pet], [next, (next + 1) % 4, 15, gain[0] !== gain[1]], `dealer ${dealer}, ${gain}`);
+  if (x.pet) assert(gain[x.turn % 2] > gain[1 - (x.turn % 2)], 'who begins has won');
+}
 // 10 J Q lies there with a two at its end: the ace would close it in, so it waits, but not when time is short
 const free = { ...wait, rules: { ...wait.rules, swap: 1 }, open: [0, 0], floor: [], melds: [[run(9, 'S10 SJ SQ C2')], []], hands: [c('SA D3 H6 C8 D10 H9 CQ C4 HK H3'), [1], [2], [3]] };
 assert(closes(free.melds[0][0], adds(free.melds[0][0], c('SA'))[0]));
