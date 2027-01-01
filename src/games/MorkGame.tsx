@@ -2,12 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SortAsc } from 'lucide-react';
 import type { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { Board, FourTable, Middle, nameOf, placeOf, TEAM, useFour, type FourGame } from '../components/Four';
+import { Board, FourTable, goOn, Middle, nameOf, placeOf, TEAM, useFour, type FourGame } from '../components/Four';
 import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { add, adds, ahead, back, barred, draw, fresh, GOAL, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, limps, mayLay, moved, newMork, nextDealer, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { add, adds, ahead, back, barred, draw, fresh, GOAL, half, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, limps, mayLay, moved, newMork, nextDealer, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
 import { NAMES, SIGN } from './tricks';
 
 const GAME: FourGame<Mork> = {
@@ -63,6 +63,16 @@ function rows(melds: Meld[], x: number, y: number, w: number, h: number, add: (c
   }
 }
 /** A run reads without a stumble: the second of two equal cards stands behind its suit */
+/** What has been counted of a team so far */
+const Tally: React.FC<{ s: Mork; ar: boolean; who: string; done: { t: number; i?: number; c?: number }[] }> = ({ s, ar, who, done }) => {
+  const morks = done.flatMap((b) => (b.i === undefined ? [] : [worth(s.melds[b.t][b.i], s.rules)])), held = done.reduce((n, b) => n + (b.c === undefined ? 0 : half(b.c) / 2), 0);
+  return (
+    <span className="font-num" data-tally>
+      {who} · {ar ? 'مروك' : 'morks'} <span dir="ltr">{morks.length ? morks.join(' + ') : 0}{morks.length > 1 && ` = ${morks.reduce((a, b) => a + b)}`}</span>
+      {held > 0 && <> · {ar ? 'بإيدهم' : 'held'} <span dir="ltr">−{held}</span></>}
+    </span>
+  );
+};
 const inOrder = (hand: number[], byRank: boolean) => {
   const key = (c: number) => (wild(c) ? 900 + c : byRank ? spot(c) * 4 + suit(c) : suit(c) * 40 + spot(c) + (c > 51 && hand.includes(c - 52) ? 20 : 0));
   return [...hand].sort((a, b) => key(a) - key(b));
@@ -126,22 +136,39 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     }, 670), end = window.setTimeout(() => setSlap([]), 1700);
     return () => [hit, end].forEach((t) => window.clearTimeout(t));
   }, [slap]);
-  // Somebody won the deal: a look at the table, then the winners mess up all the cards and leave them to the loser
-  const won = dealt && s.phase === 'sum' && !redeal(s) ? s.winner ?? ahead(s) : -1, [mess, setMess] = useState(0), messy = won >= 0 && mess < 5;
+  // The deal is over. Before anybody believes the result it is counted in front of all: the morks of a team, then its hands card by card, first theirs and then ours, and at last the cards nobody drew, in their order.
+  // Then comes the board, and when it was read the winners mess up all the cards and leave them to the loser
+  const won = dealt && s.phase === 'sum' && !redeal(s) ? s.winner ?? ahead(s) : -2, [mess, setMess] = useState(0), [beat, setBeat] = useState(0);
+  const beats = useMemo<{ t: number; i?: number; c?: number }[]>(() => (won < -1 ? [] : [
+    ...[1 - us, us].flatMap((t) => [...s.melds[t].flatMap((m, i) => (worth(m, s.rules) ? [{ t, i }] : [])), ...[...s.hands[t], ...s.hands[t + 2]].map((c) => ({ t, c }))]),
+    ...s.stock.map((c) => ({ t: -1, c })),
+  ]), [won, us]), counting = won > -2 && beat <= beats.length, now = counting && beat ? beats[beat - 1] : undefined;
+  useEffect(() => {
+    if (!counting) return;
+    const next = beats[beat], t = window.setTimeout(() => {
+      if (next?.i !== undefined) soundFx.tune(next.t === us ? [587, 784] : [440, 523], 0.08, 'marimba', 0.2);
+      else if (next) soundFx.playCardFlip();
+      setBeat(beat + 1);
+      // A look at what was just finished, longer at the cards nobody drew
+    }, !next ? 2200 : !beat ? 1100 : now!.t !== next.t ? 1300 : next.i !== undefined || now!.i !== undefined ? 800 : next.t < 0 ? Math.min(330, 7000 / s.stock.length) : 330);
+    return () => window.clearTimeout(t);
+  }, [counting, beat]);
   // The last deal of a game is counted in front of everybody too, before the cheering
   const [read, setRead] = useState(false);
   useEffect(() => setRead(false), [s.winner]);
   const loser = s.winner === null ? nextDealer(s) : won === us ? (mine + 1) % 4 : mine;
   useEffect(() => {
     setMess(0);
-    if (won < 0) return;
-    const t = [1, 2, 3, 4, 5].map((k) => window.setTimeout(() => {
-      setMess((m) => Math.max(m, k));
-      if (k < 5) [0, 90, 180, 300].forEach((ms) => window.setTimeout(() => soundFx.playCardFlip(), ms));
-      if (k === 2) soundFx.tune(won === us ? [784, 659, 784, 659, 1047] : [392, 330, 392, 330, 262], 0.11, 'brass', 0.16);
-    }, 1400 + (k - 1) * 560));
-    return () => t.forEach((n) => window.clearTimeout(n));
+    setBeat(0);
   }, [won]);
+  useEffect(() => {
+    if (!mess) return;
+    if (mess < 5) [0, 90, 180, 300].forEach((ms) => window.setTimeout(() => soundFx.playCardFlip(), ms));
+    if (mess === 2) soundFx.tune(won === us ? [784, 659, 784, 659, 1047] : [392, 330, 392, 330, 262], 0.11, 'brass', 0.16);
+    if (mess > 4) return s.winner === null ? goOn(f) : setRead(true);
+    const t = window.setTimeout(() => setMess(mess + 1), 560);
+    return () => window.clearTimeout(t);
+  }, [mess]);
   useEffect(() => setWays(null), [s]);
   // What is worth hearing: a pack is taken, a mork is made
   const total = [0, 1].map((t) => s.melds[t].reduce((n, m) => n + worth(m, s.rules), 0)), twenties = s.melds.flatMap((list, t) => list.flatMap((m, i) => (worth(m, s.rules) >= 20 ? [`${t},${i},${worth(m, s.rules)}`] : []))), before = useRef({ twenties, open: s.open, total, floor: s.floor.length, pack: s.packs[0]?.[0] });
@@ -160,7 +187,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const made = twenties.find((k) => !old.twenties.includes(k))?.split(',');
     if (made) setSlap(s.melds[+made[0]][+made[1]].cards);
     // Somebody else took the whole floor
-    if (s.phase === 'play' && s.turn !== mine && old.floor > 0 && !s.floor.length) tell(`${nameOf(f, s.turn, ar)} شال من الأرض: ${old.floor}`, `${nameOf(f, s.turn, ar)} took the floor: ${old.floor}`);
+    if (s.phase === 'play' && s.turn !== mine && old.floor > 0 && !s.floor.length && !isDealt(s)) tell(`${nameOf(f, s.turn, ar)} شال من الأرض: ${old.floor}`, `${nameOf(f, s.turn, ar)} took the floor: ${old.floor}`);
     before.current = { twenties, open: s.open, total, floor: s.floor.length, pack: s.packs[0]?.[0] };
   }, [s]);
   useEffect(() => {
@@ -251,9 +278,21 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         put(c, true, { x: w / 2 - 0.5 + j * step, y: h - 1.36 - (lines - 1 - line) * rise - (on ? 0.14 : 0), z: 300 + k, delay: start ? k * 40 : 0, can: true, glow: on, fit: blue.includes(c) ? 2 : shiny.includes(c) ? 1 : 0, tilt: j * 0.3, tag: my && s.got.length === 1 && s.got[0] === c ? (ar ? 'جديد' : 'New') : undefined });
       });
     });
-    if (won < 0 || !mess) return out;
-    // Two hands stir the heap: every card turns around the middle, each at its own distance
+    if (won < -1) return out;
     const any = (n: number) => Math.abs(Math.sin(n * 127.1) * 43758.5) % 1;
+    if (!mess) {
+      // What was counted lies on the floor as it fell; the cards nobody drew lie in rows, the next one first
+      const fell = new Map(beats.slice(0, beat).flatMap((b, n) => (b.c === undefined ? [] : [[b.c, n] as const]))), drawn = beats.length - s.stock.length, per = Math.floor((w - 1) / 0.46) + 1, lines = Math.ceil(s.stock.length / per), high = Math.min(0.62, (h - 2.6) / Math.max(1, lines));
+      const point = now?.i === undefined ? undefined : s.melds[now.t][now.i].cards;
+      return out.map((l) => {
+        const c = NO.get(l.card.id)!, n = fell.get(c);
+        if (n === undefined) return point?.includes(c) ? { ...l, glow: true, tag: c === point.at(-1) ? '👆' : undefined, z: 560 + l.z } : { ...l, glow: false, can: false, tag: undefined };
+        if (n < drawn) return { card: face(c, true), x: 0.1 + any(c + 1) * (w - 1.1), y: floorAt - 0.2 + any(c + 50) * 0.45, z: 600 + n, k: 0.78, tilt: (any(c + 9) - 0.5) * 110, slow: 420 };
+        const k = n - drawn;
+        return { card: face(c, true), x: (w - 1 - (Math.min(per, s.stock.length) - 1) * 0.46) / 2 + (k % per) * 0.46, y: Math.max(0.7, (h - lines * high - 0.8) / 2) + Math.floor(k / per) * high, z: 700 + k, k: 0.86, slow: 300 };
+      });
+    }
+    // Two hands stir the heap: every card turns around the middle, each at its own distance
     return out.map(({ card }, i) => {
       const turn = any(i + 1) * 6.28 + mess * 1.9, far = Math.sqrt(any(i * 3 + mess * 7 + 2));
       return { card, x: w / 2 - 0.5 + Math.cos(turn) * far * Math.min(w / 2 - 0.9, 2.7), y: h * 0.42 - 0.68 + Math.sin(turn) * far * h * 0.24, z: i, k: 0.85, tilt: (any(i + 9) - 0.5) * 300 + mess * 70, slow: 560 };
@@ -272,7 +311,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       {/* shortcut: every hand open, only while the computer players are being taught; take it out before the game goes to other people */}
       {!f.linked && <button type="button" data-look onClick={() => f.setSheet('look')} aria-label={ar ? 'اكشف الورق' : 'Show all cards'} className="arcade-btn px-2 py-1 rounded-lg">👁️</button>}
       {[us, 1 - us].map((t, i) => (
-        <span key={t} className="rounded-lg px-2 py-1 text-xs" style={{ background: `${TEAM[i]}33`, border: `1.5px solid ${TEAM[i]}` }}>{teams[i]} <b className="text-base leading-none" data-team={i} dir="ltr">{s.scores[t]}</b></span>
+        <span key={t} className="rounded-lg px-2 py-1 text-xs" style={{ background: `${TEAM[i]}33`, border: `1.5px solid ${TEAM[i]}` }}>{teams[i]} <b className="text-base leading-none" data-team={i} dir="ltr">{s.scores[t] - (counting ? s.gain[t] : 0)}</b></span>
       ))}
       <span className="text-xs opacity-70">{ar ? `للـ ${GOAL}` : `to ${GOAL}`}</span>
     </div>
@@ -310,7 +349,15 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           {/* Throwing a card is what ends a turn, so this one always answers */}
           <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${lit(playing)} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
         </div>
-        {messy && mess > 0 && (
+        {counting && (
+          <div data-rite={beat} className="absolute inset-0 z-[1090] flex items-end justify-center cursor-pointer" style={{ paddingBottom: `calc(var(--pad) + var(--u) * ${wide ? 1.5 : 2.1})` }} onClick={() => setBeat(beats.length + 1)}>
+            <div className="rounded-2xl px-4 py-2 text-center text-base sm:text-lg font-extrabold text-white shadow-2xl" style={{ background: '#10141ff2', border: `2px solid ${now && now.t >= 0 ? TEAM[Number(now.t !== us)] : '#ffd76a'}` }}>
+              {!now ? (ar ? 'خلص الدور، تعال نعدّ 🧮' : 'The deal is over, let us count 🧮') : now.t < 0 ? (ar ? 'هيك كان ورق السحب، من الشمال 👀' : 'This is how the stock lay, from the left 👀') : <Tally s={s} ar={ar} who={teams[Number(now.t !== us)]} done={beats.slice(0, beat).filter((b) => b.t === now.t)} />}
+              <small className="block text-[11px] font-bold opacity-60">{ar ? 'اكبس لتشوف النتيجة فوراً' : 'Tap for the result'}</small>
+            </div>
+          </div>
+        )}
+        {mess > 0 && mess < 5 && (
           <div data-mess className="mess" onClick={() => setMess(5)}>
             <i>🖐️</i><i>🖐️</i>
             <b dir="auto" className="shout" style={{ top: 'calc(42% + var(--u) * 1.7)' }}>{loser === mine ? (ar ? 'نممش يا خسران! 😜' : 'Yours to tidy up, loser! 😜') : ar ? `نممش يا ${nameOf(f, loser, ar)}! 😜` : `Yours to tidy up, ${nameOf(f, loser, ar)}! 😜`}</b>
@@ -330,8 +377,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
             <button type="button" onClick={() => setWays(null)} className="text-xs font-bold opacity-70">{ar ? 'رجوع' : 'Back'}</button>
           </Middle>
         )}
-        {s.phase === 'sum' && !(s.winner !== null && read) && !messy && (
-          <Board f={f} ar={ar} onNext={s.winner === null ? undefined : () => setRead(true)} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
+        {s.phase === 'sum' && !(s.winner !== null && read) && !counting && !mess && (
+          <Board f={f} ar={ar} onNext={won < 0 && s.winner === null ? undefined : () => setMess(1)} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
             <>
               <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح المرك ولعب فيه: ما بينحسب شي، وبينخلط الورق من جديد 🔀' : 'Nobody opened and played the pack: nothing is counted and the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
               {!s.slam && !redeal(s) && ['', ...names].map((n, k) => (k < 5 || out >= 0) && (

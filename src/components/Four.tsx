@@ -219,6 +219,8 @@ export const Middle: React.FC<{ title?: React.ReactNode; children: React.ReactNo
 );
 
 /** What everybody won or lost in this hand. */
+/** Between two deals is the moment for a new version: whoever plays for hours never goes back to the lobby */
+export const goOn = (f: Four<any>) => (f.ask('NEXT'), void (!f.linked && setTimeout(applyUpdate, 300)));
 export function Board<S extends Table>({ f, ar, rows, note, onNext }: { f: Four<S>; ar: boolean; rows: [name: string, hand: number, all: number, color: string][]; note?: React.ReactNode; onNext?: () => void }) {
   return (
     <Middle title={note}>
@@ -231,8 +233,7 @@ export function Board<S extends Table>({ f, ar, rows, note, onNext }: { f: Four<
           </div>
         ))}
       </div>
-      {/* Between two deals is the moment for a new version: whoever plays for hours never goes back to the lobby */}
-      <button type="button" data-next onClick={() => onNext ? onNext() : (f.ask('NEXT'), !f.linked && setTimeout(applyUpdate, 300))} className="arcade-btn-primary w-full py-2 rounded-xl font-extrabold">{ar ? 'كمّل' : 'Go on'}</button>
+      <button type="button" data-next onClick={() => (onNext ? onNext() : goOn(f))} className="arcade-btn-primary w-full py-2 rounded-xl font-extrabold">{ar ? 'كمّل' : 'Go on'}</button>
     </Middle>
   );
 }
