@@ -367,6 +367,13 @@ for (let k = 0; k < 10; k++) for (const [cards, foe, never] of [
   const at = (floor, cards) => calmly(base({ phase: 'draw', turn: 1, turns: 40, open: [1, 1], stock: Array(20).fill(20), floor: c(floor), melds: [[], [clean, run(4, "H5 H6 H7 H8 H9 H10 HJ")]], hands: [[1, 2, 3, 4], c(cards), [5, 6, 7, 8], [9, 10, 11, 14]] }), 1, 2).floor.length;
   for (const [floor, cards, left] of [['D5 C6', 'D6 S3 CQ HA', 2], ['HQ C6 D9', 'D3 S3 CQ CA', 3], ['HQ', 'D3 S3 CQ CA', 0], ['D5 C9', 'D3 D4 CQ SA', 0]]) assert.equal(at(floor, cards), left, `${floor} with ${cards}`);
 }
+// Taking the very first card is not a new deal
+{
+  let x = newMork();
+  assert(M.isDealt(x));
+  x = toss(x, x.turn, x.hands[x.turn].find((o) => !M.wild(o)));
+  assert(!M.isDealt(x) && !M.isDealt(take(x, x.turn)) && take(x, x.turn).stock.length === 27);
+}
 // Cards are hidden in the first two rounds, but a mork that can be finished is finished: five threes lie there, and the partner holds two
 for (const turns of [2, 6, 30]) {
   let x = base({ phase: 'draw', turn: 2, turns, open: [0, 0], stock: Array(20).fill(20), floor: [44], melds: [[layouts(c("S3 H3 C3 D3 S3'"))[0]], []], hands: [[5], [6], [...c("H3' C3'"), 4, 9, 20, 31, 35, 48, 50], [7]] });
