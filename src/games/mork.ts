@@ -263,13 +263,18 @@ export function count(s: Mork, out: number): Mork {
   const winner = slam && rule === 2 && s.last === out ? (out as 0 | 1) : Math.max(...scores) < GOAL || scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
   return { ...s, phase: 'sum', turn: -1, parts, slam, gain, scores, winner, got: [], ban: -1 };
 }
+/** Who won this deal: a team, or -1 */
+export const ahead = (s: Mork) => (s.gain[0] === s.gain[1] ? -1 : Number(s.gain[1] > s.gain[0]));
 /** The losers deal and spoil the winners: one of them gets the card more and begins. It is whoever went out, or else the turn goes around. */
+export function nextDealer(s: Mork): number {
+  const won = ahead(s), out = s.hands.findIndex((h, i) => !h.length && i % 2 === won);
+  return out >= 0 ? (out + 3) % 4 : (s.dealer + (won === (s.dealer + 1) % 2 ? 2 : 1)) % 4;
+}
 export function nextMork(s: Mork): Mork {
   if (s.phase !== 'sum' || s.winner !== null) return s;
   if (redeal(s)) return { ...newMork(s.rules, s.scores, s.dealer, s.round), last: s.last, pet: s.pet };
-  const won = s.gain[0] === s.gain[1] ? -1 : Number(s.gain[1] > s.gain[0]), out = s.hands.findIndex((h, i) => !h.length && i % 2 === won);
-  const dealer = out >= 0 ? (out + 3) % 4 : (s.dealer + (won === (s.dealer + 1) % 2 ? 2 : 1)) % 4;
-  return { ...newMork(s.rules, s.scores, dealer, s.round + 1), last: s.slam ? won : undefined, pet: won >= 0 };
+  const won = ahead(s);
+  return { ...newMork(s.rules, s.scores, nextDealer(s), s.round + 1), last: s.slam ? won : undefined, pet: won >= 0 };
 }
 
 /** A meld with all of these cards that fit, also those that fit once another one lies there. A stand-in fits nearly everywhere, so it does not count. */
