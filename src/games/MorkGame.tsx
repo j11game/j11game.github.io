@@ -169,7 +169,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     if (i >= 0) return fit.includes(i) ? put(adding(i), i) : sel.length ? false : slide(i);
   };
   // The lamp shows what fits or makes a new meld, and never what to do: that is for the player to decide
-  const [lamp, setLamp] = useState(true), [shiny, blue] = useMemo(() => (free && lamp ? [joins(s, mine), fresh(hand)] : [[], []]), [s, free, lamp, mine]);
+  const [lamp, setLamp] = useState(true), [shiny, blue] = useMemo(() => (free && lamp ? [joins(s, mine, byRank), fresh(hand, byRank)] : [[], []]), [s, free, lamp, mine, byRank]);
   const tip = () => {
     setLamp(!lamp);
     lamp ? tell('انطفت اللمبة', 'The lamp is off') : tell('أخضر: بيركب. أزرق: بينزل سوا ✨', 'Green fits a meld. Blue makes a new one ✨');

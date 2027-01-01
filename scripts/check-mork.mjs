@@ -102,7 +102,7 @@ assert.deepEqual(count(base({ open: [1, 0], melds: [[clean, clean], [clean]] }),
   assert.equal(nextMork(count(base({ open: [1, 1], round: 2, melds: [[clean, clean], [clean]] }), 0)).last, undefined, 'they opened: an ordinary deal ends the series');
   assert(!slam(0, 0).slam && slam(0, 0).gain[0] !== 80, 'by agreement it is counted like any other deal');
   // The lamp: what goes on with a clean run, also the second card after the first, and no joker
-  const lit = (hand, meld) => M.joins(base({ melds: [[meld], []], hands: [c(hand), [], [], []] }), 0);
+  const lit = (hand, meld) => M.joins(base({ melds: [[meld], []], hands: [c(hand), [], [], []] }), 0, true);
   assert.deepEqual(lit('S9 S8 H4 J D8', run(4, 'S5 S6 S7')), c('S9 S8'));
   assert.deepEqual(lit('S9 H4', run(4, 'S5 S6 S7')), []);
 }
@@ -148,8 +148,10 @@ for (let k = 0; k < 20; k++) for (const [next, gift] of [['', 'H3'], ['H3', 'C4'
 }
 // A card they have in a run already is safe, whatever it is
 for (let k = 0; k < 20; k++) assert.deepEqual(think(base({ hands: hand('DJ D5 C9'), melds: [[], [run(10, 'DJ DQ DK DA')]], stock: Array(30).fill(0) }), 0, 1).floor, c('DJ'));
-assert.deepEqual(M.fresh(c('H7 H8 HJ C5 C8 C9 C10 CJ D7 DJ')).sort((a, b) => a - b), c('C8 C9 C10 CJ'), 'the run shines, not the three jacks');
-assert.equal(M.fresh(c('S3 H3 D3 C8 C9 C10')).length, 6);
+assert.deepEqual(M.fresh(c('H7 H8 HJ C5 C8 C9 C10 CJ D7 DJ'), false).sort((a, b) => a - b), c('C8 C9 C10 CJ'), 'the run shines, not the three jacks');
+assert.deepEqual([false, true].map((sets) => M.fresh(c('S3 H3 D3 C8 C9 C10'), sets).length), [3, 3], 'equal cards only for who sorts by them');
+assert.deepEqual(M.fresh(c('S3 H3 D3 C8 C9 C10'), true).sort((a, b) => a - b), c('S3 H3 D3').sort((a, b) => a - b));
+assert.deepEqual([false, true].map((sets) => M.joins(base({ melds: [[layouts(c('SK HK DK'))[0], run(4, 'S5 S6 S7')], []], hands: [c('CK S8 D4'), [], [], []] }), 0, sets).length), [1, 2], 'and so for what goes on with equal cards');
 // Five or six clean cards are not spoiled while there is a stock, unless the needed cards are gone
 for (const n of [2, 4, 8]) for (const cards of ['S5 S6 S7 S8 S9', 'S5 S6 S7 S8 S9 S10']) assert(hopeful(base({ stock: Array(n).fill(0) }), run(4, cards)), `${cards} with ${n} left`);
 assert.equal(count(base({ round: 2, open: [0, 1], hands: [[], [], [], []], melds: [[], []] }), -1).gain[0], -10);

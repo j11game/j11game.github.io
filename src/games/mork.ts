@@ -263,13 +263,13 @@ function grown(s: Mork, m: Meld, cards: number[]): Meld {
     [m, cards] = [next[1], cards.filter((o) => o !== next[0])];
   }
 }
-/** The cards of a hand that go on with a meld of the team */
-export const joins = (s: Mork, seat: number) => s.hands[seat].filter((c) => s.melds[seat % 2].some((m) => grown(s, m, s.hands[seat]).cards.includes(c)));
+/** The cards of a hand that go on with a meld of the team: with its runs, or with the equal cards too */
+export const joins = (s: Mork, seat: number, sets: boolean) => s.hands[seat].filter((c) => s.melds[seat % 2].some((m) => (sets || m.suit >= 0) && grown(s, m, s.hands[seat]).cards.includes(c)));
 /** What these cards add to the morks of a team */
 const brings = (s: Mork, t: number, cards: number[]) => s.melds[t].reduce((n, m) => n + worth(grown(s, m, cards)) - worth(m), 0);
 
-/** The cards of the new melds a hand could lay side by side, the longest first: a card of a run is not shown for equal cards too */
-export const fresh = (hand: number[]) => finds([...hand].sort((a, b) => a - b)).reduce<number[]>((all, m) => (m.some((c) => all.includes(c)) ? all : [...all, ...m]), []);
+/** The cards of the new runs a hand could lay, or of the new sets of equal cards. Equal cards are the last resort, so they are only shown to who asks for them. */
+export const fresh = (hand: number[], sets: boolean) => finds([...hand].sort((a, b) => a - b)).filter((m) => (spot(m[0]) === spot(m[1])) === sets).reduce<number[]>((all, m) => (m.some((c) => all.includes(c)) ? all : [...all, ...m]), []);
 /** The new melds a hand holds without help from a wild card (a two in its own run is none) */
 function finds(hand: number[]): number[][] {
   const out: number[][] = [];
