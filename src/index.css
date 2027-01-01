@@ -436,12 +436,18 @@ body[data-deck='big'] .pp-fan .pc-n { transform: translateX(-10px); }
 @keyframes slap-bend { 12% { transform: scale(1.08, 0.84) skewX(calc(var(--b, 1) * 9deg)) rotateX(26deg); border-radius: 22% 7% 24% 7%; } 38% { transform: translateY(-9%) skewX(calc(var(--b, 1) * -6deg)) rotateY(calc(var(--b, 1) * 20deg)); border-radius: 7% 20% 7% 20%; } 66% { transform: skewX(calc(var(--b, 1) * 3deg)); } }
 
 /* The dealer's tin of cream: it rolls in, its lid takes a turn, and it is gone before the first card is played */
-.tin { position: absolute; inset: 0; z-index: 1110; overflow: hidden; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9rem; animation: tin-by 3.3s both; }
+.tin { position: absolute; inset: 0; z-index: 1110; overflow: hidden; pointer-events: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.9rem; animation: tin-by 2.5s both; }
 @keyframes tin-by { 0%, 86% { opacity: 1; } 100% { opacity: 0; } }
-.tin i { width: 8.5rem; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font: 900 1.75rem/1 Arial, sans-serif; letter-spacing: 0.06em; color: #fff; background: radial-gradient(circle at 34% 28%, #4a7fe0, #12409f 42%, #08266b); border: 5px solid #d5deea; box-shadow: inset 0 0 0 3px #0b2f80, inset 0 -8px 16px #0006, 0 7px 0 #93a3b8, 0 18px 30px #000a; animation: tin-roll 3.3s cubic-bezier(0.3, 1.2, 0.5, 1) both; }
+.tin i { width: 8.5rem; aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; font: 900 1.75rem/1 Arial, sans-serif; letter-spacing: 0.06em; color: #fff; background: radial-gradient(circle at 34% 28%, #4a7fe0, #12409f 42%, #08266b); border: 5px solid #d5deea; box-shadow: inset 0 0 0 3px #0b2f80, inset 0 -8px 16px #0006, 0 7px 0 #93a3b8, 0 18px 30px #000a; animation: tin-roll 2.5s cubic-bezier(0.3, 1.2, 0.5, 1) both; }
 @keyframes tin-roll { 0% { translate: -70vw 0; rotate: -420deg; } 28%, 42% { translate: 0 0; rotate: 0deg; } 52% { rotate: -28deg; } 64% { rotate: 24deg; } 74%, 100% { rotate: 0deg; } }
-.tin b { padding: 0.45rem 1.3rem; border-radius: 1.1rem; font-size: 1.3rem; color: #0b2f80; background: #fff; box-shadow: 0 8px 22px #0008; animation: pack-say 3.3s both; }
-.tin b + b { margin-top: -0.3rem; color: #3a2500; background: #ffd76a; animation: pack-say 2.3s 1s both; }
+.tin b { padding: 0.45rem 1.3rem; border-radius: 1.1rem; font-size: 1.3rem; color: #0b2f80; background: #fff; box-shadow: 0 8px 22px #0008; animation: pack-say 2.5s both; }
+.shout { position: absolute; inset-inline: 0; z-index: 1120; margin-inline: auto; width: fit-content; max-width: 94%; padding: 0.45rem 1.3rem; border-radius: 1.1rem; font-size: 1.3rem; text-align: center; color: #3a2500; background: #ffd76a; box-shadow: 0 8px 22px #0008; pointer-events: none; animation: victory-pop 0.35s both; }
+
+/* The deal is won: the winners stir the cards with both hands */
+.mess { position: absolute; inset: 0; z-index: 1110; overflow: hidden; }
+.mess i { position: absolute; left: 50%; top: 42%; width: 1em; margin: -0.5em; font: normal calc(var(--u) * 1.5)/1 sans-serif; filter: drop-shadow(0 10px 8px #0009); animation: mess-stir 0.95s linear infinite; }
+.mess i + i { animation-delay: -0.475s; }
+@keyframes mess-stir { from { transform: rotate(0deg) translateX(1em) rotate(0deg); } to { transform: rotate(360deg) translateX(1em) rotate(-360deg); } }
 
 /* A new stage begins while the game goes on */
 /* A piece travels from its old square to the new one, and what it takes waits for it */
