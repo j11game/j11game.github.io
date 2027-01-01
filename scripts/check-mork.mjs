@@ -62,7 +62,7 @@ assert.notEqual(toss(s, 0, id('C5')), s);
 const taken = base({ melds: [[run(4, 'S5 J S7')], []], hands: [c('S6 H4 D9'), [1], [2], [3]] });
 assert.notEqual(add(taken, 0, 0, c('S6')), taken);
 // Laying before drawing, never throwing
-const first = base({ phase: 'draw', open: [0, 0], floor: c('C9'), melds: [[run(4, 'H5 H6 H7')], []], hands: [c('S5 S6 S7 H8 D9'), [1], [2], [3]] });
+const first = base({ phase: 'draw', open: [0, 0], stock: c('C4 C5 C6'), floor: c('C9'), melds: [[run(4, 'H5 H6 H7')], []], hands: [c('S5 S6 S7 H8 D9'), [1], [2], [3]] });
 let turn = lay(first, 0, c('S5 S6 S7'));
 assert.deepEqual([turn.phase, turn.turn, turn.melds[0].length, turn.hands[0].length], ['draw', 0, 2, 2]);
 assert.equal(toss(turn, 0, id('D9')), turn, 'no throw before a card is drawn');
@@ -71,8 +71,25 @@ turn = add(turn, 0, 0, c('H8'));
 assert.equal(turn.hands[0].length, 1, 'one card may stay, another one comes');
 for (const next of [draw(turn, 0), take(turn, 0)]) assert.equal(toss(next, 0, id('D9')).turn, 1);
 assert.equal(add({ ...first, hands: [c('H8'), [1], [2], [3]] }, 0, 0, c('H8')).hands[0].length, 1, 'no mork, so the hand cannot be emptied');
-const opens = add({ ...first, melds: [[clean], []], hands: [c('SQ'), [1], [2], [3]] }, 0, 0, c('SQ'));
-assert.deepEqual([opens.open[0], opens.hands[0].length, opens.phase], [1, 11, 'draw'], 'the pack is taken, and a card is still to be drawn');
+// Something is drawn or taken first, then the pack may be opened, or the hand emptied for the last time
+const ready = { ...first, turns: 9, melds: [[clean], []], stock: c('SK H4'), floor: c('SK'), hands: [c('SQ'), [1], [2], [3]] };
+for (const s of [ready, { ...ready, turn: 1 }, { ...ready, turn: 3 }]) assert.equal(add(s, 0, 0, c('SQ')), s, 'not before that, and not out of turn');
+for (const s of [draw(ready, 0), take(ready, 0)]) {
+  const opens = add(s, 0, 0, c('SQ SK'));
+  assert.deepEqual([opens.open[0], opens.hands[0].length, opens.phase, opens.turn], [1, 11, 'play', 0], 'the pack is taken, and the turn goes on');
+}
+// For the last time at least three cards are held, unless that was agreed otherwise
+{
+  const held = (hand, rules = {}) => draw({ ...ready, rules: { ...M.MORK_BASE, ...rules }, open: [1, 1], melds: [[clean, run(4, 'H5 H6 H7 H8 H9 H10 HJ')], []], hands: [c(hand), [1], [2], [3]] }, 0);
+  const two = held('SQ'), all = held('SQ HQ');
+  assert.equal(add(two, 0, 0, c('SQ SK')), two);
+  assert.equal(add(two, 0, 0, c('SQ')), two, 'nor by a throw: the last card could not be thrown');
+  assert.equal(M.barred(two, 0), 'three');
+  assert.equal(add(held('SQ', { three: 0 }), 0, 0, c('SQ SK')).phase, 'sum');
+  assert.equal(add(add(all, 0, 1, c('HQ')), 0, 0, c('SQ SK')).phase, 'sum', 'three are enough');
+  assert.equal(toss(add(add(all, 0, 1, c('HQ')), 0, 0, c('SQ')), 0, id('SK')).phase, 'sum', 'also with a throw');
+  for (const level of [0, 1, 2]) { let x = two; for (let i = 0; i < 5 && x.turn === 0 && x.phase === 'play'; i++) x = think(x, 0, level); assert.deepEqual([x.turn, x.phase], [1, 'draw'], 'the computer goes on without going out'); }
+}
 // A stand-in goes from one end of a run to the other, and back
 const wing = base({ melds: [[run(4, 'S5 S6 S2')], []], hands: [c('H9 S3 S8'), [1], [2], [3]] }), over = shift(wing, 0, 0);
 assert.deepEqual([over.melds[0][0].at, over.melds[0][0].cards], [3, c('S2 S5 S6')]);
@@ -81,7 +98,19 @@ assert.equal(shift(wing, 1, 0), wing, 'only in your own turn');
 assert.equal(shift({ ...wing, rules: { ...wing.rules, swap: 0 } }, 0, 0).melds, wing.melds, 'only when the rules allow it');
 assert.deepEqual(add(over, 0, 0, c('S8')).melds[0][0].cards, c('S5 S6 S2 S8'), 'it moves by itself when a card needs it');
 assert.deepEqual(moved(run(9, 'J SJ SQ SK')), [], 'never onto the ace');
-assert.deepEqual([moved(run(4, 'S5 J S7')), moved(run(4, 'J S6 S7 J2')), moved(run(1, 'S2 S3 S4'))], [[], [], []]);
+assert.deepEqual([moved(run(4, 'S5 J S7')), moved(run(4, 'J S6 S7 J2')), moved(run(1, 'S2 S3 S4 S5 S6 S7 S8'))], [[], [], []]);
+// The user's table: the two at home in front of 3 to 7 becomes the eight, so that the nine fits
+{
+  const low = run(1, 'H2 H3 H4 H5 H6 H7'), to = adds(low, c('H9'))[0];
+  assert.deepEqual([to.at, to.cards, standIns(to), worth(to)], [2, c('H3 H4 H5 H6 H7 H2 H9'), 1, 10]);
+  assert.deepEqual(adds(low, c('H8'))[0].cards, c('H2 H3 H4 H5 H6 H7 H8'), 'it stays home while it can');
+  const back = adds(to, c('H8'))[0];
+  assert.deepEqual([back.at, standIns(back), worth(back)], [1, 0, 20], 'and goes home when the eight comes');
+  assert.deepEqual([adds(low, c('H9'), false), adds(run(1, 'H2 H3 H4 H5 H6 H7 H8'), c('H10'))], [[], []], 'not when stand-ins stay where they lie, and never out of a mork');
+  const t = base({ melds: [[low], []], hands: [c('H9 C4 C9'), [1], [2], [3]] }), flip = shift(t, 0, 0);
+  assert.deepEqual([flip.melds[0][0].cards, shift(flip, 0, 0).melds[0][0]], [c('H3 H4 H5 H6 H7 H2'), low], 'a tap turns it over and back');
+  assert.equal(add(t, 0, 0, c('H9')).melds[0][0].cards.length, 7);
+}
 assert.deepEqual(moved(run(2, 'S3 S4 S5 S2'))[0], { suit: 0, at: 1, cards: c('S2 S3 S4 S5') }, 'the two goes home');
 const fixed = { ...taken, rules: { ...taken.rules, swap: 0 } };
 assert.equal(add(fixed, 0, 0, c('S6')), fixed, 'the joker stays where it lies');
@@ -120,23 +149,25 @@ assert.deepEqual(count(base({ open: [1, 0], melds: [[clean, clean], [clean]] }),
   const x = at(3, 3, { phase: 'play', got: c('H4'), ban: id('H4') });
   assert.equal(toss(x, 0, id('D9')), x, 'nothing is thrown out of turn');
   assert.equal(draw(at(3, 3), 0).stock.length, 76 - 49);
-  const p = lay({ ...x, hands: hand('C5 C6 C7'), melds: [[dirty], []] }, 0, c('C5 C6 C7'));
-  assert.deepEqual([p.open[0], p.hands[0].length, p.turn, p.got, p.ban], [1, 11, 3, c('H4'), id('H4')], 'the pack comes, and the other goes on as before');
+  const full = { ...x, hands: hand('C5 C6 C7'), melds: [[dirty], []] };
+  assert.equal(lay(full, 0, c('C5 C6 C7')), full, 'no pack out of turn');
   assert.equal(lay({ ...x, hands: hand('C5 C6 C7 C8') }, 0, c('C5 C6 C7')).hands[0].length, 1, 'out of turn one card may stay: another is drawn first');
   assert.equal(nextMork(count(base({ turns: 9 }), -1)).turns, 0);
 }
+// The partner holds enough cards here, so nobody has to be helped
+const calmly = (s, seat, level) => think({ ...s, hands: s.hands.map((h, i) => (i === 2 && h.length < 3 ? [2, 15, 28] : h)) }, seat, level);
 // What the computer must not do at the table
 for (let k = 0; k < 20; k++) for (const level of [1, 2]) {
-  const deck = Array(30).fill(0), mate = (h, melds, o = {}) => think(base({ hands: hand(h), melds: [melds, []], stock: deck, ...o }), 0, level);
+  const deck = Array(30).fill(0), mate = (h, melds, o = {}) => calmly(base({ hands: hand(h), melds: [melds, []], stock: deck, ...o }), 0, level);
   // From the eight to the ace it is a 20: the eight is its head, and the nine is the middle of a suit
   assert.deepEqual(mate('S8 D4 C9', [run(9, 'S10 SJ SQ SK')]).floor, c('D4'), 'neither the head nor the middle is thrown');
   assert.equal(mate("H6 D6 C6 S9 SQ D3 D8 C10 HK C3", [dirty]).melds[0].length, 1, 'no three sixes while the hand is full');
   let x = base({ hands: hand("C5 J J'"), melds: [[dirty], []], stock: deck });
-  for (let n = 0; n < 4 && !x.open[0]; n++) x = think(x, 0, level);
+  for (let n = 0; n < 4 && !x.open[0]; n++) x = calmly(x, 0, level);
   assert.equal(x.open[0], 1, 'one card between two jokers, to open');
 }
-assert.equal(think(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 3 }), 0, 2).melds[0].length, 0, 'the best ones show nothing in the first two rounds');
-assert.equal(think(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 8 }), 0, 2).melds[0].length, 1);
+assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 3 }), 0, 2).melds[0].length, 0, 'the best ones show nothing in the first two rounds');
+assert.equal(calmly(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0), turns: 8 }), 0, 2).melds[0].length, 1);
 {
   const x = toss(take(base({ phase: 'draw', hands: hand('C5 C6'), floor: c('H4 H5') }), 0), 0, id('H5'));
   assert.deepEqual([x.took[0], x.threw[0], x.took[1]], [c('H4 H5'), c('H5'), []], 'the table remembers who took and threw what');
@@ -144,10 +175,10 @@ assert.equal(think(base({ hands: hand('S5 S6 S7 D3 DK'), stock: Array(30).fill(0
 // What the partner collects is thrown to him, unless the next one collects it too
 for (let k = 0; k < 20; k++) for (const [next, gift] of [['', 'H3'], ['H3', 'C4']]) {
   const took = [[], c(next && "H4'"), c('H4 H5'), []], hands = [c('H3 C4'), c("H4' D9"), c('H4 H5 D9'), c('D8 D9')];
-  assert.deepEqual(think(base({ hands, took, stock: Array(30).fill(0) }), 0, 2).floor, c(gift));
+  assert.deepEqual(calmly(base({ hands, took, stock: Array(30).fill(0) }), 0, 2).floor, c(gift));
 }
 // A card they have in a run already is safe, whatever it is
-for (let k = 0; k < 20; k++) assert.deepEqual(think(base({ hands: hand('DJ D5 C9'), melds: [[], [run(10, 'DJ DQ DK DA')]], stock: Array(30).fill(0) }), 0, 1).floor, c('DJ'));
+for (let k = 0; k < 20; k++) assert.deepEqual(calmly(base({ hands: hand('DJ D5 C9'), melds: [[], [run(10, 'DJ DQ DK DA')]], stock: Array(30).fill(0) }), 0, 1).floor, c('DJ'));
 assert.deepEqual(M.fresh(c('H7 H8 HJ C5 C8 C9 C10 CJ D7 DJ'), false).sort((a, b) => a - b), c('C8 C9 C10 CJ'), 'the run shines, not the three jacks');
 assert.deepEqual([false, true].map((sets) => M.fresh(c('S3 H3 D3 C8 C9 C10'), sets).length), [3, 3], 'equal cards only for who sorts by them');
 assert.deepEqual(M.fresh(c('S3 H3 D3 C8 C9 C10'), true).sort((a, b) => a - b), c('S3 H3 D3').sort((a, b) => a - b));
@@ -166,16 +197,16 @@ const six = run(4, 'S5 S6 S7 S8 S9 S10'), early = { turn: 0, open: [0, 0], stock
 const wait = base({ ...early, melds: [[six], []], hands: [c('J HA H9 D9 C9 H3 DK CJ C5 D7'), [1], [2], [3]] });
 assert(hopeful(wait, six), 'the four and the jack may still come');
 for (const level of [0, 1, 2]) for (let i = 0; i < 30; i++) {
-  const next = think(wait, 0, level);
+  const next = calmly(wait, 0, level);
   assert.equal(next.phase, 'draw', 'no joker on a clean run, and no three nines at the start');
   assert(!M.wild(next.floor[0]));
 }
 const gone = [layouts(c("S2 S3 S4"))[0], layouts(c("S3' S4' S5'"))[0], layouts(c("SJ SQ SK"))[0], layouts(c("SJ' SQ' SK'"))[0]];
 const lost = { ...wait, melds: [[six], gone] };
 assert(!hopeful(lost, six), 'both fours and both jacks lie there');
-assert.equal(worth(think(lost, 0, 2).melds[0][0]), 10, 'then ten is better than nothing');
-assert.equal(think({ ...wait, hands: [c('HK DK CK H7 D5 C9 S3 H9 D7 C4'), [1], [2], [3]] }, 0, 2).melds[0].length, 2, 'three kings may lie down');
-const two = think({ ...lost, melds: [[six], gone], hands: [c('J D2 S2 H9 C5 DK'), [1], [2], [3]] }, 0, 2);
+assert.equal(worth(calmly(lost, 0, 2).melds[0][0]), 10, 'then ten is better than nothing');
+assert.equal(calmly({ ...wait, hands: [c('HK DK CK H7 D5 C9 S3 H9 D7 C4'), [1], [2], [3]] }, 0, 2).melds[0].length, 2, 'three kings may lie down');
+const two = calmly({ ...lost, melds: [[six], gone], hands: [c('J D2 S2 H9 C5 DK'), [1], [2], [3]] }, 0, 2);
 assert(two.melds[0][0].cards.includes(id('S2')), 'of all stand-ins the two of the same suit');
 const front = adds(run(3, 'S4 S5 S6 S7 S8 S9'), c('S2'))[0];
 assert.deepEqual([front.at, worth(front), worth(adds(front, c('S3'))[0])], [2, 10, 20], 'in front, where it goes home when the three comes');
@@ -196,6 +227,34 @@ assert.equal(toss({ ...joker, ban: id('S9') }, 0, JOKER).turn, 1, 'the only othe
   x = toss(base({ open: [0, 1], stock: [], melds: [[dirty], []], hands: hand('D3') }), 0, id('D3'));
   assert.deepEqual([x.phase, x.open[0], x.hands[0].length], ['sum', 0, 11], 'a pack taken with the very last card was not played');
 }
+// From ace to ace: forty, or twenty when that was agreed
+{
+  const whole = run(0, "SA S2 S3 S4 S5 S6 S7 S8 S9 S10 SJ SQ SK SA'"), almost = run(0, 'SA S2 S3 S4 S5 S6 S7 S8 S9 S10 SJ SQ SK'), old = { ...M.MORK_BASE, full: 0 };
+  assert.deepEqual([worth(whole), worth(whole, old), worth(whole, {}), worth(almost), worth(run(0, "SA S2 S3 S4 S5 S6 S7 J S9 S10 SJ SQ SK SA'"))], [40, 20, 40, 20, 10]);
+  assert.equal(newMork().rules.full, 1, 'forty unless it was changed');
+  const at = (rules, more = {}) => base({ rules, round: 2, open: [1, 1], melds: [[whole], []], ...more });
+  assert.deepEqual([count(at(M.MORK_BASE), -1).parts[0][0], count(at(old), -1).parts[0][0]], [40, 20]);
+  assert.deepEqual([mayOpen(at(M.MORK_BASE), 0), mayOpen(at(old), 0)], [true, false], 'alone it is the forty one needs to go out');
+  for (const level of [0, 1, 2]) for (let k = 0; k < 10; k++) assert.equal(calmly(at(M.MORK_BASE, { phase: 'draw', turns: 30, melds: [[almost], []], stock: Array(20).fill(3), floor: c("SA' H9 D5"), hands: hand('D10 C4 H3 C8') }), 0, level).floor.length, 0, 'the last ace is taken');
+  for (const level of [1, 2]) for (let k = 0; k < 10; k++) assert.notEqual(calmly(at(M.MORK_BASE, { turns: 30, melds: [[run(2, 'S3 S4 S5 S6 S7 S8 S9 S10 SJ SQ')], []], floor: [], hands: hand('SA D10 C5') }), 0, level).floor.at(-1), id('SA'), 'the ace for the end of a long run is kept');
+}
+// The quick opening: the last card goes on a meld and not on the floor, so the pack is played in the same turn
+{
+  const pack = c('H3 H4 H5 DQ CQ D9 C4 DA C7 S3 SK'), at = (cards, more = {}) => base({ turns: 30, open: [0, 1], packs: [pack], melds: [[run(4, 'S5 S6 S7 S8 S9 S10 SJ'), run(6, 'D7 D8 D9')], []], floor: c('C2'), stock: Array(12).fill(20), hands: hand(cards), ...more });
+  for (const level of [0, 1, 2]) for (let k = 0; k < 10; k++) {
+    for (const [cards, phase] of [['SQ D10', 'play'], ['D10 SQ DJ', 'play']]) {
+      let x = at(cards, { phase });
+      for (let i = 0; i < 4 && !x.open[0]; i++) x = calmly(x, 0, level);
+      assert.deepEqual([x.open[0], x.turn, x.floor.length, x.hands[0].length], [1, 0, 1, 11], `quick: ${cards}, ${phase}, level ${level}`);
+      for (let i = 0; i < 12 && x.turn === 0 && x.phase !== 'sum'; i++) x = calmly(x, 0, level);
+      // The easiest one overlooks a card now and then
+      if (level) assert(x.phase === 'sum' || !x.shut[0].length, 'and the pack is played at once');
+    }
+    let x = at('SQ HK', { phase: 'play', stock: Array(3).fill(20) });
+    for (let i = 0; i < 4 && x.turn === 0; i++) x = calmly(x, 0, level);
+    assert.equal(x.open[0], 0, 'no pack by a throw when the stock will not last until the next turn');
+  }
+}
 // A pack that was taken and not played is not opened
 {
   const pack = c('S5 S6 S7 H3 H4 DQ CQ CK D9 C4 DA'), full = { stock: c('C9 C10 D5 D6 D7'), floor: [], packs: [pack], melds: [[dirty], []], hands: hand('D3') };
@@ -207,6 +266,40 @@ assert.equal(toss({ ...joker, ban: id('S9') }, 0, JOKER).turn, 1, 'the only othe
   x = lay({ ...x, turn: 0, phase: 'play' }, 0, c('S5 S6 S7'));
   assert.equal(count(x, -1).open[0], 1, 'one meld from it and it counts');
 }
+// Limping: a card or two left and no mork to open with. The partner makes one with whatever there is, from the hand or from the floor
+{
+  const at = (two, floor, more = {}) => base({ phase: 'draw', turn: 2, turns: 6, open: [0, 0], stock: Array(20).fill(20), floor: c(floor), melds: [[run(4, 'S5 S6 S7 S8 S9')], []], hands: [c('H4'), c('D3 D4 D5'), c(two), c('D8 D9 D10')], ...more });
+  const full = { melds: [[clean], []] }, twice = { open: [1, 0], turns: 30, melds: [[clean, dirty, run(4, 'D5 D6 D7 D8 D9')], []] };
+  assert.deepEqual([0, 1, 2].map((i) => M.limps(at('C4 C9 DK', 'DQ'), i)), [true, false, false]);
+  assert.equal(M.limps(at('C4', 'DQ', { turn: 0, phase: 'play', hands: [c('H4 H9 CK'), [1], [2], [3]] }), 0), true, 'the card just drawn does not count');
+  assert.deepEqual([M.limps(at('C4', 'DQ', full), 0), M.limps(at('C4', 'DQ', { ...full, open: [1, 0] }), 0), M.limps({ ...at('C4', 'DQ'), phase: 'sum' }, 0)], [false, true, false]);
+  for (const level of [0, 1, 2]) for (let k = 0; k < 10; k++) for (const [two, floor, more] of [['S10 J C4 C9 DK', 'DQ'], ['J D2 C4 C9 DK', 'S10 CQ'], ['C9 C4 DK HQ', 'S10 J DQ'], ["S10 SJ C4 C9 DK", 'DQ'], ["J' D10 C4 C9 HK", 'CQ', twice], ['C4 C9 HK CJ', 'D10 D2 CQ', twice]]) {
+    let x = at(two, floor, more);
+    for (let i = 0; i < 12 && x.turn === 2; i++) x = calmly(x, 2, level);
+    assert.equal(M.mayOpen(x, 0) && x.turn === 3, true, `helps with ${two} and ${floor} on the floor, level ${level}`);
+    assert.equal(M.limps(x, 0), false);
+  }
+  // And the others choke whoever limps next: the floor is taken, and nothing is thrown that goes on with his melds
+  for (const level of [1, 2]) for (let k = 0; k < 10; k++) {
+    let x = at('C4 C9 DK', 'DQ C7 H2', { turn: 3, turns: 30, hands: [c('H4'), c('D3 D4 D5'), c('C4 C9 DK'), c("S10 D8 C10 HQ H6")] });
+    x = think(x, 3, level);
+    assert.equal(x.floor.length, 0, 'nothing is left there');
+    for (let i = 0; i < 12 && x.turn === 3; i++) x = think(x, 3, level);
+    assert(x.floor.length === 1 && x.floor[0] !== id('S10'), 'one card, and not the ten for his run');
+  }
+  // Everybody sees who throws the very card that was drawn, again and again
+  let x = at('C4 C9 DK', 'DQ', { turn: 0, stock: c('H9 CK') });
+  x = toss(draw(x, 0), 0, id('H9'));
+  assert.deepEqual(x.same, [1, 0, 0, 0]);
+  const again = draw({ ...x, turn: 0 }, 0);
+  assert.deepEqual([toss(again, 0, id('CK')).same[0], toss(again, 0, id('H4')).same[0]], [2, 0]);
+}
+// Cards are hidden in the first two rounds, but a mork that can be finished is finished: five threes lie there, and the partner holds two
+for (const turns of [2, 6, 30]) {
+  let x = base({ phase: 'draw', turn: 2, turns, open: [0, 0], stock: Array(20).fill(20), floor: [44], melds: [[layouts(c("S3 H3 C3 D3 S3'"))[0]], []], hands: [[5], [6], [...c("H3' C3'"), 4, 9, 20, 31, 35, 48, 50], [7]] });
+  for (let i = 0; i < 8 && x.turn === 2; i++) x = calmly(x, 2, 2);
+  assert.equal(worth(x.melds[0][0]), 20, `after ${turns} turns`);
+}
 // The losers deal, the winners begin
 for (const [dealer, gain, hands, next] of [[0, [50, 10], [1, 1, 1, 1], 1], [0, [10, 50], [1, 1, 1, 1], 2], [1, [50, 10], [1, 1, 1, 1], 3], [3, [10, 50], [1, 1, 1, 1], 0], [0, [50, 10], [0, 1, 1, 1], 3], [2, [10, 50], [1, 1, 1, 0], 2], [1, [20, 20], [1, 1, 1, 1], 2]]) {
   const x = nextMork({ ...base({ dealer, open: [1, 1], hands: hands.map((n) => Array(n).fill(3)) }), phase: 'sum', gain, winner: null });
@@ -217,36 +310,44 @@ for (const [dealer, gain, hands, next] of [[0, [50, 10], [1, 1, 1, 1], 1], [0, [
 {
   const at = (turn, floor, more = {}) => ({ ...base({ phase: 'draw', turn, open: [0, 1], turns: 30, stock: Array(11).fill(3), floor: c(floor), melds: [[run(7, 'C8 C9 C10 CJ CQ'), run(3, 'D4 D5 D6 D7 D8')], [run(0, 'HA H2 H3 H4 H5 H6 H7')]] }), hands: [c('S4 S6 S10 SJ'), c("H9 HJ S9 D2 C3 DK SK CA"), c('S3 D10 HQ S8'), c('CK')], ...more });
   for (const level of [0, 1, 2]) for (let k = 0; k < 10; k++) {
-    let x = think(at(2, "C6 C7"), 2, level);
+    let x = calmly(at(2, "C6 C7"), 2, level);
     assert.equal(x.floor.length, 0, `a 20 on the floor is taken (level ${level})`);
-    for (let i = 0; i < 9 && x.turn === 2 && x.phase === 'play'; i++) x = think(x, 2, level);
+    for (let i = 0; i < 9 && x.turn === 2 && x.phase === 'play'; i++) x = calmly(x, 2, level);
     if (level) assert.equal(worth(x.melds[0][0]), 20, 'and laid at once');
-    if (level) for (const floor of ['C6', 'C7', 'S5 C6', 'H10 C7']) assert.equal(think(at(2, floor), 2, level).floor.length, 0, `the head of a 20 is taken: ${floor}`);
-    if (level) for (const seat of [1, 3]) assert.equal(think(at(seat, "C6 C7 C6'"), seat, level).floor.length, 0, 'a foe does not leave a 20 for the next one');
-    if (level) assert.notEqual(think({ ...at(1, 'C6 S5'), phase: 'play', hands: [[1], c('C7 HJ SK'), [2], [3]] }, 1, level).floor.at(-1), id('C7'), 'nor throws the card that ends it');
+    if (level) for (const floor of ['C6', 'C7', 'S5 C6', 'H10 C7']) assert.equal(calmly(at(2, floor), 2, level).floor.length, 0, `the head of a 20 is taken: ${floor}`);
+    if (level) for (const seat of [1, 3]) assert.equal(calmly(at(seat, "C6 C7 C6'"), seat, level).floor.length, 0, 'a foe does not leave a 20 for the next one');
+    if (level) assert.notEqual(calmly({ ...at(1, 'C6 S5'), phase: 'play', hands: [[1], c('C7 HJ SK'), [2], [3]] }, 1, level).floor.at(-1), id('C7'), 'nor throws the card that ends it');
   }
 }
 // 10 J Q lies there with a two at its end: the ace would close it in, so it waits, but not when time is short
 const free = { ...wait, rules: { ...wait.rules, swap: 1 }, open: [0, 0], floor: [], melds: [[run(9, 'S10 SJ SQ C2')], []], hands: [c('SA D3 H6 C8 D10 H9 CQ C4 HK H3'), [1], [2], [3]] };
 assert(closes(free.melds[0][0], adds(free.melds[0][0], c('SA'))[0]));
-for (let i = 0; i < 30; i++) assert(think(free, 0, i % 3).hands[0].includes(id('SA')), 'the ace waits');
-assert(!think({ ...free, rules: { ...free.rules, swap: 0 } }, 0, 2).hands[0].includes(id('SA')), 'a stand-in that never moves cannot be closed in');
-assert(!think({ ...free, stock: Array(5).fill(0) }, 0, 2).hands[0].includes(id('SA')), 'late, everything goes down');
+for (let i = 0; i < 30; i++) assert(calmly(free, 0, i % 3).hands[0].includes(id('SA')), 'the ace waits');
+assert(!calmly({ ...free, rules: { ...free.rules, swap: 0 } }, 0, 2).hands[0].includes(id('SA')), 'a stand-in that never moves cannot be closed in');
+assert(!calmly({ ...free, stock: Array(5).fill(0) }, 0, 2).hands[0].includes(id('SA')), 'late, everything goes down');
+// 4 to 8 lies there and 10-J-Q is in the hand: also with few cards in the stock it waits for the nine, and then it is a 20
+for (const level of [0, 1, 2]) for (let i = 0; i < 20; i++) {
+  const row = { ...wait, turns: 50, open: [1, 1], stock: Array(6).fill(0), melds: [[run(4, 'H5 H6 H7 H8')], []], hands: [c('H10 HJ HQ S3 C6 DK C9'), [1], [2, 15, 28], [3]] };
+  let x = row, y = { ...row, hands: [[...row.hands[0], id('H9')], [1], [2, 15, 28], [3]] };
+  for (let k = 0; k < 9 && x.turn === 0; k++) x = think(x, 0, level);
+  for (let k = 0; k < 9 && y.turn === 0; k++) y = think(y, 0, level);
+  assert.deepEqual([x.melds[0].length, y.melds[0].length, worth(y.melds[0][0])], [1, 1, 20], `no second run of hearts, level ${level}`);
+}
 // 7-8-9 lies there and 3-4-5 is in the hand: it waits for the six
 const split = { ...wait, melds: [[run(6, 'D7 D8 D9')], []], hands: [c('D3 D4 D5 S9 H10 CQ C2 HK S4 H7'), [1], [2], [3]] };
 for (let i = 0; i < 30; i++) for (const level of [0, 1, 2]) {
-  const next = think(split, 0, level);
+  const next = calmly(split, 0, level);
   assert(next.melds[0].length === 1 && c('D3 D4 D5').every((x) => next.hands[0].includes(x)), 'two short runs never become one');
 }
 let six20 = { ...split, hands: [[...split.hands[0], id('D6')], [1], [2], [3]] };
-for (let i = 0; i < 4; i++) six20 = think(six20, 0, 2);
+for (let i = 0; i < 4; i++) six20 = calmly(six20, 0, 2);
 assert.equal(worth(six20.melds[0][0]), 20, 'and then they all go down');
 assert(!awaits({ ...split, melds: [split.melds[0], [layouts(c('S6 H6 D6'))[0], layouts(c("C6 H6' D6'"))[0]]] }, 0, c('D3 D4 D5')), 'both sixes are gone: no reason to wait');
-assert.equal(think({ ...split, stock: Array(5).fill(0) }, 0, 2).melds[0].length, 2, 'nor when the deal is about to end');
+assert.equal(calmly({ ...split, stock: Array(5).fill(0) }, 0, 2).melds[0].length, 2, 'nor when the deal is about to end');
 const pick = { ...wait, phase: 'draw', floor: c('SJ H4 D8 CQ') };
-assert.equal(think(pick, 0, 0).floor.length, 0, 'it picks up what the team needs');
-assert.equal(think({ ...pick, open: [0, 1] }, 0, 0).floor.length, 0, 'a 20 also when the others are about to end');
-assert.equal(think({ ...pick, open: [0, 1], floor: c('H4 D8 CQ') }, 0, 0).floor.length, 3, 'but nothing less');
+assert.equal(calmly(pick, 0, 0).floor.length, 0, 'it picks up what the team needs');
+assert.equal(calmly({ ...pick, open: [0, 1] }, 0, 0).floor.length, 0, 'a 20 also when the others are about to end');
+assert.equal(calmly({ ...pick, open: [0, 1], floor: c('H4 D8 CQ') }, 0, 0).floor.length, 3, 'but nothing less');
 
 // Whole games of the computer: nothing gets lost, nobody gets stuck
 const N = Number(process.argv[2] || 60), sum = { deals: 0, turns: 0, out: 0, slam: 0, open: 0, gain: 0, take: 0, morks: 0 }, wins = [0, 0], times = [];

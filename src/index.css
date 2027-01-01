@@ -424,6 +424,8 @@ body[data-deck='big'] .pp-fan .pc-n { transform: translateX(-10px); }
 @keyframes pack-ring { from { scale: 0.2; opacity: 1; } to { scale: 2.4; opacity: 0; } }
 .pack-gone b { position: absolute; inset-inline: 0; top: calc(40% + var(--u) * 1.15); margin-inline: auto; width: fit-content; max-width: 94%; padding: 0.5rem 1.4rem; border-radius: 1.1rem; text-align: center; font-size: 1.35rem; line-height: 1.3; color: #fff; background: #10141ff2; border: 2px solid var(--c); animation: pack-say 2.7s both; }
 .pack-gone small { display: block; font-size: 0.85rem; color: var(--c); }
+.limp { position: absolute; z-index: 690; margin-inline: auto; width: fit-content; padding: 0.05rem 0.5rem; border-radius: 0.7rem; font-size: 0.72rem; color: #fff; background: #0c1222ee; border: 1.5px solid; pointer-events: none; transform-origin: 50% 100%; animation: limp 1.1s ease-in-out 4; }
+@keyframes limp { 30% { rotate: -9deg; translate: -3px 0; } 60% { rotate: 5deg; translate: 2px 0; } }
 @keyframes pack-say { 0%, 14% { opacity: 0; scale: 0.5; } 24%, 84% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
 
 /* A mork of 20 is done: a hand comes down on it, the cards bend and spring back */
