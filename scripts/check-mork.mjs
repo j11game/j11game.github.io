@@ -319,6 +319,11 @@ assert.equal(toss({ ...joker, ban: id('S9') }, 0, JOKER).turn, 1, 'the only othe
     const x = calmly(at('S4 H5 C2 C10', 'S8', { phase: 'play', turns: 58, hands: [c('H4'), c('S9 D5 HQ CQ C9 H7'), c('S4 H5 C2 C10'), c('DK DQ S10 H10')], melds: [[run(6, 'C7 C8 C9')], []] }), 2, 2);
     assert.ok(x.melds[0][0].cards.length === 4 && !x.floor.includes(c('C10')[0]), 'The ten goes on the own run');
   }
+  // A run with one stand-in that lacks a card for ten gets no second one, as long as that card may come: nothing is won by it
+  for (let k = 0; k < 10; k++) for (const [stock, more] of [[7, true], [1, false]]) {
+    const x = calmly(at('', 'S9', { phase: 'play', turns: 67, open: [1, 1], stock: Array(stock).fill(20), hands: [c('H7 SQ'), c('D3 S4 S7'), c('H2 C5 D9'), c('D8 D9 D10')], melds: [[run(7, 'H8 H9 H10 J HQ HK'), clean], []] }), 2, 2);
+    assert.equal(x.melds[0][0].cards.length, more ? 6 : 7, `${stock} cards to draw`);
+  }
   // And the others choke whoever limps next: the floor is taken, and nothing is thrown that goes on with his melds
   for (const level of [1, 2]) for (let k = 0; k < 10; k++) {
     let x = at('C4 C9 DK', 'DQ C7 H2', { turn: 3, turns: 30, hands: [c('H4'), c('D3 D4 D5'), c('C4 C9 DK'), c("S10 D8 C10 HQ H6")] });
