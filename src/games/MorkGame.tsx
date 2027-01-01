@@ -69,6 +69,33 @@ const inOrder = (hand: number[], byRank: boolean) => {
 };
 const says = (m: Meld) => m.cards.map((c, i) => (c >= JOKER ? '★' : PLACES[spot(c)] + SIGN[suit(c)]) + (standsIn(m, i) && m.suit >= 0 ? `=${PLACES[m.at + i]}` : '')).join('  ');
 
+/** All four hands, and what everybody threw and took, on one page for a picture. The players wait meanwhile. */
+const Look: React.FC<{ s: Mork; ar: boolean; name: (i: number) => string; close: () => void }> = ({ s, ar, name, close }) => {
+  const line = (cards: number[] = [], sort = false) => (sort ? inOrder(cards, false) : cards).map((c, k) => <span key={k} className="inline-block px-0.5" style={{ color: c >= JOKER ? '#7c3aed' : suit(c) % 2 ? '#c81e1e' : '#111' }}>{c >= JOKER ? '★' : PLACES[spot(c)] + SIGN[suit(c)]}</span>);
+  const row = (title: string, body: React.ReactNode) => <div className="flex gap-1.5"><small className="w-11 shrink-0 opacity-60">{title}</small><div dir="ltr" className="flex-1 text-left">{body}</div></div>;
+  return (
+    <div className="fixed inset-0 z-[45] overflow-y-auto bg-white text-black p-2 text-[13px] leading-snug font-bold font-num" dir={ar ? 'rtl' : 'ltr'} data-all>
+      <div className="flex gap-2 mb-1">
+        <button type="button" data-close onClick={close} className="arcade-btn-primary flex-1 py-1.5 rounded-lg">{ar ? 'رجوع للعبة' : 'Back'}</button>
+        <button type="button" data-copy onClick={() => void navigator.clipboard?.writeText(JSON.stringify(s)).then(() => soundFx.playBeep(880, 0.08, 'sine'), () => {})} className="arcade-btn flex-1 py-1.5 rounded-lg">{ar ? 'انسخ الوضع' : 'Copy'}</button>
+      </div>
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="border-t border-black/25 py-1">
+          <div>{name(i)}{s.turn === i && ' ◀'}</div>
+          {row(ar ? 'بإيده' : 'Hand', line(s.hands[i], true))}
+          {row(ar ? 'زت' : 'Threw', line(s.threw?.[i]))}
+          {row(ar ? 'لمّ' : 'Took', line(s.took?.[i]))}
+        </div>
+      ))}
+      <div className="border-t border-black/25 py-1">
+        {row(ar ? 'الأرض' : 'Floor', line(s.floor))}
+        {[0, 1].map((t) => <div key={t}>{row(name(t), s.melds[t].map((m, k) => <span key={k} className="inline-block me-2 rounded bg-black/5">{line(m.cards)}</span>))}</div>)}
+        <small className="opacity-60" dir="ltr">L{s.rules.level} · {s.phase} · {s.turns} · {s.stock.length} · {s.open.join(':')}</small>
+      </div>
+    </div>
+  );
+};
+
 export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const ar = lang === 'ar', f = useFour(GAME), { state: s, mine, ask, dealt } = f, us = mine % 2, hand = s.hands[mine];
   const wide = useWide('(min-aspect-ratio: 1/1)'), plan = wide ? PLAN.wide : PLAN.tall;
@@ -133,7 +160,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     const made = twenties.find((k) => !old.twenties.includes(k))?.split(',');
     if (made) setSlap(s.melds[+made[0]][+made[1]].cards);
     // Somebody else took the whole floor
-    if (s.phase === 'play' && s.turn !== mine && old.floor > 0 && !s.floor.length) tell(`الأرض صارت مع ${nameOf(f, s.turn, ar)}: ${old.floor}`, `${nameOf(f, s.turn, ar)} took the floor: ${old.floor}`);
+    if (s.phase === 'play' && s.turn !== mine && old.floor > 0 && !s.floor.length) tell(`${nameOf(f, s.turn, ar)} شال من الأرض: ${old.floor}`, `${nameOf(f, s.turn, ar)} took the floor: ${old.floor}`);
     before.current = { twenties, open: s.open, total, floor: s.floor.length, pack: s.packs[0]?.[0] };
   }, [s]);
   useEffect(() => {
@@ -242,6 +269,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const teams = ar ? ['نحنا', 'هنّن'] : ['Us', 'Them'];
   const bar = (
     <div className="ms-auto flex items-center gap-1.5 text-sm font-extrabold font-num">
+      {/* shortcut: every hand open, only while the computer players are being taught; take it out before the game goes to other people */}
+      {!f.linked && <button type="button" data-look onClick={() => f.setSheet('look')} aria-label={ar ? 'اكشف الورق' : 'Show all cards'} className="arcade-btn px-2 py-1 rounded-lg">👁️</button>}
       {[us, 1 - us].map((t, i) => (
         <span key={t} className="rounded-lg px-2 py-1 text-xs" style={{ background: `${TEAM[i]}33`, border: `1.5px solid ${TEAM[i]}` }}>{teams[i]} <b className="text-base leading-none" data-team={i} dir="ltr">{s.scores[t]}</b></span>
       ))}
@@ -315,6 +344,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           } />
         )}
       </FourTable>
+      {f.sheet === 'look' && !f.linked && <Look s={s} ar={ar} name={(i) => nameOf(f, i, ar)} close={() => f.setSheet(null)} />}
       {f.over && read && f.won && <VictoryOverlay gameId="mork" headline={ar ? 'فزتوا بالمورك!' : 'Your team wins!'} score={s.scores[us]} subline={end} onReplay={() => ask('NEW')} replayLabel={ar ? 'لعبة جديدة' : 'New game'} />}
       {f.over && read && !f.won && <Defeat gameId="mork" headline={ar ? 'راحت عليكم هالمرة' : 'Not this time'} subline={end} onReplay={() => ask('NEW')} />}
     </>

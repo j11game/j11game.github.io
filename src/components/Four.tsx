@@ -46,7 +46,7 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   };
   const fresh = () => g.fresh(mineRules());
   const [state, setState] = useState<S>(() => load() || fresh());
-  const [sheet, setSheet] = useState<'new' | 'rules' | null>(() => (load() ? null : 'new'));
+  const [sheet, setSheet] = useState<'new' | 'rules' | 'look' | null>(() => (load() ? null : 'new'));
   const { linked, host, seat, here, names, ask } = useTable<S>(g.id, state, setState, fresh, () => load() || fresh(), (type, payload, from) => {
     if (type === 'NEW') setState(g.fresh(payload || state.rules));
     else if (type === 'RULES') setState((s) => ({ ...s, rules: cleanRules(g.all, g.base, { ...s.rules, level: payload?.level }) }));
@@ -197,7 +197,7 @@ export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard
         })}
         {children}
       </CardTable>
-      {f.sheet && <RuleSheet f={f} ar={ar} />}
+      {f.sheet && f.sheet !== 'look' && <RuleSheet f={f} ar={ar} />}
     </div>
   );
 }

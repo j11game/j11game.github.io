@@ -181,7 +181,8 @@ export function newMork(rules: Rules = MORK_BASE, scores = [0, 0], dealer = Math
     open: [0, 0], floor: [], melds: [[], []], got: [], ban: -1, parts: [], slam: false, scores, gain: [], round, winner: null, trick: [], lead: first, voids: [], turns: 0,
   };
 }
-export const isDealt = (s: Mork) => s.stock.length === 27 && !s.floor.length && !s.melds.some((m) => m.length);
+/** Nobody has thrown yet. The turns tell it: when the first card is taken, the floor is empty and the stock full once more. */
+export const isDealt = (s: Mork) => !s.turns && s.stock.length === 27 && !s.floor.length && !s.melds.some((m) => m.length);
 
 /** May this team empty a hand now? First with any mork of ten, or of twenty when that was agreed; the last time with forty, a clean run among them. */
 export function mayOpen(s: Mork, team: number): boolean {
@@ -372,7 +373,9 @@ export const closes = (m: Meld, to: Meld) => m.suit >= 0 && standIns(to) > 0 && 
 export function hopeful(s: Mork, m: Meld): boolean {
   const n = m.cards.length;
   // Five or six clean cards are worth waiting for as long as the partner has another turn
-  if (m.suit < 0 || standIns(m) || (n > 4 ? s.stock.length < 2 : (7 - n) * 5 > s.stock.length)) return false;
+  if (standIns(m) || (n > 4 ? s.stock.length < 2 : (7 - n) * 5 > s.stock.length)) return false;
+  // Equal cards: there are eight of a kind, and seven of them have to come here
+  if (m.suit < 0) return 8 - s.melds.flat().filter((x) => x !== m).flatMap((x) => x.cards).filter((c) => !wild(c) && spot(c) === m.at).length > 6;
   const lost = (p: number) => (p < m.at || p >= m.at + n) && gone(s, m, p);
   for (let at = Math.max(0, m.at + n - 7); at <= Math.min(7, m.at); at++) if (![0, 1, 2, 3, 4, 5, 6].some((k) => lost(at + k))) return true;
   return n > 6;
@@ -497,6 +500,11 @@ export function think(s: Mork, seat: number, level: number): Mork {
     const more = level > 1 && !late && !ending ? s.floor.filter((c) => !used.has(c)).reduce((n, c) => n + Math.min(1, ties(c, all, melds, dump) / 8 + head(c, melds, s.rules) / 16 + head(c, s.melds[1 - t], s.rules) / 16 + near(c, known(s, (seat + 1) % 4)) / 4), 0) * 1.5 : 0;
     // A mork lies there for this hand, or for the next one with the cards everybody has seen
     const mork = brings(s, t, all) - brings(s, t, hand) + (level ? brings(s, 1 - t, [...s.floor, ...known(s, (seat + 1) % 4)]) : 0);
+    // With the forty on the table only an empty hand counts: what makes the hand fuller stays there, unless it is a new mork
+    if (level > 1 && s.open[t] && !mork && !heads && mayOpen(s, t)) {
+      const down = (cards: number[]) => new Set([...finds(cards).flat(), ...melds.flatMap((m) => grown(s, m, cards).cards)]).size;
+      return s.floor.length > down(all) - down(hand) ? draw(s, seat) : take(s, seat);
+    }
     // One that is of no use may be taken to leave nothing to the next one, but not again and again: the same cards would go around the table and the stock would never end
     if (level > 1 && !mork && !heads && (s.turns ?? 99) > 12 + 1.5 * (27 - s.stock.length) && !s.floor.some((c) => used.has(c) || ties(c, hand, melds, dump) > 2)) return draw(s, seat);
     // A deal that drags on is brought to its end: the longer it lasts, the more a card has to be worth
@@ -523,21 +531,27 @@ export function think(s: Mork, seat: number, level: number): Mork {
       const has = to ? worth(to, s.rules) : 0;
       if (!to || (!sure && blind()) || has < had) continue;
       if (!late && swaps(s) && closes(m, to) && (mayOpen(s, t) || has <= had)) continue;
+      // An ace in front locks the two up for nothing, and breaks aces that lie as equal cards
+      if (!late && to.suit >= 0 && !to.at && m.at && has <= had) continue;
       const n = to.cards.length, gain = has > had, next = add(s, seat, i, [c]);
       if (standIns(to) <= standIns(m)) {
         tryIt(20 + n * 2 - standIns(to) * 6 - (m.suit < 0 ? 15 : 0) + (gain ? 40 : 0), next, sure);
       } else if (!hopeful(s, m) && (gain || late)) tryIt((gain ? 45 : 4) + (own(c, m.suit) ? 1 : 0), next, gain);
     }
   });
-  for (const cards of finds(hand)) {
+  for (let cards of finds(hand)) {
     const set = spot(cards[0]) === spot(cards[1]);
+    // Two, three and four lie free; ace, two and three are laid only when there is no hope for the two any more
+    if (!set && !late && spot(cards[0]) === 13 && cards.length < 7) cards = cards.slice(1);
     if (!blind() && (set ? dump || edge(cards[0]) : s.stock.length < 4 || !awaits(s, t, cards))) tryIt(18 + cards.length * 3 - (set ? 10 : 0), lay(s, seat, cards));
   }
   if (late) for (const cards of burnt(hand)) tryIt(cards.filter(wild).length > 1 ? 5 : 6, lay(s, seat, cards));
   const best = moves.sort((a, b) => b[0] - a[0])[0];
   if (best) return best[1];
+  // Nobody hands the others a 20, or the next card of one: only when there is nothing else to throw
+  const grows = (c: number) => Math.max(0, ...s.melds[1 - t].map((m) => (m.cards.length < 7 && hopeful(s, m) && adds(m, [c], swaps(s)).some((x) => !standIns(x)) ? m.cards.length ** 2 * 3 : 0)));
   const cost = (c: number) => {
-    const theirs = level > 0 && fits(s, 1 - t, c) ? (choke ? 15 : 3) + Math.min(8, s.floor.length) : 0, gift = level ? brings(s, 1 - t, [...s.floor, c, ...known(s, (seat + 1) % 4)]) * 2 : 0;
+    const theirs = level > 0 && fits(s, 1 - t, c) ? (level > 1 ? 20 : choke ? 15 : 3) + Math.min(8, s.floor.length) + (level > 1 ? grows(c) : 0) : 0, gift = level ? brings(s, 1 - t, [...s.floor, c, ...known(s, (seat + 1) % 4)]) * (level > 1 ? 9 : 2) : 0;
     // The middle of a suit is what every run goes through, and the head of a mork is never thrown
     const twin = hand.some((o) => o !== c && o % 52 === c % 52 && !wild(c)), keep = level && !wild(c) ? (twin ? 0 : head(c, melds, s.rules) * 3) + (late || edge(c) ? 0 : 6) : 0;
     // The best ones remember what the next one collects and had no use for, and throw the partner what goes with his cards when it is of no use to the others
