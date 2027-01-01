@@ -454,6 +454,12 @@ export function think(s: Mork, seat: number, level: number): Mork {
     if (take(s, seat) === s) return draw(s, seat);
     // The partner is stuck: is the missing mork on the floor?
     if (aid && s.floor.length && !rescue({ ...s, phase: 'play' }, seat) && rescue(take(s, seat), seat)) return take(s, seat);
+    // The floor lets this hand open or go out now. Or else the whole hand can go down as it is: then any drawn card does, because it is the one to throw, while the floor would spoil it.
+    if (level > 1 && hand.length < 11) {
+      const got = take(s, seat);
+      if (finish(got, seat, true) || finish(got, seat, false)) return got;
+      if (finish({ ...s, phase: 'play' }, seat, true)) return draw(s, seat);
+    }
     // The next one is stuck: nothing is left lying there, so that only the stock remains
     if (choke && s.floor.length > 1) return take(s, seat);
     const all = [...hand, ...s.floor], used = new Set([...runs(all).flat(), ...melds.flatMap((m) => grown(s, m, all).cards), ...s.floor.filter((c) => wild(c) || fits(s, t, c))]);
