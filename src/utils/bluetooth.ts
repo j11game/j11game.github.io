@@ -42,8 +42,10 @@ export interface P2PStatus {
   me: number;
   here: number[];
   names: string[];
+  /** Linked with somebody from the list of the whole world */
+  abroad?: boolean;
 }
-const ALONE = { me: 0, here: [0], names: [] as string[] };
+const ALONE = { me: 0, here: [0], names: [] as string[], abroad: false };
 
 interface CompactSDP {
   t: 'o' | 'a'; // offer | answer
@@ -154,6 +156,10 @@ class OfflineP2PManager {
     const here = [0, ...this.links.map((l) => l.seat!)].sort();
     this.updateStatus({ mode: 'webrtc', connected: true, role: 'host', peerLabel: 'Wi-Fi', me: 0, here, names });
     for (const l of this.links) l.send(JSON.stringify({ game: 'system', type: 'PLACES', payload: { me: l.seat, here, names }, from: this.peerId }));
+  }
+
+  public meet() {
+    this.updateStatus({ abroad: true });
   }
 
   /** A device is gone; the others play on. */
