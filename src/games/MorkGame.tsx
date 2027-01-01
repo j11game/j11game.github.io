@@ -18,7 +18,7 @@ const GAME: FourGame<Mork> = {
   think,
   mate: 2,
   // The tin first. Later, people remember what was thrown: time to see it, and more before the whole floor goes away
-  pause: (s, next) => (isDealt(s) ? 2200 : s.got.length > 10 && s.got.every((c) => s.hands.some((h) => h.includes(c))) ? 2400 : s.phase !== 'draw' ? 500 : next.floor.length ? 1300 : 2300),
+  pause: (s, next) => (isDealt(s) ? 2700 : s.got.length > 10 && s.got.every((c) => s.hands.some((h) => h.includes(c))) ? 2400 : s.phase !== 'draw' ? 500 : next.floor.length ? 1300 : 2300),
   act: (s, seat, type, p) => (type === 'DRAW' ? draw(s, seat) : type === 'TAKE' ? take(s, seat) : type === 'LAY' ? lay(s, seat, p?.c, p?.k) : type === 'ADD' ? add(s, seat, p?.i, p?.c, p?.k) : type === 'MOVE' ? shift(s, seat, p) : type === 'TOSS' ? toss(s, seat, p) : s),
   winners: (s) => (s.winner === null ? null : [s.winner, s.winner + 2]),
   partners: () => true,
@@ -120,7 +120,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
     if (s.phase === 'play' && s.got.length) soundFx.playCardFlip();
   }, [s.stock.length, s.phase]);
   useEffect(() => {
-    if (dealt && !s.stock.length && s.phase !== 'sum') tell('خلصت الكومة! كمّلوا من الأرض، لتمرق لفة ما حدا ينزّل فيها', 'The stock is gone! Go on with the floor, until a whole round brings nothing');
+    if (dealt && !s.stock.length && s.phase !== 'sum') tell('هي آخر ورقة بالسحب! بيخلص هالدور وبينعدّ الورق', 'That was the last card of the stock! After this turn the cards are counted');
   }, [dealt && !s.stock.length]);
 
   /** Sends it, or says why it cannot be. The rules are the same on every device. */
@@ -240,7 +240,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         {/* Every button keeps its place and goes dark while it cannot be used: a hand learns where it is. The lamp stands between adding and throwing. */}
         <div data-bar className="absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid grid-cols-[.6fr_repeat(4,1fr)_.6fr_1fr] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
           <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn}`}>{byRank ? '7 7' : <SortAsc className="w-4 h-4" />}</button>
-          <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${lit(drawing)} ${btn}`}>{s.stock.length ? (ar ? 'اسحب' : 'Draw') : ar ? 'مرّر' : 'Pass'}</button>
+          <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${lit(drawing)} ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>
           <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={() => ask('TAKE')} className={`${lit(drawing && s.floor.length)} ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
           <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`${lit(can.length)} ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>
           <button type="button" data-add disabled={!fit.length} onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`${lit(fit.length)} ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>
@@ -253,6 +253,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           <div key={s.hands[0].join()} data-tin className="tin">
             <i>NIVEA</i>
             <b dir="auto">{s.dealer === mine ? (ar ? 'طرّي إيدك! 🤲' : 'Soften your hands! 🤲') : ar ? `طرّي إيدك يا ${nameOf(f, s.dealer, ar)}! 🤲` : `Soften your hands, ${nameOf(f, s.dealer, ar)}! 🤲`}</b>
+            {s.pet && <b dir="auto" data-pet>{s.lead === mine ? (ar ? 'العب يا مدلل! 👑' : 'Play, you spoiled one! 👑') : ar ? `العب يا مدلل يا ${nameOf(f, s.lead, ar)}! 👑` : `Play, ${nameOf(f, s.lead, ar)}, you spoiled one! 👑`}</b>}
           </div>
         )}
         {note && s.phase !== 'sum' && <div data-note className="absolute left-1/2 top-[38%] -translate-x-1/2 z-[1150] w-max max-w-[92%] rounded-2xl px-4 py-2 text-center text-sm sm:text-base font-extrabold text-white pointer-events-none shadow-2xl" style={{ background: '#10141fee', border: '1.5px solid #ffd76a', animation: 'victory-pop 260ms both' }}>{note}</div>}
@@ -272,7 +273,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         {s.phase === 'sum' && s.winner === null && (
           <Board f={f} ar={ar} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
             <>
-              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح بأول دور، بينخلط الورق من جديد 🔀' : 'Nobody opened in the first deal: the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
+              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح المرك: ما بينحسب شي، وبينخلط الورق من جديد 🔀' : 'Nobody opened: nothing is counted and the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
               {!s.slam && !redeal(s) && names.map((n, k) => (
                 <div key={n} className="grid grid-cols-3 text-xs font-num" dir={ar ? 'rtl' : 'ltr'}><span className="text-start opacity-75">{n}</span>{[us, 1 - us].map((t, i) => <span key={t} dir="ltr" style={{ color: TEAM[i] }}>{s.parts[t][k]}</span>)}</div>
               ))}

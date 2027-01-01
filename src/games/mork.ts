@@ -28,8 +28,8 @@ export interface Mork extends Play {
   slam: boolean;
   /** The team that made a slam in the deal before this one: a second in a row wins the game */
   last?: number;
-  /** Without a stock: turns in a row in which nothing was laid */
-  idle?: number;
+  /** The first player is on the team that won the deal before this one */
+  pet?: boolean;
   /** Turns finished in this deal */
   turns?: number;
   /** What the whole table saw: the cards each player took from the floor, and threw on it */
@@ -176,16 +176,15 @@ export function mayOpen(s: Mork, team: number): boolean {
 export const mayLay = (s: Mork, seat: number) => s.phase !== 'sum' && (s.turn === seat || (s.turn !== (seat + 2) % 4 && (s.turns ?? 4) > (seat + 6 - s.lead) % 4));
 const held = (s: Mork, seat: number, cards: unknown): cards is number[] => Array.isArray(cards) && cards.length > 0 && new Set(cards).size === cards.length && cards.every((c) => s.hands[seat].includes(c));
 
-/** Without a stock play goes on with the floor, until everybody had a turn and nothing was laid */
+/** Whoever draws the last card of the stock plays this turn to its end, and then it is counted */
 const turnOver = (s: Mork, got: number[] = []): Mork => {
-  const idle = s.stock.length ? undefined : (s.idle ?? -1) + 1;
-  return idle === 4 ? count(s, -1) : { ...s, phase: 'draw', turn: (s.turn + 1) % 4, ban: -1, got, idle, turns: (s.turns ?? 4) + 1 };
+  return !s.stock.length ? count(s, -1) : { ...s, phase: 'draw', turn: (s.turn + 1) % 4, ban: -1, got, turns: (s.turns ?? 4) + 1 };
 };
 const noted = (list: number[][] | undefined, seat: number, cards: number[]) => [0, 1, 2, 3].map((i) => (i === seat ? [...(list?.[i] ?? []), ...cards] : list?.[i] ?? []));
-/** Without a stock this passes the turn on */
 export function draw(s: Mork, seat: number): Mork {
   if (s.phase !== 'draw' || s.turn !== seat) return s;
-  if (!s.stock.length) return turnOver(s);
+  // Only a game saved under the older rules comes here without a stock
+  if (!s.stock.length) return count(s, -1);
   const c = s.stock[0];
   return { ...s, phase: 'play', stock: s.stock.slice(1), hands: s.hands.map((h, i) => (i === seat ? [...h, c] : h)), got: [c], ban: -1 };
 }
@@ -199,12 +198,12 @@ function emptied(s: Mork, seat: number): Mork | null {
   if (!mayOpen(s, t)) return null;
   if (s.open[t]) return count(s, t);
   const pack = s.packs[0];
-  return { ...s, packs: s.packs.slice(1), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), idle: -1, ...(s.turn === seat && { got: pack, ban: -1 }) };
+  return { ...s, packs: s.packs.slice(1), open: s.open.map((o, i) => (i === t ? 1 : o)), hands: s.hands.map((h, i) => (i === seat ? pack : h)), ...(s.turn === seat && { got: pack, ban: -1 }) };
 }
 /** Puts the cards of a meld down. At the end of a turn one card must go to the floor, so there has to be one that may, unless one is still to be drawn. */
 function place(s: Mork, seat: number, cards: number[], melds: Meld[]): Mork {
   const t = seat % 2, hand = s.hands[seat].filter((c) => !cards.includes(c));
-  const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)), idle: -1 };
+  const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)) };
   if (!hand.length) return emptied(next, seat) || s;
   return s.phase === 'play' && s.turn === seat && hand.length === 1 && (hand[0] === s.ban || !mayOpen(next, t)) ? s : next;
 }
@@ -234,8 +233,8 @@ export function toss(s: Mork, seat: number, c: number): Mork {
   if (next.phase === 'sum') return next;
   return turnOver(next, next.hands[seat] === s.packs[0] ? next.got : []);
 }
-/** Nobody opened in the first deal: it does not count and the cards are dealt again */
-export const redeal = (s: Mork) => s.round === 1 && !s.open[0] && !s.open[1];
+/** Nobody opened: the deal does not count and the cards are dealt again */
+export const redeal = (s: Mork) => !s.open[0] && !s.open[1];
 /** The deal is over: `out` is the team that emptied its last hand, or -1 when nobody can go on. */
 export function count(s: Mork, out: number): Mork {
   const rule = s.rules.slam ?? MORK_BASE.slam, slam = rule > 0 && out >= 0 && !s.open[1 - out];
@@ -244,7 +243,14 @@ export function count(s: Mork, out: number): Mork {
   const winner = slam && rule === 2 && s.last === out ? (out as 0 | 1) : Math.max(...scores) < GOAL || scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
   return { ...s, phase: 'sum', turn: -1, parts, slam, gain, scores, winner, got: [], ban: -1 };
 }
-export const nextMork = (s: Mork) => (s.phase === 'sum' && s.winner === null ? { ...newMork(s.rules, s.scores, (s.dealer + Number(!redeal(s))) % 4, s.round + Number(!redeal(s))), last: s.slam ? Number(!s.gain[0]) : undefined } : s);
+/** The losers deal and spoil the winners: one of them gets the card more and begins. It is whoever went out, or else the turn goes around. */
+export function nextMork(s: Mork): Mork {
+  if (s.phase !== 'sum' || s.winner !== null) return s;
+  if (redeal(s)) return { ...newMork(s.rules, s.scores, s.dealer, s.round), last: s.last, pet: s.pet };
+  const won = s.gain[0] === s.gain[1] ? -1 : Number(s.gain[1] > s.gain[0]), out = s.hands.findIndex((h, i) => !h.length && i % 2 === won);
+  const dealer = out >= 0 ? (out + 3) % 4 : (s.dealer + (won === (s.dealer + 1) % 2 ? 2 : 1)) % 4;
+  return { ...newMork(s.rules, s.scores, dealer, s.round + 1), last: s.slam ? won : undefined, pet: won >= 0 };
+}
 
 /** The cards of a hand that go on with a meld of the team, also those that fit once another one lies there. A stand-in fits nearly everywhere, so it does not count. */
 export const joins = (s: Mork, seat: number) => s.hands[seat].filter((c, _, hand) => s.melds[seat % 2].some((m) => {
@@ -322,8 +328,8 @@ export const closes = (m: Meld, to: Meld) => m.suit >= 0 && standIns(to) > 0 && 
 /** Can this clean run still become a clean mork? Not when both cards of a place it needs lie on the table already, or time is short. */
 export function hopeful(s: Mork, m: Meld): boolean {
   const n = m.cards.length;
-  // Five or six clean cards are worth waiting for to the last card of the stock
-  if (m.suit < 0 || standIns(m) || (n > 4 ? !s.stock.length : (7 - n) * 5 > s.stock.length)) return false;
+  // Five or six clean cards are worth waiting for as long as the partner has another turn
+  if (m.suit < 0 || standIns(m) || (n > 4 ? s.stock.length < 2 : (7 - n) * 5 > s.stock.length)) return false;
   const lost = (p: number) => (p < m.at || p >= m.at + n) && gone(s, m, p);
   for (let at = Math.max(0, m.at + n - 7); at <= Math.min(7, m.at); at++) if (![0, 1, 2, 3, 4, 5, 6].some((k) => lost(at + k))) return true;
   return n > 6;
@@ -376,8 +382,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
     // Who knows the game hardly draws: the floor is known, and what stays there is for the next one. Who does not know it draws and draws.
     const more = level > 1 && !late && !ending ? s.floor.filter((c) => !used.has(c)).reduce((n, c) => n + Math.min(1, ties(c, all, melds, dump) / 8 + head(c, melds) / 16 + head(c, s.melds[1 - t]) / 16 + near(c, known(s, (seat + 1) % 4)) / 4), 0) * 1.5 : 0;
     if (good + more - bad * slow > (level ? 0.4 : 1.4)) return take(s, seat);
-    // Without a stock, first lay what can be laid and then pass
-    if (s.stock.length) return draw(s, seat);
+    return draw(s, seat);
   }
   if (s.phase === 'sum') return s;
   const out = hand.length < 9 && finish(s, seat);
@@ -404,7 +409,6 @@ export function think(s: Mork, seat: number, level: number): Mork {
   // Nobody who knows the game shows what is held in the first two rounds: the others throw what they think is of no use
   const best = moves.sort((a, b) => b[0] - a[0])[0], hide = level > 1 && (s.turns ?? 99) < 8;
   if (best && !hide) return best[1];
-  if (s.phase === 'draw') return draw(s, seat);
   const cost = (c: number) => {
     const theirs = level > 0 && fits(s, 1 - t, c) ? 3 + Math.min(8, s.floor.length) : 0;
     // The middle of a suit is what every run goes through, and the head of a mork is never thrown
