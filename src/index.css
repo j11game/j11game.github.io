@@ -443,6 +443,10 @@ body[data-deck='big'] .pp-fan .pc-n { transform: translateX(-10px); }
 .tin b { padding: 0.45rem 1.3rem; border-radius: 1.1rem; font-size: 1.3rem; color: #0b2f80; background: #fff; box-shadow: 0 8px 22px #0008; animation: pack-say 2.5s both; }
 .shout { position: absolute; inset-inline: 0; z-index: 1120; margin-inline: auto; width: fit-content; max-width: 94%; padding: 0.45rem 1.3rem; border-radius: 1.1rem; font-size: 1.3rem; text-align: center; color: #3a2500; background: #ffd76a; box-shadow: 0 8px 22px #0008; pointer-events: none; animation: victory-pop 0.35s both; }
 
+.shout small { display: block; font-size: 0.95rem; line-height: 1.5; }
+/* First the card turns over, then the words */
+.shout[data-pet] { animation-delay: 0.6s; }
+
 /* The deal is won: the winners stir the cards with both hands */
 .mess { position: absolute; inset: 0; z-index: 1110; overflow: hidden; }
 .mess i { position: absolute; left: 50%; top: 42%; width: 1em; margin: -0.5em; font: normal calc(var(--u) * 1.5)/1 sans-serif; filter: drop-shadow(0 10px 8px #0009); animation: mess-stir 0.95s linear infinite; }
