@@ -207,9 +207,13 @@ export function draw(s: Mork, seat: number): Mork {
   const c = s.stock[0];
   return { ...s, phase: 'play', stock: s.stock.slice(1), hands: s.hands.map((h, i) => (i === seat ? [...h, c] : h)), got: [c], ban: -1, hold: s.hands[seat].length + 1 };
 }
+/** The one card just taken from the floor does not go back in this turn, and neither does its twin of the other pack */
+export const back = (s: Mork, c: number) => c === s.ban || (s.ban >= 0 && c < JOKER && s.ban < JOKER && c % 52 === s.ban % 52);
+/** Unchanged when nothing would be left to throw: its twin is the whole hand */
 export function take(s: Mork, seat: number): Mork {
   if (s.phase !== 'draw' || s.turn !== seat || !s.floor.length) return s;
-  return { ...s, phase: 'play', floor: [], hands: s.hands.map((h, i) => (i === seat ? [...h, ...s.floor] : h)), hold: s.hands[seat].length + s.floor.length, got: s.floor, ban: s.floor.length === 1 ? s.floor[0] : -1, took: noted(s.took, seat, s.floor) };
+  const next: Mork = { ...s, phase: 'play', floor: [], hands: s.hands.map((h, i) => (i === seat ? [...h, ...s.floor] : h)), hold: s.hands[seat].length + s.floor.length, got: s.floor, ban: s.floor.length === 1 ? s.floor[0] : -1, took: noted(s.took, seat, s.floor) };
+  return s.hands[seat].every((c) => back(next, c)) ? s : next;
 }
 /** An empty hand: the pack, or the end of this deal. Unchanged when the team may not do that yet. */
 function emptied(s: Mork, seat: number): Mork | null {
@@ -224,7 +228,7 @@ function place(s: Mork, seat: number, cards: number[], melds: Meld[]): Mork {
   const t = seat % 2, hand = s.hands[seat].filter((c) => !cards.includes(c));
   const next = { ...s, hands: s.hands.map((h, i) => (i === seat ? hand : h)), melds: s.melds.map((m, i) => (i === t ? melds : m)), shut: s.shut?.map((p, i) => (i === t && cards.some((c) => p.includes(c)) ? [] : p)) };
   if (!hand.length) return emptied(next, seat) || s;
-  return s.phase === 'play' && s.turn === seat && hand.length === 1 && (hand[0] === s.ban || barred(next, seat)) ? s : next;
+  return s.phase === 'play' && s.turn === seat && (hand.every((c) => back(s, c)) || (hand.length === 1 && barred(next, seat))) ? s : next;
 }
 export function lay(s: Mork, seat: number, cards: unknown, pick = 0): Mork {
   if (!mayLay(s, seat) || !held(s, seat, cards)) return s;
@@ -243,9 +247,9 @@ export function shift(s: Mork, seat: number, i: number): Mork {
   return to ? { ...s, melds: s.melds.map((m, k) => (k === t ? m.map((x, n) => (n === i ? to : x)) : m)) } : s;
 }
 /** A joker or a two is not thrown while there is another card to throw */
-export const kept = (s: Mork, seat: number, c: number) => wild(c) && s.hands[seat].some((o) => !wild(o) && o !== s.ban);
+export const kept = (s: Mork, seat: number, c: number) => wild(c) && s.hands[seat].some((o) => !wild(o) && !back(s, o));
 export function toss(s: Mork, seat: number, c: number): Mork {
-  if (s.phase !== 'play' || s.turn !== seat || !s.hands[seat].includes(c) || c === s.ban || kept(s, seat, c)) return s;
+  if (s.phase !== 'play' || s.turn !== seat || !s.hands[seat].includes(c) || back(s, c) || kept(s, seat, c)) return s;
   let next: Mork | null = { ...s, hands: s.hands.map((h, i) => (i === seat ? h.filter((x) => x !== c) : h)), floor: [...s.floor, c], threw: noted(s.threw, seat, [c]), same: [0, 1, 2, 3].map((i) => (i !== seat ? s.same?.[i] ?? 0 : s.got.length === 1 && s.got[0] === c ? (s.same?.[i] ?? 0) + 1 : 0)) };
   if (!next.hands[seat].length) next = emptied(next, seat);
   if (!next) return s;
@@ -425,6 +429,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
   const t = seat % 2, hand = s.hands[seat], melds = s.melds[t], late = s.stock.length < 9, aid = limps(s, (seat + 2) % 4), choke = level > 0 && !late && limps(s, (seat + 1) % 4), dump = late || aid || (mayOpen(s, t) && hand.length < 9);
   const runs = (cards: number[]) => finds(cards).filter((x) => dump || edge(x[0]) || spot(x[0]) !== spot(x[1]));
   if (s.phase === 'draw') {
+    if (take(s, seat) === s) return draw(s, seat);
     // The partner is stuck: is the missing mork on the floor?
     if (aid && s.floor.length && !rescue({ ...s, phase: 'play' }, seat) && rescue(take(s, seat), seat)) return take(s, seat);
     // The next one is stuck: nothing is left lying there, so that only the stock remains
@@ -484,7 +489,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
     const safe = level && !wild(c) && !theirs && s.melds[1 - t].some((m) => m.suit >= 0 && m.cards.some((o) => o % 52 === c % 52 && o < JOKER)) ? -5 : 0;
     return gift + safe + keep + mind + (wild(c) ? 90 : 0) + ties(c, hand, melds, dump) + (fits(s, t, c) ? 9 : 0) + theirs - (late ? half(c) * 3 : half(c)) + Math.random() * [4, 2, 0][level];
   };
-  const away = hand.filter((c) => c !== s.ban).map((c) => [cost(c), c]).sort((a, b) => a[0] - b[0]);
+  const away = hand.filter((c) => !back(s, c)).map((c) => [cost(c), c]).sort((a, b) => a[0] - b[0]);
   for (const [, c] of away) {
     const next = toss(s, seat, c);
     if (next !== s) return next;
