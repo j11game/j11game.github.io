@@ -116,3 +116,6 @@ export function requestExitToLobby(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('pocketplay:exit-to-lobby'));
 }
+
+/** Built as the game of Mork alone, an app of its own (vite.config.ts) */
+export const SOLO = !!import.meta.env.VITE_SOLO;

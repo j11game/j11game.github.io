@@ -4,8 +4,9 @@
  * stored for offline play, and it can carry an invitation, so whoever opens it lands in the room.
  */
 import { APP_VERSION } from './autoUpdate';
+import { SOLO } from './storage';
 
-export const FLIGHT_FILE_NAME = 'PocketPlay.html';
+export const FLIGHT_FILE_NAME = SOLO ? 'Mork.html' : 'PocketPlay.html';
 
 interface Pack {
   js: Record<string, string>;
