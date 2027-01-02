@@ -1,0 +1,12 @@
+# Deployed by Cloudflare itself after every push to main (Workers Builds, root directory cloudflare-worker/lobby)
+name = "pocketplay-lobby"
+main = "lobby.ts"
+compatibility_date = "2026-12-01"
+
+[[durable_objects.bindings]]
+name = "LOBBY"
+class_name = "Lobby"
+
+[exports.Lobby]
+type = "durable-object"
+storage = "sqlite"
