@@ -414,6 +414,11 @@ export default function App() {
         onBackToLobby={SOLO ? undefined : handleBackToLobby}
       />}
 
+      {link.lost && (
+        <div data-lost role="status" className="fixed top-2 left-1/2 -translate-x-1/2 z-[60] w-max max-w-[94%] rounded-2xl px-4 py-2 text-center text-sm font-extrabold text-white shadow-2xl pointer-events-none animate-pulse" style={{ background: '#7c2d12f2', border: '1.5px solid #fdba74' }}>
+          {link.lost === 'me' ? (ar ? 'النت ضعيف عندك، عم نرجع نوصّلك… 📶' : 'Your internet is weak, linking again… 📶') : ar ? 'صاحبك انقطع، عم نستناه يرجع… ⏳' : 'Your friend dropped out, waiting for them… ⏳'}
+        </div>
+      )}
       {saveToast && (
         <div
           className="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 px-3.5 py-2 rounded-xl border text-xs font-semibold shadow-xl"
