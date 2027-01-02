@@ -449,6 +449,27 @@ assert.equal(calmly(pick, 0, 0).floor.length, 0, 'it picks up what the team need
 assert.equal(calmly({ ...pick, open: [0, 1] }, 0, 0).floor.length, 0, 'a 20 also when the others are about to end');
 assert.equal(calmly({ ...pick, open: [0, 1], floor: c('H4 D8 CQ') }, 0, 0).floor.length, 3, 'but nothing less');
 
+// The own two stands in for the nine, its sister waits in the hand: at home it would lock the other one up for good
+{
+  const line = [92, 93, 42, 43, 96, 97, 91, 99, 48], hand = [39, 105, 58, 0, 68, 65, 37, 66, 11, 8, 23, 70], base = newMork({ ...M.MORK_BASE });
+  const at = { ...base, phase: 'play', turn: 2, turns: 50, hold: 12, hands: [[86, 36, 24, 87], [13, 56], hand, [38, 51]], stock: [79, 94, 9, 74, 41, 73, 57, 101, 85, 100], floor: [1], open: [1, 1], melds: [[{ suit: 3, at: 2, cards: line }], []] };
+  const play = (x) => { for (let k = 0; k < 20 && x.turn === 2 && x.phase === 'play'; k++) x = think(x, 2, 2); return x; };
+  assert(play(at).hands[2].includes(39), 'the second two waits');
+  const [clean] = adds({ suit: 3, at: 2, cards: line }, [46]);
+  assert.deepEqual([clean.at, worth(clean)], [1, 20], 'the nine sends the first two home');
+  assert(!play({ ...at, melds: [at.melds[0], [{ suit: 3, at: 7, cards: [45, 46, 47] }, { suit: -1, at: 8, cards: [7, 20, 98] }]] }).hands[2].includes(39), 'no nine can come any more: it is laid');
+}
+
+// Seen from another chair it is the same game, and everybody would do the same
+for (let g = newMork({ ...M.MORK_BASE }), k = 0; k < 120 && g.winner === null; k++) {
+  if (g.phase === 'sum') { g = nextMork(g); continue; }
+  const by = 1 + (k % 3), seat = g.turn, next = think(g, seat, 2);
+  const plain = (x) => JSON.parse(JSON.stringify(x));
+  assert.deepEqual(plain(M.spin(M.spin(g, by), 4 - by)), plain(g));
+  assert.deepEqual(plain(M.spin(think(M.spin(g, by), (seat - by + 4) % 4, 2), 4 - by)), plain(next), `from chair ${by}`);
+  g = next;
+}
+
 // Whole games of the computer: nothing gets lost, nobody gets stuck
 const N = Number(process.argv[2] || 60), sum = { deals: 0, turns: 0, out: 0, slam: 0, open: 0, gain: 0, take: 0, morks: 0 }, wins = [0, 0], times = [];
 const levels = (process.argv[3] || '1,0').split(',').map(Number);
