@@ -432,6 +432,9 @@ body[data-deck='big'] .pp-fan .pc-n { transform: translate(-21px, -8px) scale(0.
 .pack-gone small { display: block; font-size: 0.85rem; color: var(--c); }
 .limp { position: absolute; z-index: 690; margin-inline: auto; width: fit-content; padding: 0.05rem 0.5rem; border-radius: 0.7rem; font-size: 0.72rem; color: #fff; background: #0c1222ee; border: 1.5px solid; pointer-events: none; transform-origin: 50% 100%; animation: limp 1.1s ease-in-out 4; }
 @keyframes limp { 30% { rotate: -9deg; translate: -3px 0; } 60% { rotate: 5deg; translate: 2px 0; } }
+/* A soft light, a few times only */
+.hint { animation: hint 1.5s ease-in-out 1s 5; }
+@keyframes hint { 50% { box-shadow: 0 0 0 2px var(--arcade-primary), 0 0 14px var(--arcade-primary); } }
 /* Who drew a card from the stock */
 .drew { position: absolute; z-index: 695; margin-inline: auto; width: fit-content; padding: 0.1rem 0.6rem; border-radius: 0.7rem; font-size: 0.85rem; color: #fff; background: #0c1222f2; border: 2px solid; pointer-events: none; animation: victory-pop 260ms both; }
 @keyframes pack-say { 0%, 14% { opacity: 0; scale: 0.5; } 24%, 84% { opacity: 1; scale: 1; } 100% { opacity: 0; } }
