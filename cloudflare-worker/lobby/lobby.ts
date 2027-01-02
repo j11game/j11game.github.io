@@ -70,7 +70,8 @@ export class Lobby {
         if (x.id !== w.id && welcome(x, w)) near.push({ id: x.id, name: x.name, me: x.me, open: x.open });
         if (near.length === SHOWN) break;
       }
-      this.send(ws, { code: w.code, near, away: w.with?.filter((x) => !here.has(x)) });
+      // `lost`: its line broke, which is not the same as closing the table
+      this.send(ws, { code: w.code, near, lost: self ? undefined : id, away: w.with?.filter((x) => !here.has(x)) });
     }
   }
 
