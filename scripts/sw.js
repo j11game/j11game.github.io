@@ -17,6 +17,8 @@ self.addEventListener('install', (e) => e.waitUntil((async () => {
       let r = f.startsWith('assets/') ? await caches.match(url) : null;
       if (!r) r = await fetch(url, { cache: 'reload' });
       if (!r.ok) throw Error(f);
+      // While a version is being published the site may still hand out the page of another one: then later again.
+      if (!f && (await r.clone().text()).match(/assets\/[\w.-]+/g)?.some((a) => !F.includes(a))) throw Error('page of another version');
       await c.put(url, r);
     }
   };
