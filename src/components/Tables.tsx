@@ -10,7 +10,7 @@ import { ask, know, mates, openTable, sendAway, stopAsking, watchTables, whoIs, 
 const GATE = 'pp_gate', TOLD = 'pp_gate_told';
 /** The open tables were offered once since the page was opened */
 let offered = false;
-type Sheet = 'new' | 'rules' | 'look' | 'tables' | number | null;
+type Sheet = 'new' | 'rules' | 'tables' | number | null;
 interface At { game?: string; sheet: Sheet; setSheet: (s: Sheet) => void; linked: boolean; abroad: boolean; host: boolean; seat: number; here: number[]; names: string[]; /** The free chairs: p a partner, o an opponent */ free: string }
 
 export function useDoor({ game, sheet, setSheet, linked, abroad, host, seat, here, names, free }: At) {

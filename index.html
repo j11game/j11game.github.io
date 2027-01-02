@@ -19,6 +19,26 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <script>
+      // When nothing could be drawn: throw the stored copy of this version away, once, and load what is on the site now. Saved games stay.
+      (() => {
+        let on;
+        const cure = async () => {
+          if (document.getElementById('root')?.childElementCount) return void (on = 0);
+          try {
+            const { v } = await (await fetch('./v.json', { cache: 'no-store' })).json();
+            if (sessionStorage.pp_cure !== v) {
+              sessionStorage.pp_cure = v;
+              for (const k of await caches.keys()) await caches.delete(k);
+              for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+              return location.reload();
+            }
+          } catch {}
+          setTimeout(cure, 60000);
+        };
+        for (const e of ['error', 'unhandledrejection']) addEventListener(e, () => (on ||= setTimeout(cure, 1500)), true);
+      })();
+    </script>
   </head>
   <body class="theme-botanical antialiased select-none overflow-x-hidden">
     <div id="root"></div>

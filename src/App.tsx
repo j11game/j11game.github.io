@@ -17,7 +17,8 @@ import { useLink } from './hooks/useLink';
 import { buildFlightFile, flightInvite } from './utils/flightFile';
 import { translations } from './utils/i18n';
 import { clearGameState, loadGameState, SOLO } from './utils/storage';
-import { startUpdates, onUpdateReady, checkForUpdate, applyUpdate, isReplaced, isUntouched } from './utils/autoUpdate';
+import { onUpdateReady, applyUpdate, isReplaced, isUntouched } from './utils/autoUpdate';
+import { Safe } from './components/Safe';
 import { initGlobalRankSync } from './utils/globalRank';
 
 if (import.meta.env.VITE_TEST) Object.assign(window, { __bt: btManager, __file: buildFlightFile });
@@ -184,27 +185,15 @@ export default function App() {
   activeGameRef.current = activeGame;
 
   useEffect(() => {
-    const check = () => {
-      if (document.visibilityState === 'visible') void checkForUpdate();
-    };
     const off = onUpdateReady(() => setUpdateReady(true));
     // The first visit to the game alone: say when the net is no longer needed
     if (SOLO && !window.__pp && navigator.serviceWorker && !navigator.serviceWorker.controller)
       void navigator.serviceWorker.ready.then(() => showToast(ar ? 'تخزّنت اللعبة، صارت تشتغل بلا نت ✓' : 'Stored: it now works offline ✓'));
-    void startUpdates().then(check);
-    const every = window.setInterval(check, 600_000);
     if (sessionStorage.getItem('pp_updated')) {
       sessionStorage.removeItem('pp_updated');
       showToast(ar ? 'تحدّث الموقع لآخر نسخة ✓' : 'Updated to the latest version ✓');
     }
-    window.addEventListener('online', check);
-    document.addEventListener('visibilitychange', check);
-    return () => {
-      off();
-      window.clearInterval(every);
-      window.removeEventListener('online', check);
-      document.removeEventListener('visibilitychange', check);
-    };
+    return off;
   }, []);
 
   // A link made from inside a game opens that game on the other phone too, and no old half-played board is mixed in.
@@ -335,9 +324,17 @@ export default function App() {
   const link = useLink();
   // A stored new version opens by itself: at once on a page nobody has touched, else on the way back to the lobby.
   const free = !showP2PModal && !link.connected && (isUntouched() || (activeGame === null && !showOfflineModal && !showLeaderboardModal && !previewGameId));
+  // Or while nobody looks: the games for four keep every move, so they are back as they were.
+  const saved = !showP2PModal && !link.connected && (activeGame === null || FOR_FOUR.has(activeGame));
   useEffect(() => {
-    if (updateReady && free && !document.querySelector('input:focus')) applyUpdate();
-  }, [updateReady, free]);
+    if (!updateReady) return;
+    const open = () => {
+      if (!document.querySelector('input:focus') && (free || (saved && document.hidden))) applyUpdate();
+    };
+    open();
+    document.addEventListener('visibilitychange', open);
+    return () => document.removeEventListener('visibilitychange', open);
+  }, [updateReady, free, saved]);
   /** The cake shop can be shared by two linked devices, or each has an own one and the richer wins */
   const [versus, setVersus] = useState(false);
   useEffect(() => {
@@ -353,6 +350,7 @@ export default function App() {
   const stage = () => (
     <div className={`flex-1 flex flex-col justify-center items-center ${full ? '' : `arcade-mother-board ${theater && fills ? '' : 'rounded-3xl'}`} ${theater ? `min-h-0 overflow-hidden ${fills ? '' : 'p-3'}` : fills ? 'p-1' : 'p-2.5 sm:p-5 overflow-x-auto'}`}>
       <Fit on={theater && !fills}>
+      <Safe key={activeGame} game={activeGame}>
       <Suspense
         fallback={
           <div data-wait className="py-20 text-xs text-center arcade-muted font-semibold">
@@ -387,6 +385,7 @@ export default function App() {
                     {activeGame === 'tripeaks' && <TriPeaksGame lang={lang} />}
         {activeGame === 'battleship' && <BattleshipGame lang={lang} onOpenP2P={() => setShowP2PModal(true)} />}
       </Suspense>
+      </Safe>
       </Fit>
     </div>
   );

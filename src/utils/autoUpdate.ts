@@ -25,10 +25,13 @@ let touched = false;
 export const isUntouched = () => !touched;
 for (const e of ['pointerdown', 'keydown']) addEventListener(e, () => (touched = true), { once: true, capture: true });
 let replaced = false;
-if (canUse && navigator.serviceWorker.controller) {
+if (canUse) {
+  // On the very first visit the worker takes over in the middle of it, which replaces nothing
+  let had = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (applying) location.reload();
-    else replaced = true;
+    else if (had) replaced = true;
+    had = true;
   });
 }
 
@@ -101,6 +104,29 @@ export async function checkForUpdate(force = false): Promise<'current' | 'loadin
   } catch {
     return 'offline';
   }
+}
+
+/**
+ * Looks for a new version as long as the page is open. Started before the app is drawn: whatever breaks in there,
+ * the version without the fault still gets in.
+ */
+export function keepFresh(): void {
+  const check = () => {
+    if (document.visibilityState === 'visible') void checkForUpdate();
+  };
+  void startUpdates().then(check);
+  window.setInterval(check, 600_000);
+  window.addEventListener('online', check);
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('pocketplay:old', hurry);
+}
+
+/** This version cannot go on (it broke, or the other device is ahead of it, see TALK): the next one opens as soon as it is here. */
+export function hurry(): void {
+  const first = !asked;
+  asked = true;
+  announce();
+  void checkForUpdate(first);
 }
 
 /** Switches to the version that is already stored. Saves are untouched. */

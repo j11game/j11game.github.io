@@ -1,4 +1,4 @@
-import { btManager, MOST, myName, type Link } from './bluetooth';
+import { btManager, MOST, myName, TALK, type Link } from './bluetooth';
 
 /**
  * With internet nobody scans anything: devices behind one router see each other's names through the server and are linked with
@@ -236,9 +236,9 @@ function detour(id: string, p: Peer) {
 /** Who has guests already stays the host, otherwise the one everybody taps on. */
 const hosting = () => btManager.status.connected && btManager.status.role === 'host';
 
-/** Somebody takes a chair at the open table: nobody has to say yes */
+/** Somebody takes a chair at the open table: nobody has to say yes. Two may ask for the partner's chair before the list has changed */
 function enter(who: Near, sit: Sit | undefined) {
-  const free = table.split(':')[1], ok = !state.wait && sit && free.includes(sit) && (only ? marked(1).includes(who.me!) : !marked(-1).includes(who.me!));
+  const free = table.split(':')[1], gone = sit === 'p' && [...peers.values()].some((p) => p.sit?.includes(2)), ok = !state.wait && sit && free.includes(sit) && !gone && (only ? marked(1).includes(who.me!) : !marked(-1).includes(who.me!));
   if (!ok) return void post(who.id, { t: 'no', code: state.code }).catch(() => {});
   peers.set(who.id, { host: true, far: true, sit: sit === 'o' ? [1, 3] : [2], who: who.me, name: who.name });
   answer(who, true);
@@ -346,9 +346,11 @@ export function watchNear(fn: (s: NearState) => void, all = false): () => void {
     seen = false;
   };
 }
+/** Part of the name of an open table, so that only versions that understand each other see it: mork:po, later morkb:po, morkbc:po */
+const KIND = 'bcdefgh'.slice(0, TALK - 1) + ':';
 /** A game against the computer that others may come into: '' closes it */
 export function openTable(show: string, friends: boolean) {
-  [table, only] = [show, friends];
+  [table, only] = [show.replace(':', KIND), friends];
   if (show) void listen();
 }
 const KEEP = 15_000;
@@ -357,7 +359,7 @@ export function watchTables(game: string, fn: (list: Near[], s: NearState) => vo
   // Lines break and come back. A name keeps its row for a while, so that there is time to tap on it
   const rows = new Map<string, { d: Near; gone: number }>();
   const eye = (s: NearState) => {
-    const no = marked(-1), now = Date.now(), here = s.list.filter((d) => d.open?.startsWith(`${game}:`)).map((d) => [d.me || d.id, d] as const);
+    const no = marked(-1), now = Date.now(), here = s.list.filter((d) => d.open?.startsWith(game + KIND)).map((d) => [d.me || d.id, d] as const);
     rows.forEach((row, k) => (!broke.has(row.d.id) || now - (row.gone ||= now) > KEEP) && rows.delete(k));
     here.forEach(([k, d]) => rows.set(k, { d, gone: 0 }));
     fn([...rows].filter(([k]) => !no.includes(k)).map(([, { d }]) => d), s);

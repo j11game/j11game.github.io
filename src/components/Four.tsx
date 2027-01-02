@@ -48,11 +48,12 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   };
   const load = () => {
     const s = loadGameState<S>(g.id);
-    return s?.hands?.length === 4 && s.rules && !g.winners(s) ? s : null;
+    // Saved by an older version: rules that came later are the usual ones
+    return s?.hands?.length === 4 && s.rules && !g.winners(s) ? { ...s, rules: cleanRules(g.all, g.base, s.rules) } : null;
   };
   const fresh = () => g.fresh(mineRules());
   const [state, setState] = useState<S>(() => load() || fresh());
-  const [sheet, setSheet] = useState<'new' | 'rules' | 'look' | 'tables' | number | null>(() => (load() ? null : 'new'));
+  const [sheet, setSheet] = useState<'new' | 'rules' | 'tables' | number | null>(() => (load() ? null : 'new'));
   // Where I sat as long as we were linked through an open table: the game goes on from there when the others are gone
   const sat = useRef({ host: false, at: 0, abroad: false });
   const home = () => (g.spin && sat.current.abroad && (sat.current.host || left) ? g.spin(state, sat.current.host ? 0 : sat.current.at) : load() || fresh());
