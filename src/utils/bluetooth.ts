@@ -44,8 +44,10 @@ export interface P2PStatus {
   names: string[];
   /** Linked with somebody from the list of the whole world */
   abroad?: boolean;
+  /** The way over the server is broken for a moment, on my side or on theirs */
+  lost?: '' | 'me' | 'them';
 }
-const ALONE = { me: 0, here: [0], names: [] as string[], abroad: false };
+const ALONE = { me: 0, here: [0], names: [] as string[], abroad: false, lost: '' as const };
 
 interface CompactSDP {
   t: 'o' | 'a'; // offer | answer
@@ -143,7 +145,7 @@ class OfflineP2PManager {
       this.updateStatus({ mode: 'webrtc', connected: true, role, peerLabel: 'Wi-Fi', me: 1, here: [0, 1], names: [] });
       return this.send({ game: 'system', type: 'HELLO', payload: myName() });
     }
-    link.seat = [1, 2, 3].find((s) => !this.links.some((l) => l.seat === s));
+    link.seat ||= [1, 2, 3].find((s) => !this.links.some((l) => l.seat === s));
     if (!link.seat) return link.close();
     this.links.push(link);
     const names = [...this.status.names];
@@ -160,6 +162,10 @@ class OfflineP2PManager {
 
   public meet() {
     this.updateStatus({ abroad: true });
+  }
+
+  public miss(lost: P2PStatus['lost']) {
+    this.updateStatus({ lost });
   }
 
   /** A device is gone; the others play on. */
