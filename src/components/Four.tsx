@@ -92,7 +92,8 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   useEffect(() => {
     const t = window.setTimeout(() => {
       setSpread(deal.current);
-      if (full) for (let i = 0; i < 6; i++) window.setTimeout(() => soundFx.playCardFlip(), i * 90);
+      // Who deals in a way of its own makes the sounds for it too
+      if (full && !g.dealt) for (let i = 0; i < 6; i++) window.setTimeout(() => soundFx.playCardFlip(), i * 90);
     }, 380);
     return () => window.clearTimeout(t);
   }, [deal.current]);
