@@ -1,9 +1,10 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from 'react';
 import { btManager } from '../utils/bluetooth';
+import { resumes } from '../utils/near';
 import { useLink } from './useLink';
 
 /** Games in progress between the two phones, so leaving to the lobby and coming back loses nothing. */
-const kept: Record<string, unknown> = {};
+const TABLE = 'pp_table', kept: Record<string, unknown> = resumes ? JSON.parse(localStorage.getItem(TABLE) || '{}') : {};
 
 /**
  * One table for all linked devices. The host's phone holds the game and shows it to the other one;
@@ -34,6 +35,8 @@ export function useTable<S extends object>(
   useEffect(() => {
     if (!connected || !host || old.current === state) return;
     kept[id] = state;
+    // The host may come back after a reload, see near.ts
+    localStorage.setItem(TABLE, JSON.stringify({ [id]: state }));
     btManager.send({ game: id, type: 'STATE', payload: state });
   }, [state, connected, host]);
   useEffect(

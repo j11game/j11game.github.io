@@ -7,5 +7,5 @@ const SOLO = [0];
 export function useLink() {
   const [s, set] = useState(btManager.status);
   useEffect(() => btManager.onStatus(set), []);
-  return { connected: s.connected, me: (s.role === 'guest' ? 2 : 1) as 1 | 2, seat: s.connected ? s.me : 0, here: s.connected ? s.here : SOLO, names: s.names };
+  return { connected: s.connected, me: (s.role === 'guest' ? 2 : 1) as 1 | 2, seat: s.connected ? s.me : 0, here: s.connected ? s.here : SOLO, names: s.names, lost: s.lost };
 }
