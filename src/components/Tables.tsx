@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { soundFx } from '../utils/audio';
-import { btManager } from '../utils/bluetooth';
+import { btManager, isCalm } from '../utils/bluetooth';
 import { ask, know, mates, openTable, sendAway, stopAsking, watchTables, whoIs, type Near, type NearState, type Sit } from '../utils/near';
 
 /**
@@ -45,7 +45,7 @@ export function useDoor({ game, sheet, setSheet, linked, abroad, host, seat, her
       return;
     }
     const came = here.find((p) => p !== seat && !old?.here.includes(p)), gone = old?.here.find((p) => !here.includes(p));
-    if (came !== undefined) say((ar) => (host ? (ar ? `👤 ${name(came) || 'لاعب'} فات يلعب معكم` : `👤 ${name(came) || 'A player'} came in`) : ar ? '👤 صرت عالطاولة، يلا' : '👤 You are at the table'));
+    if (came !== undefined) say((ar) => (host ? (ar ? `👤 ${name(came) || 'لاعب'} فات يلعب معكم ⏳` : `👤 ${name(came) || 'A player'} came in ⏳`) : ar ? '👤 صرت عالطاولة. العب قبل ما يخلص الرمل ⏳' : '👤 You are at the table. Play before the sand is through ⏳'));
     else if (gone !== undefined) say((ar) => (ar ? `${name(gone) || 'لاعب'} طلع، والكمبيوتر بيكمّل عنه 🤖` : `${name(gone) || 'A player'} left, the computer goes on 🤖`), false);
   }, [linked, abroad, here.join()]);
 
@@ -74,7 +74,7 @@ const Box: React.FC<{ ar: boolean; close: () => void; children: React.ReactNode 
 
 /** Who plays right now, and who may come to my table */
 export const Tables: React.FC<{ ar: boolean; game: string; linked: boolean; door: { gate: number; setGate: (n: number) => void }; close: () => void }> = ({ ar, game, linked, door, close }) => {
-  const [{ list, s }, set] = useState<{ list: Near[]; s?: NearState }>({ list: [] }), [people, setPeople] = useState(mates);
+  const [{ list, s }, set] = useState<{ list: Near[]; s?: NearState }>({ list: [] }), [people, setPeople] = useState(mates), [calm, setCalm] = useState(isCalm);
   useEffect(() => watchTables(game, (all, now) => set({ list: all, s: now })), [people]);
   const go = (d: Near, sit: Sit) => (soundFx.playBeep(620, 0.05, 'triangle'), ask(d, sit));
   const mark = (id: string, k: number) => (know(id, '', k), setPeople(mates()));
@@ -114,6 +114,15 @@ export const Tables: React.FC<{ ar: boolean; game: string; linked: boolean; door
           ))}
         </div>
         <p className="text-[11px] font-bold arcade-muted">{ar ? 'بيشوفوا بس اسمك وعلم بلدك' : 'They only see your name and your flag'}</p>
+      </div>
+      <div className="space-y-1.5">
+        <p className="text-sm font-extrabold">{ar ? 'إذا غيرك طوّل بدوره؟' : 'When others take long?'}</p>
+        <div className="grid grid-cols-2 gap-1.5">
+          {(ar ? ['⏳ ساعة رملية', '☕ عراحته'] : ['⏳ Hourglass', '☕ No hurry']).map((t, i) => (
+            <button key={i} type="button" data-calm={i} aria-pressed={calm === Boolean(i)} onClick={() => (btManager.setCalm(Boolean(i)), setCalm(Boolean(i)))} className={`${calm === Boolean(i) ? 'arcade-btn-primary' : 'arcade-btn'} py-2 rounded-xl text-xs font-extrabold`}>{t}</button>
+          ))}
+        </div>
+        <p className="text-[11px] font-bold arcade-muted">{calm ? (ar ? 'ما عندك مشكلة يطوّلوا. وإنت بيوقف عدّادك بس إذا هنن كمان قبلوا' : 'They may take their time. Yours stops only when they agree too') : ar ? 'إذا خلص الرمل بيلعب الكمبيوتر عنه' : 'When the sand is through, the computer plays for them'}</p>
       </div>
       {people.length > 0 && (
         <div className="space-y-1 max-h-[24vh] overflow-y-auto">
