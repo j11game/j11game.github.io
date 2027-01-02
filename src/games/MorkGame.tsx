@@ -18,7 +18,7 @@ const GAME: FourGame<Mork> = {
   think,
   mate: 2,
   // The cards are dealt first. Later, people remember what was thrown: time to see it, and more before the whole floor goes away
-  pause: (s, next) => (isDealt(s) ? 1800 : s.got.length > 10 && s.got.every((c) => s.hands.some((h) => h.includes(c))) ? 2400 : s.phase !== 'draw' ? 500 : next.floor.length ? 1300 : 2300),
+  pause: (s, next) => (isDealt(s) ? 6300 : s.got.length > 10 && s.got.every((c) => s.hands.some((h) => h.includes(c))) ? 2400 : s.phase !== 'draw' ? 900 : next.floor.length ? 1300 : 2300),
   act: (s, seat, type, p) => (type === 'DRAW' ? draw(s, seat) : type === 'TAKE' ? take(s, seat) : type === 'LAY' ? lay(s, seat, p?.c, p?.k) : type === 'ADD' ? add(s, seat, p?.i, p?.c, p?.k) : type === 'MOVE' ? shift(s, seat, p) : type === 'TOSS' ? toss(s, seat, p) : s),
   winners: (s) => (s.winner === null ? null : [s.winner, s.winner + 2]),
   partners: () => true,
@@ -27,6 +27,9 @@ const GAME: FourGame<Mork> = {
 const PLACES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 const face = (c: number, faceUp: boolean): Laid['card'] =>
   c >= JOKER ? { id: `J${c}`, suit: c > JOKER ? 'S' : 'H', value: 0, faceUp } : { id: `${NAMES[suit(c)]}${(spot(c) % 13) + 1}${c > 51 ? 'b' : ''}`, suit: NAMES[suit(c)] as 'S', value: (spot(c) % 13) + 1, faceUp };
+/** Dealt as at a real table: four times three cards to each, starting beside the dealer, then twice one. `k`: the how-maniest of this player. In ms */
+const dealtAt = (turn: number, k: number) => (k < 12 ? (Math.floor(k / 3) * 4 + turn) * 150 + (k % 3) * 30 : 2400 + ((k - 12) * 4 + turn) * 110);
+const DEALT = 3900;
 const NO = new Map(Array.from({ length: 106 }, (_, c) => [face(c, true).id, c]));
 
 /**
@@ -111,9 +114,17 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const wide = useWide('(min-aspect-ratio: 1/1)'), plan = wide ? PLAN.wide : PLAN.tall;
   const [picked, setPicked] = useState<number[]>([]), [byRank, setByRank] = useState(false), [ways, setWays] = useState<{ list: Meld[]; i?: number } | null>(null);
   const [note, setNote] = useState(''), taught = useRef(false), [grab, setGrab] = useState<{ who: number; t: number; quick: boolean } | null>(null), [slap, setSlap] = useState<number[]>([]);
-  const sel = picked.filter((c) => hand.includes(c)), my = s.turn === mine && dealt, drawing = my && s.phase === 'draw', playing = my && s.phase === 'play', free = dealt && mayLay(s, mine);
+  const sel = picked.filter((c) => hand.includes(c)), [serve, setServe] = useState(0), serving = dealt && serve < 2 && isDealt(s), my = s.turn === mine && dealt && !serving, drawing = my && s.phase === 'draw', playing = my && s.phase === 'play', free = dealt && !serving && mayLay(s, mine);
   const adding = (i: number) => adds(s.melds[us][i], sel, s.rules.swap !== 0), fit = free && sel.length ? s.melds[us].flatMap((_, i) => (adding(i).length ? [i] : [])) : [], can = free ? layouts(sel) : [];
   const tell = (a: string, e: string) => setNote(ar ? a : e);
+  // The last card is opened in the middle for everybody to see, then the one who starts gets it
+  useEffect(() => {
+    if (!dealt) return setServe(0);
+    if (!isDealt(s)) return;
+    const later = [0, 1, 2, 3].flatMap((i) => [0, 3, 6, 9, 12, 13].map((k) => window.setTimeout(() => soundFx.playCardFlip(), dealtAt(i, k))));
+    later.push(window.setTimeout(() => (setServe(1), soundFx.tune([659, 988], 0.1, 'marimba', 0.2)), DEALT), window.setTimeout(() => setServe(2), DEALT + 1700));
+    return () => later.forEach((t) => window.clearTimeout(t));
+  }, [dealt]);
 
   useEffect(() => {
     if (!note) return;
@@ -138,7 +149,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   }, [slap]);
   // The deal is over. Before anybody believes the result it is counted in front of all: the morks of a team, then its hands card by card, first theirs and then ours, and at last the cards nobody drew, in their order.
   // Then comes the board, and when it was read the winners mess up all the cards and leave them to the loser
-  const won = dealt && s.phase === 'sum' && !redeal(s) ? s.winner ?? ahead(s) : -2, [mess, setMess] = useState(0), [beat, setBeat] = useState(0);
+  const won = dealt && s.phase === 'sum' && !redeal(s) ? s.winner ?? ahead(s) : -2, [mess, setMess] = useState(0), [beat, setBeat] = useState(0), [peek, setPeek] = useState(false);
   const beats = useMemo<{ t: number; i?: number; c?: number }[]>(() => (won < -1 ? [] : [
     ...[1 - us, us].flatMap((t) => [...s.melds[t].flatMap((m, i) => (worth(m, s.rules) ? [{ t, i }] : [])), ...[...s.hands[t], ...s.hands[t + 2]].map((c) => ({ t, c }))]),
     ...s.stock.map((c) => ({ t: -1, c })),
@@ -150,7 +161,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       else if (next) soundFx.playCardFlip();
       setBeat(beat + 1);
       // A look at what was just finished, longer at the cards nobody drew
-    }, !next ? 2200 : !beat ? 1100 : now!.t !== next.t ? 1300 : next.i !== undefined || now!.i !== undefined ? 800 : next.t < 0 ? Math.min(330, 7000 / s.stock.length) : 330);
+    }, !next ? 3000 : !beat ? 1600 : now!.t !== next.t ? 2300 : next.i !== undefined || now!.i !== undefined ? 1800 : next.t < 0 ? Math.min(650, 17000 / s.stock.length) : 650);
     return () => window.clearTimeout(t);
   }, [counting, beat]);
   // The last deal of a game is counted in front of everybody too, before the cheering
@@ -160,6 +171,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   useEffect(() => {
     setMess(0);
     setBeat(0);
+    setPeek(false);
   }, [won]);
   useEffect(() => {
     if (!mess) return;
@@ -250,46 +262,54 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   // The cards that fit or make a new meld shine, but never what to throw: that is for the player to decide
   const [shiny, blue] = useMemo(() => (free ? [joins(s, mine, byRank), fresh(hand, byRank)] : [[], []]), [s, free, mine, byRank]);
 
+  // The card somebody just drew travels slowly, and the name of who drew it is there to read
+  const drew = s.phase === 'play' && s.got.length === 1 && s.ban < 0 && s.hands[s.turn].includes(s.got[0]) ? s.got[0] : -1;
   const table = (w: number, h: number): Laid[] => {
     const out: Laid[] = [], put = (c: number, up: boolean, at: Omit<Laid, 'card'>) => void out.push({ card: face(c, up), ...at, ...(slap.includes(c) && { slap: c === slap.at(-1) ? 2 : 1, z: 560 + at.z }) });
     if (!dealt) return Array.from({ length: 106 }, (_, c) => ({ card: face(c, false), x: w / 2 - 0.5 + (c % 13) * 0.004, y: h * 0.36 - c * 0.004, z: c }));
-    const start = isDealt(s), { top, low, mid } = plan, middle = h - top - low, half = middle / 2 - mid, deck = 0.82, left = wide ? 2.1 : 0, floorAt = wide ? top - 0.05 : top + middle / 2 - mid + 0.07;
+    const extra = serving ? s.hands[s.turn][14] : -1, { top, low, mid } = plan, middle = h - top - low, half = middle / 2 - mid, deck = 0.82, left = wide ? 2.1 : 0, floorAt = wide ? top - 0.05 : top + middle / 2 - mid + 0.07;
     // Stock, the two packs under it, and the floor: all of it can be seen, because all of it is taken
-    s.packs.forEach((p, k) => p.forEach((c, i) => put(c, false, { x: left + 0.12 + k * 0.05, y: floorAt + 0.05 + i * 0.003, z: k * 11 + i, k: deck, tilt: k ? 5 : -5 })));
-    s.stock.forEach((c, i) => put(c, false, { x: left + 0.05, y: floorAt - i * 0.003, z: 30 + s.stock.length - i, k: deck, can: drawing, glow: drawing && !i, tag: i ? undefined : String(s.stock.length) }));
+    s.packs.forEach((p, k) => p.forEach((c, i) => put(c, false, { x: left + 0.12 + k * 0.05, y: floorAt + 0.05 + i * 0.003, z: k * 11 + i, k: deck, tilt: k ? 5 : -5, delay: serving ? DEALT - 300 : 0 })));
+    s.stock.forEach((c, i) => put(c, false, { x: left + 0.05, y: floorAt - i * 0.003, z: 30 + s.stock.length - i, k: deck, can: drawing, glow: drawing && !i, tag: i ? undefined : String(s.stock.length), delay: serving ? DEALT - 300 : 0 }));
+    if (extra >= 0) put(extra, serve > 0, serve ? { x: w / 2 - 0.5, y: h * 0.36, z: 580, k: 1.25, glow: true, slow: 600 } : { x: w / 2 - 0.5 + (extra % 13) * 0.004, y: h * 0.36 - extra * 0.004, z: 0 });
     const room = w - left * 2 - 1.2 - deck, gap = Math.min(0.5, room / Math.max(1, s.floor.length - 1));
     s.floor.forEach((c, i) => put(c, true, { x: left + 1.2 + i * gap, y: floorAt, z: 60 + i, k: deck, tilt: (c % 5) - 2, can: my, glow: drawing || i === s.floor.length - 1 }));
     const side = w / 2 - 0.12;
     rows(s.melds[1 - us], 0.1, top + (wide ? mid : 0) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, { ...at, can: false, glow: false }), [], s.rules);
     rows(s.melds[us], (wide ? w / 2 + 0.12 : 0) + 0.1, top + (wide ? mid : middle / 2 + mid) + HEAD, (wide ? side : w) - 0.2, (wide ? middle - mid : half) - HEAD - 0.06, (c, at) => put(c, true, at), fit, s.rules);
-    s.hands.forEach((cards, i) => {
-      const at = placeOf(i, mine), n = cards.length;
+    s.hands.forEach((all, i) => {
+      const at = placeOf(i, mine), cards = all.filter((c) => c !== extra), n = cards.length, late = (k: number) => (serving ? dealtAt((i - s.turn + 4) % 4, k) : 0);
       // The others hold an open fan: how wide it is tells how much is left, as at a real table
       if (at) {
         const one = 0.42, step = Math.min(0.085, ((wide ? left : w / 3) - 0.2 - one) / Math.max(1, n - 1)), long = one + (n - 1) * step;
         return cards.forEach((c, k) => {
           const bend = (k - (n - 1) / 2) * Math.min(1, 14 / n);
-          put(c, false, { x: [0, w - 0.08 - long, (w - long) / 2, 0.08][at] + k * step, y: 0.3 + (bend / 7) ** 2 * 0.07, z: 2 + k, k: one, tilt: bend * 1.3, delay: start ? 60 * at + k * 40 : 0 });
+          put(c, false, { x: [0, w - 0.08 - long, (w - long) / 2, 0.08][at] + k * step, y: 0.3 + (bend / 7) ** 2 * 0.07, z: 2 + k, k: one, tilt: bend * 1.3, delay: late(k), slow: c === drew ? 850 : undefined });
         });
       }
       const lines = wide ? 1 : n > 24 ? 3 : n > 8 ? 2 : 1, per = Math.ceil(n / lines), rise = lines > 2 ? 0.42 : 0.74;
       inOrder(cards, byRank).forEach((c, k) => {
         const line = Math.floor(k / per), many = Math.min(per, n - line * per), step = Math.min(0.78, (w - 1) / Math.max(1, many - 1)), j = (k % per) - (many - 1) / 2, on = sel.includes(c);
-        put(c, true, { x: w / 2 - 0.5 + j * step, y: h - 1.36 - (lines - 1 - line) * rise - (on ? 0.14 : 0), z: 300 + k, delay: start ? k * 40 : 0, can: true, glow: on, fit: blue.includes(c) ? 2 : shiny.includes(c) ? 1 : 0, tilt: j * 0.3, tag: my && s.got.length === 1 && s.got[0] === c ? (ar ? 'جديد' : 'New') : undefined });
+        put(c, true, { x: w / 2 - 0.5 + j * step, y: h - 1.36 - (lines - 1 - line) * rise - (on ? 0.14 : 0), z: 300 + k, delay: late(k), slow: c === drew ? 650 : undefined, can: true, glow: on, fit: blue.includes(c) ? 2 : shiny.includes(c) ? 1 : 0, tilt: j * 0.3, tag: my && s.got.length === 1 && s.got[0] === c ? (ar ? 'جديد' : 'New') : undefined });
       });
     });
     if (won < -1) return out;
     const any = (n: number) => Math.abs(Math.sin(n * 127.1) * 43758.5) % 1;
     if (!mess) {
-      // What was counted lies on the floor as it fell; the cards nobody drew lie in rows, the next one first
-      const fell = new Map(beats.slice(0, beat).flatMap((b, n) => (b.c === undefined ? [] : [[b.c, n] as const]))), drawn = beats.length - s.stock.length, per = Math.floor((w - 1) / 0.46) + 1, lines = Math.ceil(s.stock.length / per), high = Math.min(0.62, (h - 2.6) / Math.max(1, lines));
-      const point = now?.i === undefined ? undefined : s.melds[now.t][now.i].cards;
-      return out.map((l) => {
-        const c = NO.get(l.card.id)!, n = fell.get(c);
-        if (n === undefined) return point?.includes(c) ? { ...l, glow: true, tag: c === point.at(-1) ? '👆' : undefined, z: 560 + l.z } : { ...l, glow: false, can: false, tag: undefined };
-        if (n < drawn) return { card: face(c, true), x: 0.1 + any(c + 1) * (w - 1.1), y: floorAt - 0.2 + any(c + 50) * 0.45, z: 600 + n, k: 0.78, tilt: (any(c + 9) - 0.5) * 110, slow: 420 };
-        const k = n - drawn;
-        return { card: face(c, true), x: (w - 1 - (Math.min(per, s.stock.length) - 1) * 0.46) / 2 + (k % per) * 0.46, y: Math.max(0.7, (h - lines * high - 0.8) / 2) + Math.floor(k / per) * high, z: 700 + k, k: 0.86, slow: 300 };
+      // A counted mork is lifted and spread. The hands lie at the bottom, each team on its own side as its melds do, and above them the cards nobody drew, the next one first
+      const fell = new Map(beats.slice(0, beat).flatMap((b, n) => (b.c === undefined ? [] : [[b.c, n] as const]))), one = wide ? 0.74 : 0.62, tall = one * 1.36, half = w / 2 - 0.1;
+      const sides = [0, 1].map((t) => [...s.hands[t], ...s.hands[t + 2]]), perHand = Math.floor((half - one) / (0.3 * one)) + 1, lines = Math.max(1, ...sides.map((l) => Math.ceil(l.length / perHand)));
+      const per = Math.floor((w - one) / (0.36 * one)) + 1, rows = Math.ceil(s.stock.length / per), under = h - tall - (lines - 1) * 0.45 * one - 0.06, high = rows < 2 ? 0 : Math.max(0.4 * one, Math.min(tall + 0.04, (under - tall - (h - low)) / (rows - 1)));
+      const point = now?.i === undefined ? undefined : s.melds[now.t][now.i].cards, own = out.filter((l) => point?.includes(NO.get(l.card.id)!)), n = own.length, step = Math.min(0.42, (w - 1.3) / Math.max(1, n - 1)), long = 1.1 + (n - 1) * step;
+      const from = Math.min(Math.max(0, own.reduce((x, l) => x + l.x, 0) / n + 0.5 - long / 2), w - long), lift = Math.max(0.3, Math.min(...own.map((l) => l.y)) - 0.3);
+      return out.map((l): Laid => {
+        const c = NO.get(l.card.id)!, k = point ? point.indexOf(c) : -1;
+        if (k >= 0) return { ...l, x: from + k * step, y: lift, z: 800 + k, k: 1.1, tilt: 0, glow: true, can: false, near: undefined, slow: 420 };
+        const t = sides.findIndex((x) => x.includes(c)), j = t < 0 ? -1 : sides[t].indexOf(c), i = s.stock.indexOf(c);
+        // The own hand is no secret to its owner: it lies there from the start and lights up card by card
+        if (j >= 0 && (fell.has(c) || hand.includes(c))) return { card: face(c, true), x: (t === us ? w - half : 0) + (j % perHand) * 0.3 * one, y: h - tall - (lines - 1 - Math.floor(j / perHand)) * 0.45 * one, z: 600 + j, k: one, dim: !fell.has(c), glow: now?.c === c, slow: 600 };
+        if (i >= 0 && fell.has(c)) return { card: face(c, true), x: (w - one - (Math.min(per, s.stock.length) - 1) * 0.36 * one) / 2 + (i % per) * 0.36 * one, y: under - tall - (rows - 1 - Math.floor(i / per)) * high, z: 560 + i, k: one, glow: now?.c === c, slow: 480 };
+        return { ...l, glow: false, can: false, tag: undefined };
       });
     }
     // Two hands stir the heap: every card turns around the middle, each at its own distance
@@ -303,6 +323,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   const frame = (ours: boolean): React.CSSProperties => (wide
     ? { top: px(plan.top + plan.mid), bottom: px(plan.low), left: ours ? 'calc(50% + var(--u) * 0.1)' : 'var(--pad)', right: ours ? 'var(--pad)' : 'calc(50% + var(--u) * 0.1)' }
     : { left: 'var(--pad)', right: 'var(--pad)', ...(ours ? { top: `calc(50% + var(--u) * ${shift + plan.mid})`, bottom: px(plan.low) } : { top: px(plan.top), bottom: `calc(50% - var(--u) * ${shift - plan.mid})` }) });
+  // The row of the stock and the floor, between the two teams
+  const between = wide ? px(plan.top + plan.mid / 2) : `calc(50% + var(--u) * ${shift})`;
   // Who went out, if the deal did not end for lack of cards
   const out = s.phase === 'sum' ? s.hands.findIndex((h) => !h.length) : -1;
   const teams = ar ? ['نحنا', 'هنّن'] : ['Us', 'Them'];
@@ -339,8 +361,9 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
             {(s.same?.[i] ?? 0) > 1 ? (ar ? 'مقطّش 🃏' : 'Stuck with a joker 🃏') : ar ? 'معرررج 🤕' : 'Limping 🤕'}
           </b>
         ))}
+        {drew >= 0 && s.turn !== mine && <b key={s.turns} data-drew={s.turn} dir="auto" className="drew" style={{ borderColor: TEAM[Number(s.turn % 2 !== us)], top: px(0.72), ...[{}, { right: 4 }, { insetInline: 0 }, { left: 4 }][placeOf(s.turn, mine)] }}>{ar ? 'سحب 👇' : 'Draws 👇'}</b>}
         {/* Every button keeps its place and goes dark while it cannot be used: a hand learns where it is. */}
-        <div data-bar className="absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid grid-cols-[.6fr_repeat(5,1fr)] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto" style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
+        <div data-bar className={`${won > -2 ? 'hidden' : 'grid'} absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid-cols-[.6fr_repeat(5,1fr)] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto`} style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
           <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn}`}>{byRank ? '7 7' : <SortAsc className="w-4 h-4" />}</button>
           <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${lit(drawing)} ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>
           <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={pickUp} className={`${lit(drawing && s.floor.length)} ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
@@ -350,8 +373,8 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${lit(playing)} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
         </div>
         {counting && (
-          <div data-rite={beat} className="absolute inset-0 z-[1090] flex items-end justify-center cursor-pointer" style={{ paddingBottom: `calc(var(--pad) + var(--u) * ${wide ? 1.5 : 2.1})` }} onClick={() => setBeat(beats.length + 1)}>
-            <div className="rounded-2xl px-4 py-2 text-center text-base sm:text-lg font-extrabold text-white shadow-2xl" style={{ background: '#10141ff2', border: `2px solid ${now && now.t >= 0 ? TEAM[Number(now.t !== us)] : '#ffd76a'}` }}>
+          <div data-rite={beat} className="absolute inset-0 z-[1090] cursor-pointer" onClick={() => setBeat(beats.length + 1)}>
+            <div className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 w-max max-w-[94%] rounded-2xl px-4 py-1.5 text-center text-base sm:text-lg font-extrabold text-white shadow-2xl" style={{ top: between, background: '#10141ff2', border: `2px solid ${now && now.t >= 0 ? TEAM[Number(now.t !== us)] : '#ffd76a'}` }}>
               {!now ? (ar ? 'خلص الدور، تعال نعدّ 🧮' : 'The deal is over, let us count 🧮') : now.t < 0 ? (ar ? 'هيك كان ورق السحب، من الشمال 👀' : 'This is how the stock lay, from the left 👀') : <Tally s={s} ar={ar} who={teams[Number(now.t !== us)]} done={beats.slice(0, beat).filter((b) => b.t === now.t)} />}
               <small className="block text-[11px] font-bold opacity-60">{ar ? 'اكبس لتشوف النتيجة فوراً' : 'Tap for the result'}</small>
             </div>
@@ -377,19 +400,22 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
             <button type="button" onClick={() => setWays(null)} className="text-xs font-bold opacity-70">{ar ? 'رجوع' : 'Back'}</button>
           </Middle>
         )}
-        {s.phase === 'sum' && !(s.winner !== null && read) && !counting && !mess && (
+        {s.phase === 'sum' && !(s.winner !== null && read) && !counting && !mess && (peek ? (
+          <button type="button" data-back onClick={() => setPeek(false)} className="arcade-btn-primary absolute left-1/2 -translate-x-1/2 -translate-y-1/2 z-[1100] px-4 py-2 rounded-xl text-sm font-extrabold shadow-2xl" style={{ top: px(0.42) }}>{ar ? 'رجّع النتيجة 📋' : 'Back to the result 📋'}</button>
+        ) : (
           <Board f={f} ar={ar} onNext={won < 0 && s.winner === null ? undefined : () => setMess(1)} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
             <>
-              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح المرك ولعب فيه: ما بينحسب شي، وبينخلط الورق من جديد 🔀' : 'Nobody opened and played the pack: nothing is counted and the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن 20 سيري` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them a clean run`}</small>}</div>
+              <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح المرك ولعب فيه: ما بينحسب شي، وبينخلط الورق من جديد 🔀' : 'Nobody opened and played the pack: nothing is counted and the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن مرك نضيف بـ 20` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them clean`}</small>}</div>
               {!s.slam && !redeal(s) && ['', ...names].map((n, k) => (k < 5 || out >= 0) && (
                 <div key={n} data-part={k} className="grid grid-cols-3 items-center text-xs sm:text-sm leading-relaxed font-num" dir={ar ? 'rtl' : 'ltr'}><span className="text-start opacity-80">{n}</span>{[us, 1 - us].map((t, i) => {
                   const p = s.parts[t][k - 1], list = sums(t);
                   return <span key={t} dir={k ? 'ltr' : undefined} style={{ color: TEAM[i] }}>{!k ? teams[i] : <>{p > 0 && '+'}{p}{k === 1 && list.length > 1 && <small className="block opacity-80 leading-tight">{list.join('+')}</small>}</>}</span>;
                 })}</div>
               ))}
+              {won > -2 && <button type="button" data-peek onClick={() => setPeek(true)} className="arcade-btn mt-2 px-4 py-1.5 rounded-xl text-sm font-extrabold">{ar ? 'خبّي اللوحة وشوف الورق 👀' : 'Hide this and see the cards 👀'}</button>}
             </>
           } />
-        )}
+        ))}
       </FourTable>
       {f.sheet === 'look' && !f.linked && <Look s={s} ar={ar} name={(i) => nameOf(f, i, ar)} close={() => f.setSheet(null)} />}
       {f.over && read && f.won && <VictoryOverlay gameId="mork" headline={ar ? 'فزتوا بالمورك!' : 'Your team wins!'} score={s.scores[us]} subline={end} onReplay={() => ask('NEW')} replayLabel={ar ? 'لعبة جديدة' : 'New game'} />}
