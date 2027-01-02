@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
-import { Board, FourTable, goOn, Middle, nameOf, placeOf, TEAM, useFour, type FourGame } from '../components/Four';
+import { Board, FourTable, Glass, goOn, Middle, nameOf, placeOf, TEAM, useFour, type FourGame } from '../components/Four';
 import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
@@ -20,6 +20,8 @@ const GAME: FourGame<Mork> = {
   mate: 2,
   // The cards are dealt first. Later, people remember what was thrown: time to see it, and more before the whole floor goes away
   pause: (s, next) => (isDealt(s) ? 6300 : slowly(s, 2) * (s.got.length > 10 && s.got.every((c) => s.hands.some((h) => h.includes(c))) ? 2400 : s.phase !== 'draw' ? 900 : next.floor.length ? 1300 : 2300)),
+  // More cards, more to think about. The sand waits until the cards are dealt
+  time: (s) => [slowly(s, 1.4) * (10 + 0.7 * s.hands[s.turn].length + 0.3 * s.floor.length), isDealt(s) ? 6.3 : 0],
   act: (s, seat, type, p) => (type === 'DRAW' ? draw(s, seat) : type === 'TAKE' ? take(s, seat) : type === 'LAY' ? lay(s, seat, p?.c, p?.k) : type === 'ADD' ? add(s, seat, p?.i, p?.c, p?.k) : type === 'MOVE' ? shift(s, seat, p) : type === 'TOSS' ? toss(s, seat, p) : s),
   winners: (s) => (s.winner === null ? null : [s.winner, s.winner + 2]),
   partners: () => true,
@@ -377,6 +379,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
           <button type="button" data-add disabled={!fit.length} onClick={() => (fit.length > 1 ? tell('اكبس عالتنزيلة اللي بدك ياها ✨', 'Tap the meld you want ✨') : put(adding(fit[0]), fit[0]))} className={`${lit(fit.length)} ${btn}`}>{ar ? 'ركّب' : 'Add'}</button>
           {/* Throwing a card is what ends a turn, so this one always answers */}
           <button type="button" data-toss disabled={!playing} aria-label={ar ? 'زت ورقة وخلّص دورك' : 'Throw a card, end your turn'} onClick={() => (sel.length === 1 ? go('TOSS', sel[0]) : tell(sel.length ? 'لتعطي الدور زت ورقة وحدة بس 👇' : 'اكبس على ورقة من إيدك، وبعدها «زت» 👇', sel.length ? 'To end your turn throw just one card 👇' : 'Tap a card in your hand, then “Throw” 👇'))} className={`${lit(playing)} ${btn}`}>{ar ? 'زت' : 'Throw'}</button>
+          {s.turn === mine && <Glass f={f} ar={ar} style={wide ? { left: 'calc(100% + 8px)', bottom: 0 } : { right: 2, bottom: 'calc(100% + 4px)' }} />}
         </div>
         {counting && (
           <div data-rite={beat} className="absolute inset-0 z-[1090] cursor-pointer" onClick={() => setBeat(beats.length + 1)}>

@@ -27,6 +27,8 @@ export interface FourGame<S> {
   pause?: (s: S, next: S) => number;
   /** How well the partner of a person plays at least. Usual: 1 */
   mate?: number;
+  /** How long a turn may take at an open table, in seconds, and how long until it can begin. Without it a minute, and no hourglass */
+  time?: (s: S) => [seconds: number, wait: number];
   act: (s: S, seat: number, type: string, payload: any) => S;
   winners: (s: S) => number[] | null;
   partners: (r: Rules) => boolean;
@@ -51,13 +53,12 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   const fresh = () => g.fresh(mineRules());
   const [state, setState] = useState<S>(() => load() || fresh());
   const [sheet, setSheet] = useState<'new' | 'rules' | 'look' | 'tables' | number | null>(() => (load() ? null : 'new'));
-  // Places of strangers who do not play any more
-  const idle = useRef(new Set<number>());
   // Where I sat as long as we were linked through an open table: the game goes on from there when the others are gone
   const sat = useRef({ host: false, at: 0, abroad: false });
   const home = () => (g.spin && sat.current.abroad && (sat.current.host || left) ? g.spin(state, sat.current.host ? 0 : sat.current.at) : load() || fresh());
-  const { linked, host, seat, here, names, sits, abroad, left, ask } = useTable<S>(g.id, state, setState, () => (g.spin && btManager.status.abroad ? state : fresh()), home, (type, payload, from) => {
-    idle.current.delete(at(from));
+  const { linked, host, seat, here, names, sits, calm, off, abroad, left, ask } = useTable<S>(g.id, state, setState, () => (g.spin && btManager.status.abroad ? state : fresh()), home, (type, payload, from) => {
+    btManager.rest(from, false);
+    if (type === 'HERE') return;
     if (from && btManager.status.abroad && (type === 'NEW' || type === 'RULES')) return;
     if (type === 'NEW') setState(g.fresh(payload || state.rules));
     else if (type === 'RULES') setState((s) => ({ ...s, rules: cleanRules(g.all, g.base, { ...s.rules, level: payload?.level, pace: payload?.pace }) }));
@@ -70,23 +71,48 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   if (linked) sat.current = { host, at: mine, abroad };
   const door = useDoor({ game: g.spin && g.id, sheet, setSheet, linked, abroad, host, seat, here, names, free: over || (sheet && sheet !== 'tables') ? '' : `${human(2) ? '' : 'p'}${human(1) && human(3) ? '' : 'o'}` });
 
+  // The hourglass: it turns with every turn, and every move that changes the hand leaves at least ten seconds. Each device lets its own sand run, the host's counts
+  const glass = useRef({ who: -1, cards: 0, end: 0, ms: 0, k: 0, on: false, spent: false }), gl = glass.current;
+  const turn = over ? -1 : g.waiting(state)[0] ?? -1, asleep = off.includes(person(turn)), watched = Boolean(g.time && linked && abroad && human(turn) && !asleep);
+  const timed = watched && here.some((p) => p !== person(turn) && !calm[p]), cards = state.hands[turn]?.length ?? 0;
+  const fill = (s: number, wait = 0) => Object.assign(gl, { ms: s * 1000, end: Date.now() + (wait + s) * 1000, k: gl.k + 1 });
+  if (gl.who !== turn) Object.assign(gl, { who: turn, on: false, spent: false });
+  // The computer finishes the turn of somebody who fell asleep in the middle of it
+  if (gl.on && asleep) gl.spent = true;
+  if (timed && !gl.spent) {
+    const [s, wait] = g.time!(state), full = Math.min(30, Math.max(10, s));
+    if (!gl.on) fill(full, wait);
+    else if (cards !== gl.cards) {
+      const least = cards > gl.cards + 5 ? full : 10;
+      if (gl.end - Date.now() < least * 1000) fill(least);
+    }
+  }
+  Object.assign(gl, { on: timed, cards });
+
   // The host's phone keeps the time and plays for whoever is not a person
   useEffect(() => {
     if (!host || over || (sheet && !linked)) return;
-    // A stranger may just walk away: after a minute the computer plays for him until he moves again
-    const auto = g.auto(state), slow = btManager.status.abroad ? g.waiting(state)[0] : undefined, who = g.waiting(state).find((i) => !human(i)) ?? slow, wait = who === slow && !idle.current.has(who!) && human(who!);
-    if (auto ? auto[0] === Infinity : who === undefined) return;
+    // A stranger may just walk away: the computer plays for him until he touches his screen again
+    const auto = g.auto(state), slow = abroad ? g.waiting(state)[0] : undefined, who = g.waiting(state).find((i) => !human(i)) ?? slow, wait = who === slow && human(who!) && !asleep && !gl.spent;
+    if (auto ? auto[0] === Infinity : who === undefined || (wait && g.time && !timed)) return;
     let t = window.setTimeout(() => {
       if (auto) return setState(auto[1]);
-      if (wait) idle.current.add(who!);
+      if (wait) return (gl.spent = true), btManager.rest(person(who!), true);
       // Your own partner is never the weakest player at the table
       const mate = friends && human((who! + 2) % 4);
       const next = g.think(state, who!, Math.max(rules.level, mate ? g.mate ?? 1 : 0));
       if (!g.pause) return setState(next);
       t = window.setTimeout(() => setState(next), g.pause(state, next));
-    }, auto ? auto[0] : wait ? 60_000 : 600);
+    }, auto ? auto[0] : !wait ? 600 : g.time ? gl.end - Date.now() + 1200 : 60_000);
     return () => window.clearTimeout(t);
-  }, [state, host, linked, sheet, here]);
+  }, [state, host, linked, sheet, here, abroad]);
+  const dozing = linked && off.includes(seat);
+  useEffect(() => {
+    if (!dozing) return;
+    const back = () => ask('HERE');
+    window.addEventListener('pointerdown', back);
+    return () => window.removeEventListener('pointerdown', back);
+  }, [dozing]);
   useEffect(() => {
     if (!linked) saveGameState(g.id, state);
   }, [state, linked]);
@@ -124,7 +150,7 @@ export function useFour<S extends Table>(g: FourGame<S>) {
     setSheet(null);
     ask(again ? 'NEW' : 'RULES', r);
   };
-  return { g, state, ask, linked, abroad, host, door, person, mine, human, called: (i: number) => names[person(i)], over, won, sheet, setSheet, start, dealt: spread === deal.current, gone: gone.current.to, partners: friends };
+  return { g, state, ask, linked, abroad, host, door, person, mine, human, called: (i: number) => names[person(i)], dozing, asleep: (i: number) => off.includes(person(i)), glass: watched && !gl.spent ? { k: timed ? gl.k : -1, end: gl.end, ms: gl.ms, rest: !timed } : null, over, won, sheet, setSheet, start, dealt: spread === deal.current, gone: gone.current.to, partners: friends };
 }
 export type Four<S extends Table> = ReturnType<typeof useFour<S>>;
 
@@ -176,6 +202,23 @@ export function layFour(f: Four<any>, w: number, h: number, o: { can: number[]; 
 }
 const held = (s: Table) => s.hands.reduce((n, h) => n + h.length, 0);
 
+/** Whose turn it is, as an hourglass without numbers. It lies down when the others let this player take their time. A tap opens the choice. */
+export const Glass: React.FC<{ f: Four<any>; ar: boolean; style: React.CSSProperties }> = ({ f, ar, style }) => f.glass && <Sand key={f.glass.k} f={f} ar={ar} style={style} {...f.glass} />;
+const Sand: React.FC<{ f: Four<any>; ar: boolean; style: React.CSSProperties; end: number; ms: number; rest: boolean }> = ({ f, ar, style, end, ms, rest }) => {
+  const [late] = useState(() => end - ms - Date.now()), me = f.g.waiting(f.state)[0] === f.mine;
+  // Four soft notes before my sand is through
+  useEffect(() => {
+    if (rest || !me) return;
+    const t = [784, 880, 988, 1175].map((n, i) => window.setTimeout(() => soundFx.tune([n, n * 1.5], 0.07, 'marimba', 0.16), end - Date.now() - 4000 + i * 1000));
+    return () => t.forEach((x) => window.clearTimeout(x));
+  }, []);
+  return (
+    <button type="button" data-glass={rest ? 'rest' : Math.round(ms / 1000)} aria-label={ar ? 'وقت الدور' : 'Time for this turn'} onClick={() => f.setSheet('tables')} className={`glass ${rest ? 'rest' : ''}`} style={{ ...style, '--ms': `${ms}ms`, '--late': `${late}ms` } as React.CSSProperties}>
+      <svg viewBox="0 0 20 30"><path className="bulb" d="M4 3C4 10 9 12 9 15S4 20 4 27H16C16 20 11 18 11 15S16 10 16 3Z" /><path className="top" d="M4.6 5H15.4Q15 10.5 10 15Q5 10.5 4.6 5Z" /><path className="low" d="M4.6 26.5H15.4Q13.500 21 10 19.500Q6.500 21 4.6 26.5Z" /><path className="run" d="M10 15V26" /><path className="wood" d="M2.500 2.500H17.500M2.500 27.500H17.500" /></svg>
+    </button>
+  );
+};
+
 /** The table itself: bar on top, four people around, cards in between, and the window with the rules. */
 export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard, need = [5.75, 5.7], spots = SPOTS, onTap, children }: {
   f: Four<S>;
@@ -210,14 +253,16 @@ export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard
           return (
             <div key={i} data-seat={at} className="absolute z-[500] pointer-events-none rounded-xl px-2 py-0.5 text-center text-[11px] sm:text-sm font-bold text-white leading-tight whitespace-nowrap transition-shadow" style={{ ...spots[at], background: '#10141fd9', border: `1.5px solid ${c}`, boxShadow: on ? `0 0 0 2px ${c}, 0 0 16px ${c}` : undefined }}>
               <div style={{ color: c }}>
-                {f.linked && i !== mine && (f.human(i) ? '👤 ' : '🤖 ')}
+                {f.linked && i !== mine && (!f.human(i) ? '🤖 ' : f.asleep(i) ? '💤 ' : '👤 ')}
                 {f.abroad && f.human(i) && i !== mine ? <button type="button" data-who={at} onClick={() => f.setSheet(f.person(i))} className="pointer-events-auto underline decoration-dotted underline-offset-2">{nameOf(f, i, ar)}</button> : nameOf(f, i, ar)}
               </div>
               {chip(i)}
+              {at > 0 && f.g.waiting(state)[0] === i && <Glass f={f} ar={ar} style={{ top: -3, [at === 1 ? 'right' : 'left']: 'calc(100% + 5px)' }} />}
             </div>
           );
         })}
         {children}
+        {f.dozing && !f.door.news && <b data-doze role="status" dir="auto" className="drew" style={{ zIndex: 1095, insetInline: 0, top: 'calc(var(--pad) + var(--u) * 1.05)', borderColor: 'var(--arcade-warn)' }}>{ar ? '💤 خلص الرمل والكمبيوتر عم يلعب عنك. المس الشاشة لترجع' : '💤 The sand is through, the computer plays for you. Touch the screen to come back'}</b>}
         {f.door.news && <b data-news role="status" dir="auto" className="drew" style={{ zIndex: 1095, insetInline: 0, top: 'calc(var(--pad) + var(--u) * 1.05)', borderColor: 'var(--arcade-primary)' }}>{f.door.news(ar)}</b>}
       </CardTable>
       {(f.sheet === 'new' || f.sheet === 'rules') && <RuleSheet f={f} ar={ar} />}

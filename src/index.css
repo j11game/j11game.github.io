@@ -435,6 +435,23 @@ body[data-deck='big'] .pp-fan .pc-n { transform: translate(-21px, -8px) scale(0.
 /* A soft light, a few times only */
 .hint { animation: hint 1.5s ease-in-out 1s 5; }
 @keyframes hint { 50% { box-shadow: 0 0 0 2px var(--arcade-primary), 0 0 14px var(--arcade-primary); } }
+/* The hourglass of an open table: it turns over, the sand runs, and at the end it trembles */
+.glass { position: absolute; z-index: 696; width: 26px; padding: 2px; border-radius: 9px; background: #0c1222d9; pointer-events: auto; cursor: pointer; animation: glass-turn 0.6s both; }
+.glass svg { display: block; width: 100%; stroke-linecap: round; fill: none; animation: glass-late 0.5s ease-in-out calc(var(--late) + var(--ms) - 4s) 8; }
+.glass .bulb { fill: #cfe8ff26; stroke: #dcecffb0; }
+.glass .wood { stroke: #e0a75a; stroke-width: 2.6; }
+.glass .top, .glass .low { fill: #ffd76a; transform-origin: 10px 15px; animation: glass-out var(--ms) linear var(--late) both; }
+.glass .low { transform-origin: 10px 26.5px; animation-direction: reverse; }
+.glass .run { stroke: #ffd76a; stroke-dasharray: 2 1.2; animation: glass-run 0.3s linear infinite, glass-dry 0.1s calc(var(--late) + var(--ms)) both; }
+.glass.rest { rotate: 90deg; opacity: 0.75; animation: none; }
+.glass.rest * { animation: none; }
+.glass.rest .run { display: none; }
+@keyframes glass-turn { from { transform: rotate(-180deg); } }
+@keyframes glass-out { to { transform: scale(0); } }
+@keyframes glass-run { to { stroke-dashoffset: -3.2; } }
+@keyframes glass-dry { to { opacity: 0; } }
+@keyframes glass-late { 25% { rotate: -12deg; } 50% { filter: hue-rotate(-35deg) saturate(2); } 75% { rotate: 12deg; } }
+
 /* Who drew a card from the stock */
 .drew { position: absolute; z-index: 695; margin-inline: auto; width: fit-content; padding: 0.1rem 0.6rem; border-radius: 0.7rem; font-size: 0.85rem; color: #fff; background: #0c1222f2; border: 2px solid; pointer-events: none; animation: victory-pop 260ms both; }
 @keyframes pack-say { 0%, 14% { opacity: 0; scale: 0.5; } 24%, 84% { opacity: 1; scale: 1; } 100% { opacity: 0; } }

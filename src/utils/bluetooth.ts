@@ -48,12 +48,19 @@ export interface P2PStatus {
   /** Who came in at an open table: the chair of each place, and the player */
   sits: number[];
   whos: string[];
+  /** At an open table: who lets the others take their time, and the places of those who fell asleep */
+  calm: boolean[];
+  off: number[];
   /** Linked with somebody from the list of the whole world */
   abroad?: boolean;
   /** The way over the server is broken for a moment, on my side or on theirs */
   lost?: '' | 'me' | 'them';
 }
-const ALONE = { me: 0, here: [0], names: [] as string[], sits: [] as number[], whos: [] as string[], abroad: false, lost: '' as const };
+const ALONE = { me: 0, here: [0], names: [] as string[], sits: [] as number[], whos: [] as string[], calm: [] as boolean[], off: [] as number[], abroad: false, lost: '' as const };
+
+/** Whether I let the others take their time */
+const CALM = 'pp_calm';
+export const isCalm = () => localStorage.getItem(CALM) === '1';
 
 interface CompactSDP {
   t: 'o' | 'a'; // offer | answer
@@ -163,13 +170,29 @@ class OfflineP2PManager {
     const names = [...this.status.names];
     names[0] = myName();
     names[link.seat] = '';
+    this.status.calm = Object.assign([...this.status.calm], { [link.seat]: false });
     this.places(names);
   }
 
   private places(names: string[]) {
-    const here = [0, ...this.links.map((l) => l.seat!)].sort();
-    this.updateStatus({ mode: 'webrtc', connected: true, role: 'host', peerLabel: 'Wi-Fi', me: 0, here, names });
-    for (const l of this.links) l.send(JSON.stringify({ game: 'system', type: 'PLACES', payload: { me: l.seat, here, names, sits: this.status.sits, whos: this.status.whos }, from: this.peerId }));
+    const here = [0, ...this.links.map((l) => l.seat!)].sort(), calm = [isCalm(), ...[1, 2, 3].map((p) => Boolean(this.status.calm[p]))], off = this.status.off.filter((p) => here.includes(p));
+    this.updateStatus({ mode: 'webrtc', connected: true, role: 'host', peerLabel: 'Wi-Fi', me: 0, here, names, calm, off });
+    for (const l of this.links) l.send(JSON.stringify({ game: 'system', type: 'PLACES', payload: { me: l.seat, here, names, sits: this.status.sits, whos: this.status.whos, calm, off }, from: this.peerId }));
+  }
+
+  /** The host's device says who fell asleep and who is back */
+  public rest(place: number, asleep: boolean) {
+    const { off, names } = this.status;
+    if (!this.links.length || off.includes(place) === asleep) return;
+    this.status.off = asleep ? [...off, place] : off.filter((p) => p !== place);
+    this.places(names);
+  }
+
+  public setCalm(on: boolean) {
+    localStorage.setItem(CALM, on ? '1' : '0');
+    if (!this.status.connected) return;
+    if (this.status.role === 'host') this.places(this.status.names);
+    else this.send({ game: 'system', type: 'CALM', payload: on });
   }
 
   public meet() {
@@ -197,11 +220,15 @@ class OfflineP2PManager {
         const names = [...this.status.names];
         names[link.seat] = String(msg.payload || '').slice(0, 14);
         this.places(names);
+      } else if (msg.game === 'system' && msg.type === 'CALM' && link.seat) {
+        this.status.calm = Object.assign([...this.status.calm], { [link.seat]: msg.payload === true });
+        this.places(this.status.names);
       } else if (msg.game === 'system' && msg.type === 'PLACES' && !link.seat) {
         const now = msg.payload as P2PStatus;
         this.updateStatus(now);
         // A host that came back after a reload no longer knows my name
         if ((now.names[now.me] || '') !== myName().slice(0, 14)) this.send({ game: 'system', type: 'HELLO', payload: myName() });
+        if (Boolean(now.calm?.[now.me]) !== isCalm()) this.send({ game: 'system', type: 'CALM', payload: isCalm() });
       } else this.emitMessage(msg);
     } catch {
       // ignore malformed packet
