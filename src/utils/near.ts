@@ -71,6 +71,8 @@ const set = (p: Partial<NearState>) => {
 let ws: WebSocket | undefined, told = '', heard = 0, pinged = 0, miss = 0, next = 0, down = 0;
 /** The last list. The server does not repeat it when a window is closed and opened again in no time */
 let latest = { all: false, list: [] as Near[] };
+/** Whose line broke, not who closed the table */
+const broke = new Set<string>();
 function dial() {
   const w = (ws = new WebSocket(`${LOBBY}/?key=${KEY}&me=${ME}`));
   told = '';
@@ -92,8 +94,11 @@ function dial() {
         const off = m.away.includes(id);
         if (off !== !!p.off) p.lost = (p.off = off) ? p.lost || Date.now() : 0;
       }
-      latest = { all: told.includes('"world":true'), list: m.near };
-      set({ code: m.code, list: m.near, down: false });
+      if (m.lost) broke.add(m.lost);
+      (m.near as Near[]).forEach((d) => broke.delete(d.id));
+      // The first answer on a new line comes before the server knows what I look at: no reason to empty the screen
+      if (told) latest = { all: told.includes('"world":true'), list: m.near };
+      set({ code: m.code, list: told ? m.near : state.list, down: false });
     }
   };
   // Back again: whoever gave me up meanwhile answers with a goodbye
@@ -270,9 +275,11 @@ export function answer(who: Near, yes: boolean) {
 /** Asks a device from the list, or by the number it shows. */
 export function ask(who: Near, sit = who.open?.split(':')[1][0] as Sit | undefined) {
   set({ wait: who, say: '' });
-  post(who.id, { t: 'ask', name: label(), code: state.code, sdp: hosting() ? 'host' : undefined, sit })
-    .then((r) => r.missing && set({ wait: null, say: 'missing' }))
-    .catch(() => set({ wait: null, say: 'no' }));
+  const end = Date.now() + 9000;
+  // An open table whose line just broke is back in a moment
+  const again = (say: 'no' | 'missing') => state.wait === who && (who.open && Date.now() < end ? void setTimeout(go, 700) : set({ wait: null, say }));
+  const go = () => void (state.wait === who && post(who.id, { t: 'ask', name: label(), code: state.code, sdp: hosting() ? 'host' : undefined, sit }).then((r) => r.missing && again('missing')).catch(() => again('no')));
+  go();
 }
 export const stopAsking = () => set({ wait: null });
 
@@ -295,7 +302,7 @@ async function listen() {
         if (peers.size) keepSeats();
       }
       // Nobody answers from a screen that is off
-      const here = state.code && (hosting() || !btManager.status.connected), open = here && table && far() && !document.hidden ? table : undefined;
+      const here = state.code && (hosting() || !btManager.status.connected), open = here && table && far() && !(away && now - away > AWAY) ? table : undefined;
       const show = here && ((seen && !(until && document.hidden)) || open) ? label() : undefined;
       const hello = JSON.stringify({ show, world: far(), look: seen || eyes.size > 0, open, ...(open && { only, door: marked(only ? 1 : -1) }), with: [...peers].filter(([, p]) => p.relay).map(([id]) => id) });
       if (hello !== told) ws.send((told = hello));
@@ -310,9 +317,13 @@ async function listen() {
   miss = down = next = 0;
   running = false;
 }
+/** Since when nobody sees this page. An open table needs nobody to say yes, so it stays open for a while behind another window; after five minutes browsers slow a hidden page down too much */
+const AWAY = 4.5 * 60_000;
+let away = document.hidden ? Date.now() : 0;
 // Back from a sleeping screen or a dead spot: do not wait for the next try
 const wake = () => {
-  if (document.hidden) return;
+  away = document.hidden ? away || Date.now() : 0;
+  if (away) return;
   next = 0;
   ping();
 };
@@ -340,16 +351,21 @@ export function openTable(show: string, friends: boolean) {
   [table, only] = [show, friends];
   if (show) void listen();
 }
+const KEEP = 15_000;
 /** Shows the open tables of a game as long as somebody looks */
 export function watchTables(game: string, fn: (list: Near[], s: NearState) => void) {
+  // Lines break and come back. A name keeps its row for a while, so that there is time to tap on it
+  const rows = new Map<string, { d: Near; gone: number }>();
   const eye = (s: NearState) => {
-    const no = marked(-1);
-    fn(s.list.filter((d) => d.open?.startsWith(`${game}:`) && !no.includes(d.me!)), s);
-  };
+    const no = marked(-1), now = Date.now(), here = s.list.filter((d) => d.open?.startsWith(`${game}:`)).map((d) => [d.me || d.id, d] as const);
+    rows.forEach((row, k) => (!broke.has(row.d.id) || now - (row.gone ||= now) > KEEP) && rows.delete(k));
+    here.forEach(([k, d]) => rows.set(k, { d, gone: 0 }));
+    fn([...rows].filter(([k]) => !no.includes(k)).map(([, { d }]) => d), s);
+  }, tick = window.setInterval(() => eye(state), 1000);
   eyes.add(eye);
   eye(state);
   void listen();
-  return () => void eyes.delete(eye);
+  return () => (window.clearInterval(tick), void eyes.delete(eye));
 }
 /** The player at a place, and sending somebody away */
 export const whoIs = (place: number) => btManager.status.whos[place] || (place ? '' : [...peers.values()].find((p) => !p.host)?.who || '');
