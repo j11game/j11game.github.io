@@ -7,14 +7,20 @@
 import { homeOf, sanitizeCountry, sanitizeName, sha256Hex, tooMany } from '../shared';
 
 interface Env { LOBBY: DurableObjectNamespace }
-/** `name` is there while the device wants to be seen, `with` are the devices it plays with */
-interface Who { id: string; net: string; code: string; flag: string; at: number; world?: boolean; name?: string; with?: string[] }
+/**
+ * `name` is there while the device wants to be seen, `with` are the devices it plays with. `me` is the same player in every tab and on every day.
+ * `open` is a game with free places, like mork:po (a partner and an opponent). `door` are the players who may not come in, or with `only` the only ones who may.
+ * `look` is there while the list is on the screen; older versions of the site do not say it.
+ */
+interface Who { id: string; me: string; net: string; code: string; flag: string; at: number; world?: boolean; name?: string; with?: string[]; look?: boolean; open?: string; only?: boolean; door?: string[] }
 
 /** A device says "ping" every 30 seconds; a phone may sleep through some of them */
 const SILENT = 150_000;
 const PER_HOME = 60, MOST = 5000, SHOWN = 30;
 const who = (ws: WebSocket) => ws.deserializeAttachment() as Who;
 const list = (w: Who) => (w.world ? 'world' : w.net);
+const looks = (w: Who) => w.look ?? Boolean(w.name);
+const welcome = (w: Who, guest: Who) => Boolean(w.door?.includes(guest.me)) === Boolean(w.only);
 
 export class Lobby {
   ctx: DurableObjectState;
@@ -40,7 +46,7 @@ export class Lobby {
     while (taken.has(code)) code = code === 9999 ? 1000 : code + 1;
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, [id, `#${code}`, `net ${net}`]);
-    server.serializeAttachment({ id, net, code: String(code), flag: q.get('flag') || '', at: Date.now() } satisfies Who);
+    server.serializeAttachment({ id, me: q.get('me') || '', net, code: String(code), flag: q.get('flag') || '', at: Date.now() } satisfies Who);
     this.tell([], id, server);
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -56,10 +62,14 @@ export class Lobby {
       seen.get(list(w))!.push(w);
     }
     // Whoever came last is the most likely to be still looking at the screen
-    for (const l of seen.values()) l.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1)).splice(SHOWN + 1);
+    for (const l of seen.values()) l.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
     for (const { ws, w } of all) {
-      if (ws !== self && !w.with?.includes(id) && !(w.name && lists.includes(list(w)))) continue;
-      const near = w.name ? (seen.get(list(w)) || []).filter((x) => x.id !== w.id).slice(0, SHOWN).map((x) => ({ id: x.id, name: x.name })) : [];
+      if (ws !== self && !w.with?.includes(id) && !(looks(w) && lists.includes(list(w)))) continue;
+      const near = [];
+      if (looks(w)) for (const x of seen.get(list(w)) || []) {
+        if (x.id !== w.id && welcome(x, w)) near.push({ id: x.id, name: x.name, me: x.me, open: x.open });
+        if (near.length === SHOWN) break;
+      }
       this.send(ws, { code: w.code, near, away: w.with?.filter((x) => !here.has(x)) });
     }
   }
@@ -76,7 +86,7 @@ export class Lobby {
     this.hits.set(ws, (this.hits.get(ws) || 0) + 1);
     if (typeof text !== 'string' || text.length > 120_000 || this.hits.get(ws)! > 300) return ws.close(1008, 'too much');
     const w = who(ws);
-    let b: { show?: string; world?: boolean; with?: string[]; to?: string; n?: number; body?: unknown; got?: number };
+    let b: { show?: string; world?: boolean; with?: string[]; look?: boolean; open?: string; only?: boolean; door?: string[]; to?: string; n?: number; body?: { t?: string }; got?: number };
     try { b = JSON.parse(text); } catch { return; }
     if (!b || typeof b !== 'object') return;
     if (b.to !== undefined) {
@@ -86,17 +96,18 @@ export class Lobby {
       const line = to.length === 4 ? this.open(`#${to}`).find((x) => who(x).name) : this.open(to)[0];
       if (b.got !== undefined) return line && this.send(line, { got: n });
       if (!line || !b.body) return this.send(ws, { missing: n });
-      return this.send(line, { src: w.id, n, body: b.body });
+      return this.send(line, { src: w.id, n, body: b.body, me: b.body.t === 'ask' ? w.me : undefined });
     }
-    const before = list(w), flag = b.world === true && w.flag ? `${w.flag} ` : '';
-    const now: Who = { ...w, world: b.world === true, name: typeof b.show === 'string' ? flag + sanitizeName(b.show, 18) : undefined, with: Array.isArray(b.with) ? b.with.map(String).slice(0, 3) : undefined };
+    const as = (x: Who) => JSON.stringify([list(x), x.name, x.open, x.only, x.door]), before = list(w), flag = b.world === true && w.flag ? `${w.flag} ` : '';
+    const now: Who = { ...w, world: b.world === true, name: typeof b.show === 'string' ? flag + sanitizeName(b.show, 18) : undefined, with: Array.isArray(b.with) ? b.with.map(String).slice(0, 3) : undefined,
+      look: typeof b.look === 'boolean' ? b.look : undefined, open: /^[a-z]{2,12}:p?o?$/.test(String(b.open)) ? b.open : undefined, only: b.only === true, door: Array.isArray(b.door) ? b.door.filter((x) => /^[0-9a-f]{12}$/.test(x)).slice(0, 30) : undefined };
     ws.serializeAttachment(now);
-    this.tell(before === list(now) && w.name === now.name ? [] : [before, list(now)], '', ws);
+    this.tell(as(w) === as(now) ? [] : [before, list(now)], '', ws);
   }
 
   webSocketClose(ws: WebSocket) {
     const w = who(ws);
-    if (!this.open(w.id).some((x) => x !== ws)) this.tell([list(w)], w.id);
+    if (!this.open(w.id).some((x) => x !== ws)) this.tell(w.name ? [list(w)] : [], w.id);
   }
   webSocketError(ws: WebSocket) {
     this.webSocketClose(ws);
@@ -106,12 +117,13 @@ export class Lobby {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     if (request.headers.get('Upgrade') !== 'websocket') return new Response('pocketplay-lobby');
-    const key = new URL(request.url).searchParams.get('key') || '', ip = request.headers.get('CF-Connecting-IP') || '';
-    if (!/^[0-9a-f]{24}$/.test(key)) return new Response('invalid', { status: 400 });
+    const { searchParams } = new URL(request.url), key = searchParams.get('key') || '', me = searchParams.get('me') || '', ip = request.headers.get('CF-Connecting-IP') || '';
+    if (!/^[0-9a-f]{24}$/.test(key) || !/^([0-9a-f]{24})?$/.test(me)) return new Response('invalid', { status: 400 });
     if (tooMany(ip, 300)) return new Response('slow down', { status: 429 });
     // The address of a mailbox is public, the key to it stays with its owner. The home is known as a hash only.
     const q = new URLSearchParams({
       id: (await sha256Hex(key)).slice(0, 12),
+      me: me && (await sha256Hex(me)).slice(0, 12),
       net: (await sha256Hex(`near ${homeOf(ip)}`)).slice(0, 16),
       flag: sanitizeCountry('', request.cf?.country).replace(/./g, (c) => String.fromCodePoint(c.charCodeAt(0) + 127397)),
     });

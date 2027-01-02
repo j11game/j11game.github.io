@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { SortAsc } from 'lucide-react';
 import type { Language } from '../types/arcade';
 import { soundFx } from '../utils/audio';
 import { Board, FourTable, goOn, Middle, nameOf, placeOf, TEAM, useFour, type FourGame } from '../components/Four';
@@ -7,9 +6,11 @@ import type { Laid } from '../components/CardTable';
 import { Defeat } from '../components/Defeat';
 import { useWide } from '../components/Theater';
 import { VictoryOverlay } from '../components/VictoryOverlay';
-import { add, adds, ahead, back, barred, draw, fresh, GOAL, half, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, limps, mayLay, moved, newMork, nextDealer, nextMork, redeal, shift, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
+import { add, adds, ahead, back, barred, draw, fresh, GOAL, half, isDealt, isMork, joins, JOKER, lay, layouts, MORK_BASE, MORK_RULES, kept, limps, mayLay, moved, newMork, nextDealer, nextMork, redeal, shift, spin, spot, standIns, standsIn, suit, take, think, toss, wild, worth, type Meld, type Mork } from './mork';
 import { NAMES, SIGN } from './tricks';
 
+/** Some like to follow and count every card: with the slow pace everything takes `n` times as long */
+const slowly = (s: Mork, n: number) => (s.rules.pace ? n : 1);
 const GAME: FourGame<Mork> = {
   id: 'mork', all: MORK_RULES, base: MORK_BASE,
   fresh: (r) => newMork(r),
@@ -18,11 +19,12 @@ const GAME: FourGame<Mork> = {
   think,
   mate: 2,
   // The cards are dealt first. Later, people remember what was thrown: time to see it, and more before the whole floor goes away
-  pause: (s, next) => (isDealt(s) ? 6300 : s.got.length > 10 && s.got.every((c) => s.hands.some((h) => h.includes(c))) ? 2400 : s.phase !== 'draw' ? 900 : next.floor.length ? 1300 : 2300),
+  pause: (s, next) => (isDealt(s) ? 6300 : slowly(s, 2) * (s.got.length > 10 && s.got.every((c) => s.hands.some((h) => h.includes(c))) ? 2400 : s.phase !== 'draw' ? 900 : next.floor.length ? 1300 : 2300)),
   act: (s, seat, type, p) => (type === 'DRAW' ? draw(s, seat) : type === 'TAKE' ? take(s, seat) : type === 'LAY' ? lay(s, seat, p?.c, p?.k) : type === 'ADD' ? add(s, seat, p?.i, p?.c, p?.k) : type === 'MOVE' ? shift(s, seat, p) : type === 'TOSS' ? toss(s, seat, p) : s),
   winners: (s) => (s.winner === null ? null : [s.winner, s.winner + 2]),
   partners: () => true,
   dealt: isDealt,
+  spin,
 };
 const PLACES = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 const face = (c: number, faceUp: boolean): Laid['card'] =>
@@ -128,12 +130,12 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
 
   useEffect(() => {
     if (!note) return;
-    const t = window.setTimeout(() => setNote(''), 3200);
+    const t = window.setTimeout(() => setNote(''), 3200 * slowly(s, 1.6));
     return () => window.clearTimeout(t);
   }, [note]);
   useEffect(() => {
     if (!grab) return;
-    const t = window.setTimeout(() => setGrab(null), 2700);
+    const t = window.setTimeout(() => setGrab(null), 2700 * slowly(s, 1.6));
     return () => window.clearTimeout(t);
   }, [grab]);
   // Somebody made a mork of 20: as at a real table, a hand comes down on it
@@ -161,7 +163,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       else if (next) soundFx.playCardFlip();
       setBeat(beat + 1);
       // A look at what was just finished, longer at the cards nobody drew
-    }, !next ? 3000 : !beat ? 1600 : now!.t !== next.t ? 2300 : next.i !== undefined || now!.i !== undefined ? 1800 : next.t < 0 ? Math.min(650, 17000 / s.stock.length) : 650);
+    }, slowly(s, 1.6) * (!next ? 3000 : !beat ? 1600 : now!.t !== next.t ? 2300 : next.i !== undefined || now!.i !== undefined ? 1800 : next.t < 0 ? Math.min(650, 17000 / s.stock.length) : 650));
     return () => window.clearTimeout(t);
   }, [counting, beat]);
   // The last deal of a game is counted in front of everybody too, before the cheering
@@ -265,7 +267,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
   // The card somebody just drew travels slowly, and the name of who drew it is there to read
   const drew = s.phase === 'play' && s.got.length === 1 && s.ban < 0 && s.hands[s.turn].includes(s.got[0]) ? s.got[0] : -1;
   const table = (w: number, h: number): Laid[] => {
-    const out: Laid[] = [], put = (c: number, up: boolean, at: Omit<Laid, 'card'>) => void out.push({ card: face(c, up), ...at, ...(slap.includes(c) && { slap: c === slap.at(-1) ? 2 : 1, z: 560 + at.z }) });
+    const out: Laid[] = [], put = (c: number, up: boolean, at: Omit<Laid, 'card'>) => void out.push({ card: face(c, up), ...at, ...(s.rules.pace && !serving && { slow: (at.slow || 470) * 1.7 }), ...(slap.includes(c) && { slap: c === slap.at(-1) ? 2 : 1, z: 560 + at.z }) });
     if (!dealt) return Array.from({ length: 106 }, (_, c) => ({ card: face(c, false), x: w / 2 - 0.5 + (c % 13) * 0.004, y: h * 0.36 - c * 0.004, z: c }));
     const extra = serving ? s.hands[s.turn][14] : -1, { top, low, mid } = plan, middle = h - top - low, half = middle / 2 - mid, deck = 0.82, left = wide ? 2.1 : 0, floorAt = wide ? top - 0.05 : top + middle / 2 - mid + 0.07;
     // Stock, the two packs under it, and the floor: all of it can be seen, because all of it is taken
@@ -363,8 +365,12 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         ))}
         {drew >= 0 && s.turn !== mine && <b key={s.turns} data-drew={s.turn} dir="auto" className="drew" style={{ borderColor: TEAM[Number(s.turn % 2 !== us)], top: px(0.72), ...[{}, { right: 4 }, { insetInline: 0 }, { left: 4 }][placeOf(s.turn, mine)] }}>{ar ? 'سحب 👇' : 'Draws 👇'}</b>}
         {/* Every button keeps its place and goes dark while it cannot be used: a hand learns where it is. */}
-        <div data-bar className={`${won > -2 ? 'hidden' : 'grid'} absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid-cols-[.6fr_repeat(5,1fr)] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto`} style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
-          <button type="button" data-sort aria-label={ar ? 'رتّب الورق' : 'Sort'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn}`}>{byRank ? '7 7' : <SortAsc className="w-4 h-4" />}</button>
+        <div data-bar className={`${won > -2 ? 'hidden' : 'grid'} absolute inset-x-0.5 z-[700] mx-auto max-w-[34rem] grid-cols-[.85fr_repeat(5,1fr)] gap-1 sm:gap-2 pointer-events-none [&>*]:pointer-events-auto`} style={{ bottom: `calc(var(--pad) + var(--u) * ${wide ? 1.54 : 2.24})` }}>
+          {/* Shows how the hand is sorted now, in an example and a word, and shines softly when a deal begins */}
+          <button type="button" data-sort aria-label={ar ? 'غيّر ترتيب الورق' : 'Sort the other way'} onClick={() => setByRank(!byRank)} className={`arcade-btn ${btn} flex-col leading-none gap-0.5 ${isDealt(s) ? 'hint' : ''}`}>
+            <span dir="ltr" className="font-num text-[12px] sm:text-sm">{byRank ? '7 7 7' : '5 6 7'}</span>
+            <span className="text-[10px] sm:text-xs">{ar ? (byRank ? 'تكسير' : 'ترتيب') : byRank ? 'Sets' : 'Runs'}</span>
+          </button>
           <button type="button" data-draw disabled={!drawing} onClick={() => ask('DRAW')} className={`${lit(drawing)} ${btn}`}>{ar ? 'اسحب' : 'Draw'}</button>
           <button type="button" data-take disabled={!drawing || !s.floor.length} aria-label={ar ? 'لمّ الأرض' : 'Take the floor'} onClick={pickUp} className={`${lit(drawing && s.floor.length)} ${btn}`}>{ar ? 'لمّ' : 'Take'} {s.floor.length || ''}</button>
           <button type="button" data-lay disabled={!can.length} onClick={() => put(can)} className={`${lit(can.length)} ${btn}`}>{ar ? 'نزّل' : 'Lay'}</button>
@@ -403,15 +409,21 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
         {s.phase === 'sum' && !(s.winner !== null && read) && !counting && !mess && (peek ? (
           <button type="button" data-back onClick={() => setPeek(false)} className="arcade-btn-primary absolute left-1/2 -translate-x-1/2 -translate-y-1/2 z-[1100] px-4 py-2 rounded-xl text-sm font-extrabold shadow-2xl" style={{ top: px(0.42) }}>{ar ? 'رجّع النتيجة 📋' : 'Back to the result 📋'}</button>
         ) : (
-          <Board f={f} ar={ar} onNext={won < 0 && s.winner === null ? undefined : () => setMess(1)} rows={[us, 1 - us].map((t, i) => [teams[i], s.gain[t], s.scores[t], TEAM[i]])} note={
+          <Board f={f} ar={ar} onNext={won < 0 && s.winner === null ? undefined : () => setMess(1)} rows={[]} note={
             <>
               <div className="mb-1.5">{redeal(s) ? (ar ? 'ما حدا فتح المرك ولعب فيه: ما بينحسب شي، وبينخلط الورق من جديد 🔀' : 'Nobody opened and played the pack: nothing is counted and the cards are dealt again 🔀') : s.slam ? (ar ? '💥 خبطة! 80 لصفر' : '💥 Slam! 80 to 0') + (s.rules.slam === 1 ? '' : ar ? '. مرة تانية ورا بعض وبتخلص البرتية' : '. Once more in a row wins the game') : out >= 0 ? (ar ? (out === mine ? 'إنت سكّرت الجولة!' : `الجولة تسكّرت مع ${nameOf(f, out, ar)}`) : `${nameOf(f, out, ar)} went out!`) : ar ? 'خلص ورق السحب' : 'The stock is empty'}{out >= 0 && !s.slam && <small className="block text-xs opacity-80" data-out={out}>{ar ? `${out % 2 === us ? 'معنا' : 'معهم'} مروك بـ ${s.parts[out % 2][0]}، منهن مرك نضيف بـ 20` : `${teams[Number(out % 2 !== us)]}: morks for ${s.parts[out % 2][0]}, one of them clean`}</small>}</div>
-              {!s.slam && !redeal(s) && ['', ...names].map((n, k) => (k < 5 || out >= 0) && (
+              {['', ...names].map((n, k) => (!k || (!s.slam && !redeal(s) && (k < 5 || out >= 0))) && (
                 <div key={n} data-part={k} className="grid grid-cols-3 items-center text-xs sm:text-sm leading-relaxed font-num" dir={ar ? 'rtl' : 'ltr'}><span className="text-start opacity-80">{n}</span>{[us, 1 - us].map((t, i) => {
                   const p = s.parts[t][k - 1], list = sums(t);
                   return <span key={t} dir={k ? 'ltr' : undefined} style={{ color: TEAM[i] }}>{!k ? teams[i] : <>{p > 0 && '+'}{p}{k === 1 && list.length > 1 && <small className="block opacity-80 leading-tight">{list.join('+')}</small>}</>}</span>;
                 })}</div>
               ))}
+              {/* Under the column of each team: this deal, what they had before it, and both together */}
+              <div data-totals className="mt-1.5 pt-1.5 space-y-0.5 font-num font-extrabold border-t-2 border-current/30" dir={ar ? 'rtl' : 'ltr'}>
+                {(s.round > 1 ? [[ar ? 'هالدور' : 'This deal', s.gain], [ar ? 'قبل هالدور' : 'Before', s.scores.map((n, t) => n - s.gain[t])], [ar ? 'المجموع العام' : 'Total', s.scores]] as [string, number[]][] : [[ar ? 'المجموع' : 'Total', s.scores]] as [string, number[]][]).map(([n, of], k, all) => (
+                  <div key={n} className={`grid grid-cols-3 items-center ${k === all.length - 1 ? 'text-lg leading-tight' : 'text-sm opacity-90'}`}><span className="text-start text-sm">{n}</span>{[us, 1 - us].map((t, i) => <span key={t} dir="ltr" style={{ color: TEAM[i] }}>{of[t]}</span>)}</div>
+                ))}
+              </div>
               {won > -2 && <button type="button" data-peek onClick={() => setPeek(true)} className="arcade-btn mt-2 px-4 py-1.5 rounded-xl text-sm font-extrabold">{ar ? 'خبّي اللوحة وشوف الورق 👀' : 'Hide this and see the cards 👀'}</button>}
             </>
           } />

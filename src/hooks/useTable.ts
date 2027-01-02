@@ -18,7 +18,7 @@ export function useTable<S extends object>(
   home: () => S,
   act: (type: string, payload: any, seat: number) => void
 ) {
-  const { connected, me, seat, here, names } = useLink(), host = !connected || me === 1;
+  const { connected, me, seat, here, names, sits, abroad, left } = useLink(), host = !connected || me === 1;
   const doing = useRef(act), was = useRef(false), old = useRef<S | null>(null);
   doing.current = act;
   useEffect(() => {
@@ -49,7 +49,7 @@ export function useTable<S extends object>(
     [host]
   );
   const ask = (type: string, payload?: unknown) => (host ? doing.current(type, payload, 0) : void btManager.send({ game: id, type, payload }));
-  return { linked: connected, host, seat: connected ? seat : 0, here, names, ask };
+  return { linked: connected, host, seat: connected ? seat : 0, here, names, sits, abroad, left, ask };
 }
 
 /** Where the persons sit at a table for four: the first two `apart` places from each other, then the free places. */

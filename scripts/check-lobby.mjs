@@ -20,7 +20,7 @@ export function room(Lobby) {
   // A new object for every event: whatever it remembers by itself is lost when it sleeps
   return {
     lines,
-    async join(id, net = 'home', flag = '') { const r = await new Lobby(ctx).fetch({ url: `https://x/?${new URLSearchParams({ id, net, flag })}` }); return r.status === 101 ? lines.at(-1) : r.status; },
+    async join(id, net = 'home', flag = '', me = '') { const r = await new Lobby(ctx).fetch({ url: `https://x/?${new URLSearchParams({ id, net, flag, me })}` }); return r.status === 101 ? lines.at(-1) : r.status; },
     say: (l, x) => new Lobby(ctx).webSocketMessage(l, typeof x === 'string' ? x : JSON.stringify(x)),
     drop(l) { l.close(); new Lobby(ctx).webSocketClose(l); },
   };
@@ -44,6 +44,23 @@ if (process.argv[1]?.endsWith('check-lobby.mjs')) {
   assert.deepEqual(last(a), { missing: 8 }, 'nobody there');
   r.say(b, { to: last(c).code, n: 9, body: 'by number' });
   assert.equal(last(c).body, 'by number');
+
+  // Open tables: seen by whoever looks, except by those who may not come in; who only plays is not bothered with lists
+  const d = await r.join(id(20), 'h5', '🇸🇾', id(70)), e = await r.join(id(21), 'h6', '', id(71));
+  r.say(d, { show: 'Dana', world: true, look: false, open: 'mork:po', door: [] });
+  assert.deepEqual(last(d).near, [], 'no list for who does not look');
+  r.say(e, { world: true, look: true });
+  assert.deepEqual(last(e).near.find((x) => x.name.includes('Dana')), { id: id(20), name: '🇸🇾 Dana', me: id(70), open: 'mork:po' });
+  const quiet = d.got.length;
+  for (const [door, only, sees] of [[[id(71)], false, false], [[], true, false], [[id(71)], true, true]]) {
+    r.say(d, { show: 'Dana', world: true, look: false, open: 'mork:o', only, door });
+    assert.equal(last(e).near.some((x) => x.id === id(20)), sees, `door ${door} only ${only}`);
+  }
+  r.say(e, { to: id(20), n: 1, body: { t: 'ask' } });
+  assert.equal(last(d).me, id(71), 'the server says who asks');
+  assert.equal(d.got.length, quiet + 4);
+  r.drop(d);
+  r.drop(e);
 
   // They play: both leave the list, one drops out and comes back
   r.say(a, { world: true, with: [id(2)] });

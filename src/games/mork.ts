@@ -46,13 +46,14 @@ export interface Mork extends Play {
 }
 export const MORK_RULES: Rule[] = [
   LEVEL, SEATS,
+  { key: 'pace', ar: 'الحركة', en: 'Pace', pick: [[0, 'سريعة', 'Fast'], [1, 'بطيئة', 'Slow']] },
   yesNo('swap', 'الجوكر أو الـ 2 النازل بيتبدّل وبيتحرك؟', 'A stand-in may be replaced and moved?'),
   { key: 'first', ar: 'الفتوح على', en: 'Open with a mork of', pick: [[10, '10 أو 20', '10 or 20'], [20, '20 بس', 'Only 20']] },
   { key: 'full', ar: 'سيري كامل من القص للقص', en: 'A whole run, ace to ace', pick: [[1, '40', '40'], [0, '20 متل غيره', '20 like any other']] },
   yesNo('three', 'الفتوح الأخير بدو 3 ورقات بالإيد؟', 'Hold 3 cards to go out?'),
   { key: 'slam', ar: 'سكّروا والتاني ما فتح؟', en: 'Out before the others open?', pick: [[2, '80 لصفر، ومرتين ورا بعض ربح', '80 to 0, twice running wins'], [1, '80 لصفر', '80 to 0'], [0, 'عد', 'Count']] },
 ];
-export const MORK_BASE: Rules = { level: 0, seats: 2, swap: 1, first: 10, full: 1, three: 1, slam: 2 };
+export const MORK_BASE: Rules = { level: 0, seats: 2, pace: 0, swap: 1, first: 10, full: 1, three: 1, slam: 2 };
 /** A game saved before these rules were there goes on with the usual ones */
 const swaps = (s: Mork) => s.rules.swap !== 0;
 export const GOAL = 201;
@@ -179,6 +180,15 @@ export function newMork(rules: Rules = MORK_BASE, scores = [0, 0], dealer = Math
   return {
     rules: cleanRules(MORK_RULES, MORK_BASE, rules), phase: 'play', dealer, turn: first, hands: [0, 1, 2, 3].map((i) => take(i === first ? 15 : 14)), packs: [take(11), take(11)], stock: pack,
     open: [0, 0], floor: [], melds: [[], []], got: [], ban: -1, parts: [], slam: false, scores, gain: [], round, winner: null, trick: [], lead: first, voids: [], turns: 0,
+  };
+}
+/** The same game with everybody `by` chairs further: who sat at `by` sits at 0 */
+export function spin(s: Mork, by: number): Mork {
+  const at = (i: number) => (i < 0 ? i : (i - by + 4) % 4), odd = by % 2 > 0;
+  const seats = <T,>(l: T[]) => l.map((_, i) => l[(i + by) % 4]), teams = <T,>(l: T[]) => (odd && l.length ? [l[1], l[0]] : l), team = <T extends number | null | undefined>(t: T) => (odd && (t === 0 || t === 1) ? 1 - Number(t) : t) as T;
+  return {
+    ...s, dealer: at(s.dealer), turn: at(s.turn), lead: at(s.lead), hands: seats(s.hands), took: s.took && seats(s.took), threw: s.threw && seats(s.threw), same: s.same && seats(s.same),
+    open: teams(s.open), shut: s.shut && teams(s.shut), melds: teams(s.melds), parts: teams(s.parts), scores: teams(s.scores), gain: teams(s.gain), last: team(s.last), winner: team(s.winner),
   };
 }
 /** Nobody has thrown yet. The turns tell it: when the first card is taken, the floor is empty and the stock full once more. */
@@ -369,6 +379,8 @@ export function awaits(s: Mork, t: number, cards: number[]): boolean {
 }
 /** Does this step close in a stand-in that could still move from its end? Then it cannot go home, and a 20 stays a 10. */
 export const closes = (m: Meld, to: Meld) => m.suit >= 0 && standIns(to) > 0 && [m, to].map((x) => standsIn(x, 0) || standsIn(x, x.cards.length - 1)).join() === 'true,false';
+/** Does this step fill the home of a two that stands in further up in its own run? When the missing card comes that two has nowhere to go, and a 20 stays a 10. */
+export const locks = (s: Mork, m: Meld, to: Meld) => m.at > 1 && to.suit >= 0 && to.at < 2 && standIns(to) > 0 && m.cards.some((c, i) => own(c, m.suit) && standsIn(m, i) && m.at + i < 13 && !gone(s, m, m.at + i));
 /** Can this clean run still become a clean mork? Not when both cards of a place it needs lie on the table already, or time is short. With `jokers` 1: can it still become a mork of ten? */
 export function hopeful(s: Mork, m: Meld, jokers = 0): boolean {
   const n = m.cards.length;
@@ -422,7 +434,7 @@ function finish(s: Mork, seat: number, quick: boolean): Mork | null {
     x.melds[t].forEach((m, i) => {
       for (const c of hand) {
         const to = adds(m, [c], swaps(s))[0];
-        if (to) steps.push([(standIns(to) > standIns(m) ? 2 : 1) + Math.max(0, worth(m, s.rules) - worth(to, s.rules)) + (standIns(to) && hopeful(s, m) ? m.cards.length : 0) - (worth(to, s.rules) > worth(m, s.rules) ? 1 : 0) - (own(c, m.suit) ? 0.5 : 0), add(x, seat, i, [c])]);
+        if (to) steps.push([(standIns(to) > standIns(m) ? 2 : 1) + Math.max(0, worth(m, s.rules) - worth(to, s.rules)) + (standIns(to) && hopeful(s, m) ? m.cards.length : 0) + (swaps(s) && locks(s, m, to) ? 9 : 0) - (worth(to, s.rules) > worth(m, s.rules) ? 1 : 0) - (own(c, m.suit) ? 0.5 : 0), add(x, seat, i, [c])]);
       }
     });
     for (const [, y] of steps.filter((m) => m[1] !== x && (!quick || m[0] < 3)).sort((a, b) => a[0] - b[0])) if (y.open[t] > s.open[t] || y.phase === 'sum' ? good(y) : go(y)) return y;
@@ -468,7 +480,7 @@ function pave(s: Mork, seat: number): Mork | null {
     if (first && ready(x, mate)) return first;
     const step = (more: number, y: Mork) => y !== x && y.phase === 'play' && y.open[t] === s.open[t] && ways.push([harm + more, y, first ?? y]);
     for (const cards of [...finds(hand), ...burnt(hand)]) layouts(cards).forEach((m, k) => useful(m, x) && step(1 + cards.filter(wild).length * 3, lay(x, seat, cards, k)));
-    x.melds[t].forEach((m, i) => hand.forEach((c) => adds(m, [c], swaps(s)).slice(0, 3).forEach((to, k) => useful(to, x) && step((wild(c) ? 3 : 0.5) + Math.max(0, worth(m, s.rules) - worth(to, s.rules)) + (standIns(to) > standIns(m) && hopeful(s, m) ? m.cards.length : 0), add(x, seat, i, [c], k)))));
+    x.melds[t].forEach((m, i) => hand.forEach((c) => adds(m, [c], swaps(s)).slice(0, 3).forEach((to, k) => useful(to, x) && step((wild(c) ? 3 : 0.5) + Math.max(0, worth(m, s.rules) - worth(to, s.rules)) + (standIns(to) > standIns(m) && hopeful(s, m) ? m.cards.length : 0) + (swaps(s) && locks(s, m, to) ? 9 : 0), add(x, seat, i, [c], k)))));
   }
   return null;
 }
@@ -532,7 +544,7 @@ export function think(s: Mork, seat: number, level: number): Mork {
       const [to] = adds(m, [c], swaps(s));
       const has = to ? worth(to, s.rules) : 0;
       if (!to || (!sure && blind()) || has < had) continue;
-      if (!late && swaps(s) && closes(m, to) && (mayOpen(s, t) || has <= had)) continue;
+      if (swaps(s) && ((!late && closes(m, to)) || (s.stock.length > 3 && locks(s, m, to))) && (mayOpen(s, t) || has <= had)) continue;
       // An ace in front locks the two up for nothing, and breaks aces that lie as equal cards
       if (!late && to.suit >= 0 && !to.at && m.at && has <= had) continue;
       const n = to.cards.length, gain = has > had, next = add(s, seat, i, [c]);
