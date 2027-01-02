@@ -9,7 +9,16 @@ import { getGlobalRankState } from './globalRank';
 export type ConnectionMode = 'none' | 'tabs' | 'webrtc';
 export type PlayerRole = 'host' | 'guest' | null;
 
+/**
+ * The language the devices speak. Messages may get new fields at any time, whoever does not know them ignores them. Raise this by one
+ * only when a version can no longer play with the one before: then they do not see each other's open tables, and whoever is behind
+ * updates at the first word from a newer one.
+ */
+export const TALK: number = 1;
+
 export interface P2PMessage {
+  /** TALK of the sender, from 2 on */
+  talk?: number;
   game: string;
   type: string;
   payload?: unknown;
@@ -177,7 +186,7 @@ class OfflineP2PManager {
   private places(names: string[]) {
     const here = [0, ...this.links.map((l) => l.seat!)].sort(), calm = [isCalm(), ...[1, 2, 3].map((p) => Boolean(this.status.calm[p]))], off = this.status.off.filter((p) => here.includes(p));
     this.updateStatus({ mode: 'webrtc', connected: true, role: 'host', peerLabel: 'Wi-Fi', me: 0, here, names, calm, off });
-    for (const l of this.links) l.send(JSON.stringify({ game: 'system', type: 'PLACES', payload: { me: l.seat, here, names, sits: this.status.sits, whos: this.status.whos, calm, off }, from: this.peerId }));
+    for (const l of this.links) l.send(JSON.stringify({ game: 'system', type: 'PLACES', payload: { me: l.seat, here, names, sits: this.status.sits, whos: this.status.whos, calm, off }, from: this.peerId, talk: TALK > 1 ? TALK : undefined }));
   }
 
   /** The host's device says who fell asleep and who is back */
@@ -216,6 +225,7 @@ class OfflineP2PManager {
     try {
       const msg = JSON.parse(text) as P2PMessage;
       msg.seat = link.seat || 0;
+      if (msg.talk! > TALK) return void window.dispatchEvent(new Event('pocketplay:old'));
       if (msg.game === 'system' && msg.type === 'HELLO' && link.seat) {
         const names = [...this.status.names];
         names[link.seat] = String(msg.payload || '').slice(0, 14);
@@ -824,7 +834,7 @@ class OfflineP2PManager {
   }
 
   public send(msg: P2PMessage) {
-    const packet: P2PMessage = { ...msg, from: this.peerId };
+    const packet: P2PMessage = { ...msg, from: this.peerId, talk: TALK > 1 ? TALK : undefined };
     if (this.status.mode === 'tabs' && this.channel) {
       this.channel.postMessage(packet);
     } else if (this.links.length) {
