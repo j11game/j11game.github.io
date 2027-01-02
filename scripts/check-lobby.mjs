@@ -60,6 +60,7 @@ if (process.argv[1]?.endsWith('check-lobby.mjs')) {
   assert.equal(last(d).me, id(71), 'the server says who asks');
   assert.equal(d.got.length, quiet + 4);
   r.drop(d);
+  assert.equal(last(e).lost, id(20), 'a broken line is told apart from a closed table');
   r.drop(e);
 
   // They play: both leave the list, one drops out and comes back
