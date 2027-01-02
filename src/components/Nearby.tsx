@@ -54,9 +54,11 @@ export const Nearby: React.FC<{ ar: boolean; onDown: () => void }> = ({ ar, onDo
               ))}
             </div>
           )}
-          {s?.list.map((d) => (
-            <button key={d.id} type="button" data-device onClick={() => ask(d)} className="arcade-btn-primary w-full py-5 px-4 rounded-2xl text-xl font-black cursor-pointer active:scale-95 transition-transform" dir="auto">{d.name}</button>
-          ))}
+          <div className="space-y-2 max-h-[45vh] overflow-y-auto">
+            {s?.list.map((d) => (
+              <button key={d.id} type="button" data-device onClick={() => ask(d)} className={`arcade-btn-primary w-full ${s.list.length > 4 ? 'py-3 text-base' : 'py-5 text-xl'} px-4 rounded-2xl font-black cursor-pointer active:scale-95 transition-transform`} dir="auto">{d.name}</button>
+            ))}
+          </div>
           {!s?.list.length && !friends.length && (
             <div className="text-center space-y-2 py-4">
               <Wifi className="w-14 h-14 mx-auto animate-pulse arcade-accent" />
