@@ -10,6 +10,7 @@ import { chair, useTable } from '../hooks/useTable';
 import { cardNo, cleanRules, face, type Play, type Rule, type Rules } from '../games/tricks';
 import { CardTable, type Laid } from './CardTable';
 import { DeckPicker } from './DeckPicker';
+import { useDoor, Tables, Who } from './Tables';
 
 /** What a game for four people has to answer; everything else around the table is shared. */
 export interface FourGame<S> {
@@ -31,6 +32,8 @@ export interface FourGame<S> {
   partners: (r: Rules) => boolean;
   /** The cards were just dealt. Usual: all 52 are in the hands */
   dealt?: (s: S) => boolean;
+  /** The game seen from another chair. Who has this lets others take the chairs of the computer in the middle of a game, see Tables.tsx */
+  spin?: (s: S, by: number) => S;
 }
 type Table = Play & { rules: Rules };
 const key = (id: string) => `pocketplay_rules_${id}`;
@@ -47,19 +50,25 @@ export function useFour<S extends Table>(g: FourGame<S>) {
   };
   const fresh = () => g.fresh(mineRules());
   const [state, setState] = useState<S>(() => load() || fresh());
-  const [sheet, setSheet] = useState<'new' | 'rules' | 'look' | null>(() => (load() ? null : 'new'));
+  const [sheet, setSheet] = useState<'new' | 'rules' | 'look' | 'tables' | number | null>(() => (load() ? null : 'new'));
   // Places of strangers who do not play any more
   const idle = useRef(new Set<number>());
-  const { linked, host, seat, here, names, ask } = useTable<S>(g.id, state, setState, fresh, () => load() || fresh(), (type, payload, from) => {
-    idle.current.delete(chair(from, state.rules.seats));
+  // Where I sat as long as we were linked through an open table: the game goes on from there when the others are gone
+  const sat = useRef({ host: false, at: 0, abroad: false });
+  const home = () => (g.spin && sat.current.abroad && (sat.current.host || left) ? g.spin(state, sat.current.host ? 0 : sat.current.at) : load() || fresh());
+  const { linked, host, seat, here, names, sits, abroad, left, ask } = useTable<S>(g.id, state, setState, () => (g.spin && btManager.status.abroad ? state : fresh()), home, (type, payload, from) => {
+    idle.current.delete(at(from));
+    if (from && btManager.status.abroad && (type === 'NEW' || type === 'RULES')) return;
     if (type === 'NEW') setState(g.fresh(payload || state.rules));
-    else if (type === 'RULES') setState((s) => ({ ...s, rules: cleanRules(g.all, g.base, { ...s.rules, level: payload?.level }) }));
+    else if (type === 'RULES') setState((s) => ({ ...s, rules: cleanRules(g.all, g.base, { ...s.rules, level: payload?.level, pace: payload?.pace }) }));
     else if (type === 'NEXT') setState((s) => (g.waiting(s).length ? s : g.auto(s)?.[1](s) || s));
-    else setState((s) => g.act(s, chair(from, s.rules.seats), type, payload));
+    else setState((s) => g.act(s, at(from), type, payload));
   });
-  const { rules } = state, mine = chair(seat, rules.seats), over = g.winners(state);
-  const person = (i: number) => here.find((p) => chair(p, rules.seats) === i) ?? -1, human = (i: number) => person(i) >= 0;
-  const friends = g.partners(rules), together = friends && rules.seats === 2;
+  const { rules } = state, at = (p: number) => sits[p] ?? chair(p, rules.seats), mine = at(seat), over = g.winners(state);
+  const person = (i: number) => here.find((p) => at(p) === i) ?? -1, human = (i: number) => person(i) >= 0;
+  const friends = g.partners(rules), together = friends && here.every((p) => at(p) % 2 === mine % 2);
+  if (linked) sat.current = { host, at: mine, abroad };
+  const door = useDoor({ game: g.spin && g.id, sheet, setSheet, linked, abroad, host, seat, here, names, free: over || (sheet && sheet !== 'tables') ? '' : `${human(2) ? '' : 'p'}${human(1) && human(3) ? '' : 'o'}` });
 
   // The host's phone keeps the time and plays for whoever is not a person
   useEffect(() => {
@@ -115,14 +124,14 @@ export function useFour<S extends Table>(g: FourGame<S>) {
     setSheet(null);
     ask(again ? 'NEW' : 'RULES', r);
   };
-  return { g, state, ask, linked, mine, human, called: (i: number) => names[person(i)], over, won, sheet, setSheet, start, dealt: spread === deal.current, gone: gone.current.to, partners: friends };
+  return { g, state, ask, linked, abroad, host, door, person, mine, human, called: (i: number) => names[person(i)], over, won, sheet, setSheet, start, dealt: spread === deal.current, gone: gone.current.to, partners: friends };
 }
 export type Four<S extends Table> = ReturnType<typeof useFour<S>>;
 
 const BOTS = [['إنت', 'أبو خليل', 'أبو عرب', 'أبو العبد'], ['You', 'Abu Khalil', 'Abu Arab', 'Abu Abed']];
 /** Everyone sees themselves at the bottom; the next player sits at the right. */
 export const placeOf = (i: number, mine: number) => (i - mine + 4) % 4;
-export const nameOf = (f: Four<any>, i: number, ar: boolean) => (f.human(i) && i !== f.mine ? f.called(i) || (ar ? 'صاحبك' : 'Friend') : BOTS[ar ? 0 : 1][placeOf(i, f.mine)]);
+export const nameOf = (f: Four<any>, i: number, ar: boolean) => (f.human(i) && i !== f.mine ? f.called(i) || (ar ? (f.abroad ? 'لاعب' : 'صاحبك') : f.abroad ? 'Player' : 'Friend') : BOTS[ar ? 0 : 1][placeOf(i, f.mine)]);
 const SPOTS: React.CSSProperties[] = [
   { left: 'max(6px, calc(50% - var(--u) * 5.7))', bottom: 'calc(var(--u) * 2.2 + 10px)' },
   { right: 4, top: '22%' },
@@ -187,8 +196,11 @@ export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard
   return (
     <div className="pp-fill pp-cards pp-fan flex flex-col gap-1.5 p-1.5" dir={ar ? 'rtl' : 'ltr'}>
       <div className="flex flex-wrap items-center gap-1.5">
-        <button type="button" data-new onClick={() => f.setSheet('new')} className="arcade-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold"><PlayIcon className="w-3.5 h-3.5" />{ar ? 'جديدة' : 'New'}</button>
-        <button type="button" data-rules onClick={() => f.setSheet('rules')} className="arcade-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold"><SlidersHorizontal className="w-3.5 h-3.5" />{ar ? 'الشروط' : 'Rules'}</button>
+        {(!f.abroad || f.host) && <button type="button" data-new onClick={() => f.setSheet('new')} className="arcade-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold"><PlayIcon className="w-3.5 h-3.5" />{ar ? 'جديدة' : 'New'}</button>}
+        {(!f.abroad || f.host) && <button type="button" data-rules onClick={() => f.setSheet('rules')} className="arcade-btn flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold"><SlidersHorizontal className="w-3.5 h-3.5" />{ar ? 'الشروط' : 'Rules'}</button>}
+        {f.g.spin && (!f.linked || f.abroad) && (f.host || !f.linked
+          ? <button type="button" data-tables onClick={() => f.setSheet('tables')} aria-label={ar ? 'العب مع ناس' : 'Play with people'} className="arcade-btn px-2 py-1 rounded-lg">🌍</button>
+          : <button type="button" data-leave onClick={() => btManager.disconnect()} className="arcade-btn px-2.5 py-1.5 rounded-lg text-xs font-bold">🚪 {ar ? 'اطلع' : 'Leave'}</button>)}
         <DeckPicker ar={ar} />
         {bar}
       </div>
@@ -197,14 +209,20 @@ export function FourTable<S extends Table>({ f, ar, lay, chip, bar, turn, onCard
           const at = placeOf(i, mine), on = turn.includes(i), c = f.partners ? TEAM[(i - mine + 4) % 2] : ALONE[at];
           return (
             <div key={i} data-seat={at} className="absolute z-[500] pointer-events-none rounded-xl px-2 py-0.5 text-center text-[11px] sm:text-sm font-bold text-white leading-tight whitespace-nowrap transition-shadow" style={{ ...spots[at], background: '#10141fd9', border: `1.5px solid ${c}`, boxShadow: on ? `0 0 0 2px ${c}, 0 0 16px ${c}` : undefined }}>
-              <div style={{ color: c }}>{nameOf(f, i, ar)}</div>
+              <div style={{ color: c }}>
+                {f.linked && i !== mine && (f.human(i) ? '👤 ' : '🤖 ')}
+                {f.abroad && f.human(i) && i !== mine ? <button type="button" data-who={at} onClick={() => f.setSheet(f.person(i))} className="pointer-events-auto underline decoration-dotted underline-offset-2">{nameOf(f, i, ar)}</button> : nameOf(f, i, ar)}
+              </div>
               {chip(i)}
             </div>
           );
         })}
         {children}
+        {f.door.news && <b data-news role="status" dir="auto" className="drew" style={{ zIndex: 1095, insetInline: 0, top: 'calc(var(--pad) + var(--u) * 1.05)', borderColor: 'var(--arcade-primary)' }}>{f.door.news(ar)}</b>}
       </CardTable>
-      {f.sheet && f.sheet !== 'look' && <RuleSheet f={f} ar={ar} />}
+      {(f.sheet === 'new' || f.sheet === 'rules') && <RuleSheet f={f} ar={ar} />}
+      {f.sheet === 'tables' && <Tables ar={ar} game={f.g.id} linked={f.linked} door={f.door} close={() => f.setSheet(null)} />}
+      {typeof f.sheet === 'number' && f.linked && <Who ar={ar} place={f.sheet} host={f.host} name={nameOf(f, [0, 1, 2, 3].find((i) => f.person(i) === f.sheet) ?? 0, ar)} close={() => f.setSheet(null)} />}
     </div>
   );
 }
@@ -225,7 +243,7 @@ export const goOn = (f: Four<any>) => (f.ask('NEXT'), void (!f.linked && setTime
 export function Board<S extends Table>({ f, ar, rows, note, onNext }: { f: Four<S>; ar: boolean; rows: [name: string, hand: number, all: number, color: string][]; note?: React.ReactNode; onNext?: () => void }) {
   return (
     <Middle title={note}>
-      <div data-sum className="text-sm space-y-1 font-num">
+      {rows.length > 0 && <div data-sum className="text-sm space-y-1 font-num">
         {rows.map(([name, hand, all, color]) => (
           <div key={name} className="grid grid-cols-3 items-center rounded-lg px-2 py-1 font-bold" style={{ background: `${color}22` }}>
             <span className="text-start" style={{ color }}>{name}</span>
@@ -233,14 +251,14 @@ export function Board<S extends Table>({ f, ar, rows, note, onNext }: { f: Four<
             <span dir="ltr" className="text-lg font-extrabold leading-none">{all}</span>
           </div>
         ))}
-      </div>
+      </div>}
       <button type="button" data-next onClick={() => (onNext ? onNext() : goOn(f))} className="arcade-btn-primary w-full py-2 rounded-xl font-extrabold">{ar ? 'كمّل' : 'Go on'}</button>
     </Middle>
   );
 }
 
 const RuleSheet = <S extends Table>({ f, ar }: { f: Four<S>; ar: boolean }) => {
-  const [r, setR] = useState<Rules>(f.state.rules), now = f.state.rules, fresh = f.sheet === 'new' || f.g.all.some(({ key: k }) => k !== 'level' && r[k] !== now[k]);
+  const [r, setR] = useState<Rules>({ ...f.g.base, ...f.state.rules }), now: Rules = { ...f.g.base, ...f.state.rules }, fresh = f.sheet === 'new' || f.g.all.some(({ key: k }) => k !== 'level' && k !== 'pace' && r[k] !== now[k]);
   return (
     <div className="fixed inset-0 z-[45] flex items-center justify-center bg-black/70 p-3" dir={ar ? 'rtl' : 'ltr'} onClick={() => f.setSheet(null)}>
       <div data-sheet className="arcade-mother-board rounded-3xl p-4 w-full max-w-md max-h-full flex flex-col gap-3" role="dialog" onClick={(e) => e.stopPropagation()}>
