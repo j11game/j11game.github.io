@@ -5,16 +5,18 @@ import { btManager, MOST, myName, type Link } from './bluetooth';
  * one tap. On one Wi-Fi the server only passes the greeting on and they talk directly; where a router keeps them apart, and with
  * everybody from the list of the whole world, the messages of the game go through the server. Nothing gets lost on that way: each
  * letter is repeated until the other device says that it came, and whoever drops out, even by closing the page, comes back to the same game.
+ * A game against the computer may be open as well (openTable): whoever finds it in the list takes the chair of a computer player at once.
  * Whoever closes the window of the world stays on the list for a while and plays on until somebody asks.
  */
 const LOBBY = 'wss://pocketplay-lobby.j11game.workers.dev';
-export interface Near { id: string; name: string; hosts?: boolean }
-type Note = { t: 'ask' | 'yes' | 'no' | 'offer' | 'answer' | 'relay' | 'm' | 'bye'; name?: string; code?: string; sdp?: string; d?: object[] };
-interface Peer { host: boolean; pc?: RTCPeerConnection; relay?: Link; timer?: number; /** Does not answer since this time; `off`: the server says that the line is closed */ lost?: number; off?: boolean }
+export interface Near { id: string; name: string; hosts?: boolean; /** The player behind it, and the free chairs of an open table: mork:po */ me?: string; open?: string }
+export type Sit = 'p' | 'o';
+type Note = { t: 'ask' | 'yes' | 'no' | 'offer' | 'answer' | 'relay' | 'm' | 'bye'; name?: string; code?: string; sdp?: string; d?: object[]; sit?: Sit };
+interface Peer { host: boolean; /** From the world, not from this home */ far: boolean; sit?: number[]; who?: string; name?: string; pc?: RTCPeerConnection; relay?: Link; timer?: number; /** Does not answer since this time; `off`: the server says that the line is closed */ lost?: number; off?: boolean }
 
 /** Games over the server survive a reload: who I was and with whom I played */
 const SEATS = 'pp_seats', WAIT = 120_000;
-interface Seats { key: string; world: boolean; at: number; peers: Array<{ id: string; host: boolean; seat?: number }> }
+interface Seats { key: string; world: boolean; at: number; peers: Array<{ id: string; host: boolean; seat?: number; sit?: number; who?: string }> }
 const old = ((): Seats | null => {
   try {
     const x = JSON.parse(localStorage.getItem(SEATS) || 'null');
@@ -22,10 +24,26 @@ const old = ((): Seats | null => {
   } catch { return null; }
 })();
 export const resumes = Boolean(old);
-const KEY = old?.key || Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+const secret = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => b.toString(16).padStart(2, '0')).join('');
+/** The mailbox of this tab, and the player in all tabs: others only see what the server makes of them */
+const KEY = old?.key || secret(), ME = localStorage.getItem('pp_me') || secret();
+localStorage.setItem('pp_me', ME);
+
+/** The players met at open tables, those with a mark first: 1 a friend, -1 never again */
+export interface Mate { id: string; name: string; k: number }
+const MATES = 'pp_mates';
+export const mates = (): Mate[] => {
+  try { return JSON.parse(localStorage.getItem(MATES) || '[]'); } catch { return []; }
+};
+export function know(id = '', name = '', k?: number) {
+  if (!id) return;
+  const all = mates(), m = all.find((x) => x.id === id);
+  localStorage.setItem(MATES, JSON.stringify([{ id, name: name || m?.name || '', k: k ?? m?.k ?? 0 }, ...all.filter((x) => x.id !== id)].sort((a, b) => Math.abs(b.k) - Math.abs(a.k)).slice(0, 30)));
+}
+const marked = (k: number) => mates().filter((m) => m.k === k).map((m) => m.id);
 function keepSeats() {
-  const list = [...peers].filter(([, p]) => p.relay).map(([id, p]) => ({ id, host: p.host, seat: p.relay!.seat }));
-  if (list.length) localStorage.setItem(SEATS, JSON.stringify({ key: KEY, world, at: Date.now(), peers: list } satisfies Seats));
+  const list = [...peers].filter(([, p]) => p.relay).map(([id, p]) => ({ id, host: p.host, seat: p.relay!.seat, sit: btManager.status.sits[p.relay!.seat!], who: p.who }));
+  if (list.length) localStorage.setItem(SEATS, JSON.stringify({ key: KEY, world: [...peers.values()].some((p) => p.far), at: Date.now(), peers: list } satisfies Seats));
   else localStorage.removeItem(SEATS);
 }
 /** After this many ms without a direct way the server carries the messages */
@@ -35,16 +53,26 @@ const fresh = () => ({ code: '', list: [] as Near[], ask: null as Near | null, w
 export type NearState = ReturnType<typeof fresh>;
 /** Shows everybody who is looking for a game, not only the same Wi-Fi */
 export let world = false;
+/** The open table as the others see it, '' when there is none, and whether only friends may come in */
+let table = '', only = false;
+/** Who looks at the open tables */
+const eyes = new Set<(s: NearState) => void>();
+const far = () => !seen || world;
 /** Until when this device stays on the list of the world with the window closed */
 let until = 0;
 const STAY = 15 * 60_000;
 let state = fresh(), seen = false, running = false, got = 0, tell: (s: NearState) => void = () => {};
-const set = (p: Partial<NearState>) => tell((state = { ...state, ...p }));
+const set = (p: Partial<NearState>) => {
+  tell((state = { ...state, ...p }));
+  eyes.forEach((fn) => fn(state));
+};
 
 /** The line to the server. `told` is what it knows about this device, `heard` and `pinged` show whether it still lives */
 let ws: WebSocket | undefined, told = '', heard = 0, pinged = 0, miss = 0, next = 0, down = 0;
+/** The last list. The server does not repeat it when a window is closed and opened again in no time */
+let latest = { all: false, list: [] as Near[] };
 function dial() {
-  const w = (ws = new WebSocket(`${LOBBY}/?key=${KEY}`));
+  const w = (ws = new WebSocket(`${LOBBY}/?key=${KEY}&me=${ME}`));
   told = '';
   heard = pinged = Date.now();
   w.onmessage = ({ data }) => {
@@ -57,13 +85,14 @@ function dial() {
       w.send(JSON.stringify({ to: m.src, got: m.n }));
       if (had.has(m.src + m.n)) return;
       had.add(m.src + m.n);
-      try { read(m.src, m.body); } catch { /* not for us */ }
+      try { read(m.src, m.body, m.me); } catch { /* not for us */ }
     } else if (m.got || m.missing) waiting.get(m.got || m.missing)?.(m);
     else {
       if (m.away) for (const [id, p] of peers) {
         const off = m.away.includes(id);
         if (off !== !!p.off) p.lost = (p.off = off) ? p.lost || Date.now() : 0;
       }
+      latest = { all: told.includes('"world":true'), list: m.near };
       set({ code: m.code, list: m.near, down: false });
     }
   };
@@ -75,6 +104,7 @@ function dial() {
     // The same player went on in another tab
     if (e.code === 4000) {
       seen = false;
+      table = '';
       peers.forEach((p, id) => { peers.delete(id); p.relay && btManager.leave(p.relay); });
     }
   };
@@ -138,6 +168,8 @@ function relay(id: string, p: Peer, seat?: number) {
   };
   p.relay = {
     seat,
+    sit: p.far ? p.sit || [] : undefined,
+    who: p.who,
     send: (text) => {
       // A newer picture of the whole table makes the waiting one useless
       if (text.includes('"type":"STATE"')) box = box.filter((x) => !x.includes('"type":"STATE"'));
@@ -151,16 +183,17 @@ function relay(id: string, p: Peer, seat?: number) {
     },
   };
   btManager.join(p.relay, p.host ? 'host' : 'guest');
-  if (world) btManager.meet();
+  if (p.far) btManager.meet();
+  know(p.who, p.name);
   keepSeats();
   set({ wait: null, ask: null });
 }
 
 async function connect(id: string, host: boolean, sdp?: string) {
-  const p: Peer = peers.get(id) || { host };
+  const w = state.wait, p: Peer = peers.get(id) || { host, far: far() || !!w?.open, who: w?.me, name: w?.name };
   peers.set(id, p);
   // Between two countries the direct way fails too often, and it would show each of them the address of the other
-  if (host && world) return detour(id, p);
+  if (host && p.far) return detour(id, p);
   if (!host && btManager.status.connected) btManager.disconnect();
   if (!host && !sdp) {
     p.timer = window.setTimeout(() => { end(id); set({ wait: null, say: 'no' }); }, 30000);
@@ -172,7 +205,7 @@ async function connect(id: string, host: boolean, sdp?: string) {
       clearTimeout(p.timer);
       // The host may have given up at this very moment and switched to the server
       window.setTimeout(() => peers.get(id) === p && !p.relay && peers.delete(id), host ? 0 : 3000);
-      if (world) btManager.meet();
+      if (p.far) btManager.meet();
       set({ wait: null, ask: null });
     });
     if (host) open(pc.createDataChannel('arcade'));
@@ -198,14 +231,23 @@ function detour(id: string, p: Peer) {
 /** Who has guests already stays the host, otherwise the one everybody taps on. */
 const hosting = () => btManager.status.connected && btManager.status.role === 'host';
 
-function read(from: string, n: Note) {
+/** Somebody takes a chair at the open table: nobody has to say yes */
+function enter(who: Near, sit: Sit | undefined) {
+  const free = table.split(':')[1], ok = !state.wait && sit && free.includes(sit) && (only ? marked(1).includes(who.me!) : !marked(-1).includes(who.me!));
+  if (!ok) return void post(who.id, { t: 'no', code: state.code }).catch(() => {});
+  peers.set(who.id, { host: true, far: true, sit: sit === 'o' ? [1, 3] : [2], who: who.me, name: who.name });
+  answer(who, true);
+}
+
+function read(from: string, n: Note, me = '') {
   const p = peers.get(from), w = state.wait;
   if (n.t === 'm') return p ? void (p.relay && n.d?.forEach((x) => btManager.take(p.relay!, JSON.stringify(x)))) : void post(from, { t: 'bye' }).catch(() => {});
   if (n.t === 'bye') return void (p && end(from));
   if (n.t === 'ask') {
-    const who = { id: from, name: String(n.name || '').slice(0, 24), hosts: n.sdp === 'host' };
+    const who = { id: from, name: String(n.name || '').slice(0, 24), hosts: n.sdp === 'host', me: String(me) };
     // Both tapped each other at the same moment: the smaller number asks, the other one says yes
     if (w && (w.id === from || w.id === n.code)) return void (state.code > String(n.code) && answer(who, true));
+    if (table && (n.sit || !seen)) return enter(who, n.sit);
     if (seen && !state.ask) set({ ask: who });
     else if (state.ask?.id !== from) post(from, { t: 'no', code: state.code }).catch(() => {});
     return;
@@ -222,13 +264,13 @@ export function answer(who: Near, yes: boolean) {
   set({ ask: null, wait: yes ? who : null });
   const host = !who.hosts || hosting();
   if (yes && !host) void connect(who.id, false);
-  post(who.id, { t: yes ? 'yes' : 'no', code: state.code, sdp: host ? 'host' : undefined }).then(() => { if (yes && host) void connect(who.id, true); }).catch(() => set({ wait: null, say: 'no' }));
+  post(who.id, { t: yes ? 'yes' : 'no', code: state.code, sdp: host ? 'host' : undefined }).then(() => { if (yes && host) void connect(who.id, true); }).catch(() => { end(who.id); set({ wait: null, say: 'no' }); });
 }
 
 /** Asks a device from the list, or by the number it shows. */
-export function ask(who: Near) {
+export function ask(who: Near, sit = who.open?.split(':')[1][0] as Sit | undefined) {
   set({ wait: who, say: '' });
-  post(who.id, { t: 'ask', name: label(), code: state.code, sdp: hosting() ? 'host' : undefined })
+  post(who.id, { t: 'ask', name: label(), code: state.code, sdp: hosting() ? 'host' : undefined, sit })
     .then((r) => r.missing && set({ wait: null, say: 'missing' }))
     .catch(() => set({ wait: null, say: 'no' }));
 }
@@ -237,7 +279,7 @@ export const stopAsking = () => set({ wait: null });
 async function listen() {
   if (running) return;
   running = true;
-  for (; seen || peers.size; await new Promise((r) => setTimeout(r, 300))) {
+  for (; seen || table || eyes.size || peers.size; await new Promise((r) => setTimeout(r, 300))) {
     const now = Date.now();
     if (until && now > until) {
       until = 0;
@@ -248,19 +290,20 @@ async function listen() {
       if (now >= next) dial();
     } else if (now - (pinged > heard ? pinged : now) > 8000 || (ws.readyState === 0 && now - pinged > 10_000)) hangUp();
     else if (ws.readyState === 1) {
-      if (now - pinged > 30_000) {
+      if (now - pinged > (seen || peers.size ? 30_000 : 60_000)) {
         ping();
         if (peers.size) keepSeats();
       }
       // Nobody answers from a screen that is off
-      const show = seen && state.code && !(until && document.hidden) && (hosting() || !btManager.status.connected) ? label() : undefined;
-      const hello = JSON.stringify({ show, world, with: [...peers].filter(([, p]) => p.relay).map(([id]) => id) });
+      const here = state.code && (hosting() || !btManager.status.connected), open = here && table && far() && !document.hidden ? table : undefined;
+      const show = here && ((seen && !(until && document.hidden)) || open) ? label() : undefined;
+      const hello = JSON.stringify({ show, world: far(), look: seen || eyes.size > 0, open, ...(open && { only, door: marked(only ? 1 : -1) }), with: [...peers].filter(([, p]) => p.relay).map(([id]) => id) });
       if (hello !== told) ws.send((told = hello));
     }
     // Who plays over the server: say who dropped out, and give up only after two minutes
     for (const [id, p] of [...peers]) if (p.relay && now - (p.lost || down || now) > WAIT) end(id);
-    const far = [...peers.values()].filter((p) => p.relay);
-    const lost = !far.length ? '' : down && now - down > 1500 ? 'me' : far.some((p) => p.lost) ? 'them' : '';
+    const over = [...peers.values()].filter((p) => p.relay);
+    const lost = !over.length ? '' : down && now - down > 1500 ? 'me' : over.some((p) => p.lost) ? 'them' : '';
     if (lost !== (btManager.status.lost || '')) btManager.miss(lost);
   }
   hangUp();
@@ -281,7 +324,7 @@ window.addEventListener('pagehide', () => peers.size && keepSeats());
 export function watchNear(fn: (s: NearState) => void, all = false): () => void {
   tell = fn;
   seen = true;
-  state = { ...fresh(), code: state.code, ask: until ? state.ask : null };
+  state = { ...fresh(), code: state.code, list: told && latest.all === all ? latest.list : [], ask: until ? state.ask : null };
   until = 0;
   world = all;
   set({});
@@ -292,11 +335,30 @@ export function watchNear(fn: (s: NearState) => void, all = false): () => void {
     seen = false;
   };
 }
+/** A game against the computer that others may come into: '' closes it */
+export function openTable(show: string, friends: boolean) {
+  [table, only] = [show, friends];
+  if (show) void listen();
+}
+/** Shows the open tables of a game as long as somebody looks */
+export function watchTables(game: string, fn: (list: Near[], s: NearState) => void) {
+  const eye = (s: NearState) => {
+    const no = marked(-1);
+    fn(s.list.filter((d) => d.open?.startsWith(`${game}:`) && !no.includes(d.me!)), s);
+  };
+  eyes.add(eye);
+  eye(state);
+  void listen();
+  return () => void eyes.delete(eye);
+}
+/** The player at a place, and sending somebody away */
+export const whoIs = (place: number) => btManager.status.whos[place] || (place ? '' : [...peers.values()].find((p) => !p.host)?.who || '');
+export const sendAway = (place: number) => peers.forEach((p, id) => p.relay?.seat === place && end(id));
 export const full = () => btManager.status.here.length >= MOST;
 if (old) {
   world = old.world;
-  old.peers.sort((a, b) => (a.seat || 0) - (b.seat || 0)).forEach(({ id, host, seat }) => {
-    const p: Peer = { host };
+  old.peers.sort((a, b) => (a.seat || 0) - (b.seat || 0)).forEach(({ id, host, seat, sit, who }) => {
+    const p: Peer = { host, far: world, sit: sit ? [sit] : undefined, who };
     peers.set(id, p);
     relay(id, p, seat);
   });

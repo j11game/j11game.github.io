@@ -23,6 +23,9 @@ export interface Link {
   send(text: string): void;
   close(): void;
   seat?: number;
+  /** At a table for four: the chairs this player would like, best first, and who it is (near.ts) */
+  sit?: number[];
+  who?: string;
 }
 export const MOST = 4;
 export const myName = () => {
@@ -42,12 +45,15 @@ export interface P2PStatus {
   me: number;
   here: number[];
   names: string[];
+  /** Who came in at an open table: the chair of each place, and the player */
+  sits: number[];
+  whos: string[];
   /** Linked with somebody from the list of the whole world */
   abroad?: boolean;
   /** The way over the server is broken for a moment, on my side or on theirs */
   lost?: '' | 'me' | 'them';
 }
-const ALONE = { me: 0, here: [0], names: [] as string[], abroad: false, lost: '' as const };
+const ALONE = { me: 0, here: [0], names: [] as string[], sits: [] as number[], whos: [] as string[], abroad: false, lost: '' as const };
 
 interface CompactSDP {
   t: 'o' | 'a'; // offer | answer
@@ -147,6 +153,12 @@ class OfflineP2PManager {
     }
     link.seat ||= [1, 2, 3].find((s) => !this.links.some((l) => l.seat === s));
     if (!link.seat) return link.close();
+    if (link.sit) {
+      const sits = [...this.status.sits], whos = [...this.status.whos], used = this.links.map((l) => sits[l.seat!]);
+      sits[link.seat] = [...link.sit, 2, 1, 3].find((c) => !used.includes(c))!;
+      whos[link.seat] = link.who || '';
+      Object.assign(this.status, { sits, whos });
+    }
     this.links.push(link);
     const names = [...this.status.names];
     names[0] = myName();
@@ -157,7 +169,7 @@ class OfflineP2PManager {
   private places(names: string[]) {
     const here = [0, ...this.links.map((l) => l.seat!)].sort();
     this.updateStatus({ mode: 'webrtc', connected: true, role: 'host', peerLabel: 'Wi-Fi', me: 0, here, names });
-    for (const l of this.links) l.send(JSON.stringify({ game: 'system', type: 'PLACES', payload: { me: l.seat, here, names }, from: this.peerId }));
+    for (const l of this.links) l.send(JSON.stringify({ game: 'system', type: 'PLACES', payload: { me: l.seat, here, names, sits: this.status.sits, whos: this.status.whos }, from: this.peerId }));
   }
 
   public meet() {
@@ -185,8 +197,12 @@ class OfflineP2PManager {
         const names = [...this.status.names];
         names[link.seat] = String(msg.payload || '').slice(0, 14);
         this.places(names);
-      } else if (msg.game === 'system' && msg.type === 'PLACES' && !link.seat) this.updateStatus(msg.payload as P2PStatus);
-      else this.emitMessage(msg);
+      } else if (msg.game === 'system' && msg.type === 'PLACES' && !link.seat) {
+        const now = msg.payload as P2PStatus;
+        this.updateStatus(now);
+        // A host that came back after a reload no longer knows my name
+        if ((now.names[now.me] || '') !== myName().slice(0, 14)) this.send({ game: 'system', type: 'HELLO', payload: myName() });
+      } else this.emitMessage(msg);
     } catch {
       // ignore malformed packet
     }
