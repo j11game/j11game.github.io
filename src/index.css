@@ -300,9 +300,9 @@ body.theme-terracotta {
 
 /* ---- Playing cards: styles the player can choose, all from equations ---- */
 /* Clubs are green and spades black, so the two never look alike in a full hand */
-[data-deck='family'][data-deck] { --card-C: #0b6b3a; --card-S: #12161c; }
-[data-deck='noir'][data-deck] { --card-C: #86d3a0; --card-face: #14161d; --card-red: #ff7d6b; --card-black: #e9c77b; --card-line: #b8914a; }
-[data-deck='sham'][data-deck] { --card-face: #fbf1da; --card-C: #1c6b3f; --card-S: #1b1f2b; --card-red: #a8322b; --card-black: #1d4a45; --card-line: #b07a2c; }
+[data-deck='family'][data-deck] { --card-C: #424c18; --card-S: #12161c; --card-D: #7a1230; --card-H: #d3222a; }
+[data-deck='noir'][data-deck] { --card-C: #b7bd84; --card-D: #d9708f; --card-face: #14161d; --card-red: #ff7d6b; --card-black: #e9c77b; --card-line: #b8914a; }
+[data-deck='sham'][data-deck] { --card-face: #fbf1da; --card-C: #465019; --card-S: #1b1f2b; --card-D: #74152f; --card-H: #c22a22; --card-red: #a8322b; --card-black: #1d4a45; --card-line: #b07a2c; }
 [data-deck='big'][data-deck] { --card-face: #ffffff; --card-H: #d81f2a; --card-D: #1668d9; --card-C: #128a45; --card-S: #14181f; }
 [data-back='1'][data-back] {
   --card-back: #6d1426; --card-back-pattern: #eec06a;
