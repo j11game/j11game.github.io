@@ -208,7 +208,7 @@ export const MorkGame: React.FC<{ lang: Language }> = ({ lang }) => {
       else if (type === 'TOSS' && kept(s, mine, payload)) tell('الجوكر والـ 2 ما بينزتّوا إلا إذا ما ضل بإيدك غيرهن', 'Jokers and twos are only thrown when you hold nothing else');
       else if (barred(s, mine) === 'draw') tell('اسحب أو لمّ من الأرض أول، وبعدها بتفتح', 'Draw or take the floor first, then you may open');
       else if (barred(s, mine) === 'three') tell('حسب الشروط، الفتوح الأخير بدو 3 ورقات بإيدك عالأقل', 'By your rules you need at least 3 cards in the hand to go out');
-      else if (s.open[us]) tell('لتخلّصوا ورقكم لازم مروك بـ 40، منهن 20 سيري نضيف', 'To finish you need morks for 40, one of them a clean run (20)');
+      else if (s.open[us]) tell('لتخلّصوا ورقكم لازم مروك بـ 40، منهن مرك نضيف بـ 20', 'To finish you need morks for 40, one of them clean (20)');
       else if (s.rules.first === 20) tell('حسب الشروط، الفتوح لازم مرك نضيف بـ 20', 'By your rules you open with a clean mork of 20');
       else tell('لتفضّي إيدك لازم مرك بـ 10 أو 20', 'To empty your hand you need a mork of 10 or 20');
       return false;

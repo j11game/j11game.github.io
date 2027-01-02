@@ -184,10 +184,10 @@ export function newMork(rules: Rules = MORK_BASE, scores = [0, 0], dealer = Math
 /** Nobody has thrown yet. The turns tell it: when the first card is taken, the floor is empty and the stock full once more. */
 export const isDealt = (s: Mork) => !s.turns && s.stock.length === 27 && !s.floor.length && !s.melds.some((m) => m.length);
 
-/** May this team empty a hand now? First with any mork of ten, or of twenty when that was agreed; the last time with forty, a clean run among them. */
+/** May this team empty a hand now? First with any mork of ten, or of twenty when that was agreed; the last time with forty, a clean mork among them: a run or seven of a kind. */
 export function mayOpen(s: Mork, team: number): boolean {
   const v = s.melds[team].map((m) => worth(m, s.rules));
-  return s.open[team] ? s.melds[team].some((m) => m.suit >= 0 && worth(m, s.rules) >= 20) && v.reduce((a, b) => a + b, 0) >= 40 : v.some((n) => n >= (s.rules.first || 10));
+  return s.open[team] ? v.some((n) => n >= 20) && v.reduce((a, b) => a + b, 0) >= 40 : v.some((n) => n >= (s.rules.first || 10));
 }
 /** One or two cards left and no morks to open with: stuck until the partner helps. The card just drawn does not count. */
 export const limps = (s: Mork, seat: number) => s.phase !== 'sum' && s.hands[seat].length - Number(s.turn === seat && s.phase === 'play') < 3 && !mayOpen(s, seat % 2);
@@ -393,10 +393,10 @@ function burnt(hand: number[]): number[][] {
 function within(s: Mork, t: number, hand: number[]): boolean {
   if (mayOpen(s, t)) return true;
   const real = hand.filter((c) => !wild(c)), kin = (m: Meld) => real.filter((c) => (m.suit < 0 ? spot(c) === m.at : suit(c) === m.suit)).length, open = s.open[t], jokers = open ? 0 : 1;
-  // The last time a clean run is the least of it, and a two at home belongs to one
+  // The last time a clean mork is the least of it, and a two at home belongs to a run
   const own2 = (x: number) => Number(hand.some((c) => own(c, x))), runs = (x: number) => real.filter((c) => suit(c) === x).length + own2(x);
-  if (open && s.melds[t].some((m) => m.suit >= 0 && worth(m, s.rules) >= 20)) return true;
-  return s.melds[t].some((m) => (m.suit >= 0 || !open) && m.cards.length + kin(m) + (m.suit < 0 ? 0 : own2(m.suit)) + (jokers && hand.length - real.length ? 1 : 0) > 6) || [0, 1, 2, 3].some((x) => runs(x) + jokers > 6) || (!open && real.some((c) => real.filter((o) => spot(o) === spot(c)).length + jokers > 6));
+  if (open && s.melds[t].some((m) => worth(m, s.rules) >= 20)) return true;
+  return s.melds[t].some((m) => m.cards.length + kin(m) + (m.suit < 0 ? 0 : own2(m.suit)) + (jokers && hand.length - real.length ? 1 : 0) > 6) || [0, 1, 2, 3].some((x) => runs(x) + jokers > 6) || real.some((c) => real.filter((o) => spot(o) === spot(c)).length + jokers > 6);
 }
 /** Cards that go nowhere in this turn: no meld of their kind is near, and nothing in the hand goes with them */
 const stray = (hand: number[], melds: Meld[]) => hand.filter((c) => !wild(c) && !hand.some((o) => o !== c && !wild(o) && (spot(o) === spot(c) || (suit(o) === suit(c) && (Math.abs(spot(o) - spot(c)) < 3 || spot(o) + spot(c) < 17 && (spot(o) === 13 || spot(c) === 13)))))
