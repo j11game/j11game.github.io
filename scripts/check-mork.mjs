@@ -50,9 +50,9 @@ assert.deepEqual([s.open, s.hands[0].length, s.turn, s.phase], [[1, 0], 11, 1, '
 s = lay(base({ hands: hand('C5 C6 C7'), melds: [[dirty], []] }), 0, c('C5 C6 C7'));
 assert.deepEqual([s.open[0], s.hands[0].length, s.turn, s.phase], [1, 11, 0, 'play'], 'laid: the turn goes on');
 for (const [melds, may] of [[[clean, clean], true], [[clean, dirty, dirty], true], [[clean, dirty], false], [[dirty, dirty, dirty, dirty], false]]) assert.equal(mayOpen({ open: [1, 0], melds: [melds, []] }, 0), may);
-const same = layouts(c("C8 D8 H8 S8 C8' D8' H8'"))[0]; // seven equal cards are a clean mork too, but the last time a run is needed
+const same = layouts(c("C8 D8 H8 S8 C8' D8' H8'"))[0]; // seven equal cards are a clean mork too, also for the last time
 assert.equal(worth(same), 20);
-for (const [melds, may] of [[[same, same], false], [[same, dirty, dirty], false], [[same, clean], true]]) assert.equal(mayOpen({ open: [1, 0], melds: [melds, []] }, 0), may);
+for (const [melds, may] of [[[same, same], true], [[same, dirty, dirty], true], [[same, clean], true], [[same, dirty], false]]) assert.equal(mayOpen({ open: [1, 0], melds: [melds, []] }, 0), may);
 // Taking one single card and throwing the same one back
 s = take(base({ phase: 'draw', hands: hand('C5 C6'), floor: c('H4') }), 0);
 assert.equal(toss(s, 0, id('H4')), s);
