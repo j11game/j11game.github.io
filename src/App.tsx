@@ -268,6 +268,8 @@ export default function App() {
 
   const handleSelectGame = (gameId: ArcadeGameId) => {
     if (btManager.status.here.length > 2 && !FOR_FOUR.has(gameId)) return showToast(ar ? 'هاي لاثنين بس. لأربعة: أونو، طرنيب، تركس، مورك، كوبة' : 'Only for two. For four: UNO, Tarneeb, Trix, Mork, Hearts');
+    // Mork has a site of its own. Without internet, or linked with a friend, the copy here still opens
+    if (gameId === 'mork' && !SOLO && navigator.onLine && !btManager.status.connected) return void window.location.assign('https://almork.github.io/');
     setDemo(false);
     remember(gameId);
     if (isReplaced()) {
