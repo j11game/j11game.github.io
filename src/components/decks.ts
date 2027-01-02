@@ -12,7 +12,7 @@ export const BACKS = 5;
 
 const KEY = 'pocketplay_deck', heard = new Set<(s: Look) => void>();
 type Look = { deck: Deck; back: number };
-const [deck, back] = (localStorage.getItem(KEY) || 'family,0').split(',');
+const [deck, back] = (localStorage.getItem(KEY) || 'family,3').split(',');
 let now: Look = { deck: DECKS.find((d) => d.id === deck)?.id || 'family', back: Number(back) % BACKS || 0 };
 const show = () => {
   document.body.dataset.deck = now.deck;
